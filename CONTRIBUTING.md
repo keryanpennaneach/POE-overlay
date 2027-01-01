@@ -44,7 +44,7 @@ Chaque chose a une seule place. On peut discuter ailleurs (Discord, en vocal), m
 ```
 git fetch origin main
 git diff --name-only --diff-filter=A <dernier commit lu> origin/main -- patchs
-git diff --stat <dernier commit lu> origin/main -- CONTRIBUTING.md CLAUDE.md
+git diff --stat <dernier commit lu> origin/main -- CONTRIBUTING.md CLAUDE.md REVIEW.md DECISIONS.md
 ```
 - S'il a bougé, lis seulement les nouvelles notes de [`patchs/`](patchs), et les règles si elles ont changé. N'ouvre le détail d'un changement que s'il touche tes fichiers ou s'il est risqué.
 - Dans tous les cas, regarde les titres des [issues ouvertes](https://github.com/keryanpennaneach/POE-overlay/issues) et les [pull requests ouvertes](https://github.com/keryanpennaneach/POE-overlay/pulls) : le travail en cours ne se voit pas sur `main`.
@@ -98,14 +98,17 @@ Fusionne avec **Squash and merge**, puis supprime la branche.
 | --- | --- |
 | Le code se lit sans erreur de syntaxe | Le vrai jeu, son journal réel, la fenêtre par-dessus le jeu |
 | L'overlay se lance sous Windows et Linux, avec un faux journal de jeu | Le pavé numérique et la touche Alt |
-| Chaque page et chaque onglet s'ouvre sans erreur | Si un conseil, un prix ou un calcul est juste |
+| Chaque page et chaque onglet s'ouvre sans erreur et n'est pas vide, avec un perso de niveau 2, un build et une paire de bottes | Si un conseil, un prix ou un calcul est juste |
 | La zone et le niveau sont reconnus, un objet copié est équipé puis comparé | poe.ninja, le site de trade, Mobalytics |
-| L'installation, puis la mise à jour par `outils/lancer.ps1`, sous Windows | Path of Building |
+| L'installation, puis la mise à jour par `outils/lancer.ps1`, sous Windows | Path of Building, un perso avancé, les autres builds |
 | La note de patch, la version, et l'absence de données privées évidentes | Si l'écran est lisible et agréable |
 
 **Quand seul le jeu peut le dire**, Claude fusionne quand même si tout le reste passe, et l'écrit dans « Pas testé en jeu ». Le changement attend alors un essai avant la prochaine publication.
 
-**Claude demande d'abord à la personne** quand le changement supprime une fonction, envoie des données à un nouveau site, touche aux fichiers du jeu, ou annule le travail d'un autre membre.
+**Claude demande d'abord** :
+- à la personne qui le fait travailler, pour contacter un nouveau site ou toucher aux fichiers du jeu ;
+- à l'auteur, pour annuler son travail ;
+- à l'équipe, dans une issue (deux avis sur trois), pour supprimer une fonction.
 
 ## Quand quelque chose casse
 1. **Cherche le changement suspect** dans les notes, puis dans l'historique : `git log --oneline -- live/app/craft.js`.
@@ -145,7 +148,7 @@ Fusionner ne suffit pas : ceux qui ont déjà l'overlay ne reçoivent rien tant 
 
 Ne modifie jamais `mise-a-jour/` à la main.
 
-**Une version publiée est cassée ?** Avec l'accord de son auteur, annule le changement fautif par une pull request (bouton **Revert**, avec sa note de patch), puis publie un nouveau numéro. Ne reprends jamais un numéro déjà utilisé : le lanceur compare seulement les versions et ne verrait pas la correction.
+**Une version publiée est cassée ?** Avec l'accord de son auteur, annule le changement fautif par une pull request (bouton **Revert** : remets la note d'origine qu'il efface, et ajoute la tienne), puis publie un nouveau numéro. Ne reprends jamais un numéro déjà utilisé : le lanceur compare seulement les versions et ne verrait pas la correction.
 
 ## Où se trouve quoi
 

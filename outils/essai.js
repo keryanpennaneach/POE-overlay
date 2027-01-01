@@ -6,6 +6,7 @@ const fs = require('fs'), os = require('os'), path = require('path');
 const LIVE = path.join(__dirname, '..', 'live');
 const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'overlay-essai-'));
 const ZONE = 'The Riverbank', PERSO = 'Testeur';
+const PAGES = '#appNav [data-ap]:not(.exit)';
 const erreurs = new Set(), vus = [];
 const pause = ms => new Promise(r => setTimeout(r, ms));
 let fini = false;
@@ -18,7 +19,7 @@ function finir() {
   console.log(erreurs.size ? 'Essai raté.' : 'Essai réussi.');
   try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) {}
   for (const w of BrowserWindow.getAllWindows()) w.removeAllListeners('closed');   // sinon core.js quitte avec le code 0
-  app.exit(erreurs.size ? 1 : 0);
+  sortir(erreurs.size ? 1 : 0);
 }
 process.on('uncaughtException', e => erreurs.add('core.js : ' + (e && e.stack || e)));
 process.on('unhandledRejection', e => erreurs.add('core.js, promesse : ' + (e && e.stack || e)));
@@ -43,6 +44,11 @@ app.on('web-contents-created', (_, wc) => {
   wc.on('render-process-gone', (_, d) => erreurs.add('fenêtre plantée : ' + d.reason));
   wc.on('did-fail-load', (_, code, texte, url) => erreurs.add(`page non chargée : ${url} ${texte}`));
 });
+
+// Si l'overlay se ferme ou redémarre tout seul, l'essai est raté.
+const sortir = app.exit.bind(app);
+for (const f of ['exit', 'quit', 'relaunch']) app[f] = () => { if (!fini) { erreurs.add(`l'overlay s'est fermé tout seul (app.${f})`); finir(); } };
+app.on('will-quit', () => { if (!fini) { erreurs.add('l\'overlay s\'est fermé tout seul'); finir(); } });
 
 // Le clavier global n'existe que sous Windows : les touches ne sont pas testées ici.
 const clavier = { uIOhook: { on() {}, start() {}, stop() {} }, UiohookKey: {} };
@@ -72,16 +78,16 @@ app.whenReady().then(async () => {
   const jeu = pages.find(w => w.getBounds().width < 600 && !/peek/.test(w.webContents.getURL())), appli = pages.find(w => w.getBounds().width >= 900);
   if (!jeu || !appli) { erreurs.add('fenêtre du jeu ou de l\'appli introuvable'); return finir(); }
 
-  // Mode appli : chaque page du menu.
-  await js(jeu, 'window.ov.appMode(true)');
-  await attendre('le menu de l\'appli', () => js(appli, `document.querySelectorAll('#appNav [data-ap]').length`));
-  await parcourir(appli, 'Appli', '#appNav [data-ap]', `document.getElementById('appMain').innerText.trim().length > 20`);
-
-  // Mode jeu : la zone et le perso viennent du faux journal, puis chaque onglet.
+  // Mode jeu : la zone et le perso viennent du faux journal.
+  // L'overlay démarre en mode appli : on attend qu'il y soit avant de changer.
+  await attendre('le menu de l\'appli', () => js(appli, `document.querySelectorAll('${PAGES}').length`));
   await js(appli, 'window.ov.appMode(false)');
   await attendre(`la zone « ${ZONE} »`, () => js(jeu, `document.getElementById('zone').textContent === ${JSON.stringify(ZONE)}`));
   await attendre('le niveau du perso', () => js(jeu, `/Perso 2/.test(document.getElementById('badges').textContent)`));
-  await parcourir(jeu, 'Jeu', '#tabs b:not([hidden])', `document.querySelector('.pane.on').innerText.trim().length > 5`);
+
+  // Un vrai build, sinon la carte « Nouveau perso » remplit chaque page et cache celles qui sont vides.
+  const build = await attendre('le choix du build', () => js(jeu, `(() => { const b = [...document.querySelectorAll('[data-setbuild]')].find(x => x.dataset.setbuild !== 'none'); if (!b) return ''; b.click(); return b.dataset.setbuild; })()`));
+  if (await attendre('le build choisi', () => js(jeu, `!document.querySelector('.newchar') && window.BUILD_CUR === ${JSON.stringify(build)}`))) vus.push('build ' + build);
 
   // Comme en jeu : le premier objet copié est équipé, le deuxième ouvre la comparaison.
   const bottes = (nom, vie) => ['Item Class: Boots', 'Rarity: Rare', nom, 'Rawhide Boots', '--------', 'Evasion Rating: 30', '--------', 'Requires: Level 5', '--------', 'Item Level: 10', '--------', '10% increased Movement Speed', `+${vie} to maximum Life`, '+15% to Fire Resistance'].join('\r\n');
@@ -90,6 +96,15 @@ app.whenReady().then(async () => {
   if (await attendre('le premier objet dans l\'onglet Stuff', () => js(jeu, `/Essai Un/.test(document.getElementById('p-stuff').innerText)`))) vus.push('objet équipé');
   clipboard.writeText(bottes('Essai Deux', 45));
   if (await attendre('la comparaison du deuxième objet', () => js(jeu, `/Essai Deux/.test(document.body.innerText)`))) vus.push('comparaison');
+
+  await parcourir(jeu, 'Jeu', '#tabs b:not([hidden])', `document.querySelector('.pane.on').innerText.trim().length > 20`);
+  await js(jeu, `document.getElementById('setBtn').click()`);
+  if (await attendre('les réglages', () => js(jeu, `document.getElementById('p-set').classList.contains('on')`))) vus.push('Réglages');
+  await js(jeu, `document.getElementById('done').click()`);
+
+  // Mode appli : chaque page du menu.
+  await js(jeu, 'window.ov.appMode(true)');
+  await parcourir(appli, 'Appli', PAGES, `document.getElementById('appMain').innerText.trim().length > 20`);
   await pause(500);
   finir();
 }).catch(e => { erreurs.add('essai : ' + e.stack); finir(); });

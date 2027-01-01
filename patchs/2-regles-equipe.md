@@ -19,4 +19,4 @@ Rien : le code de l'overlay ne change pas.
 Rien à essayer en jeu : `live/` ne change pas.
 
 ## Pour annuler
-Bouton **Revert** de la pull request.
+Bouton **Revert** de la pull request. Les vérifications disparaissent avec.

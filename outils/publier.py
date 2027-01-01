@@ -30,7 +30,7 @@ A_PART = ('live/VERSION.txt', 'mise-a-jour/')
 
 
 def git(*args):
-    return subprocess.run(['git', '-C', str(RACINE), *args], check=True,
+    return subprocess.run(['git', '-c', 'core.quotePath=false', '-C', str(RACINE), *args], check=True,
                           capture_output=True, encoding='utf-8').stdout
 
 

@@ -18,4 +18,4 @@ Ce qui pourrait casser, et comment on le verrait.
 
 
 ## Pour annuler
-Bouton **Revert** de la pull request, puis publier un nouveau numéro si la version est déjà sortie.
+Bouton **Revert** de la pull request, en remettant cette note et en ajoutant celle de l'annulation, puis publier un nouveau numéro si la version est déjà sortie.

@@ -20,7 +20,7 @@ Tu fais tout le travail GitHub toi-même, sans attendre qu'on te le demande : is
 - Suis ta pull request jusqu'au bout : corrige les vérifications en échec et les conflits, réponds aux commentaires.
 - **Fais relire chaque pull request par un Claude séparé** : un sous-agent qui ne connaît pas la conversation (pas une copie de toi), avec le numéro de la pull request et `REVIEW.md` comme seules consignes. Cette règle est une demande permanente de l'équipe, tu n'as pas à la redemander. Si tu ne peux pas lancer de sous-agent, utilise `/code-review`. Ne relis jamais toi-même ton propre code à la place.
 - **Fusionne seul** quand les vérifications passent sur le dernier commit et que la relecture ne laisse aucun point bloquant. Sinon, corrige d'abord. Ne contourne jamais une vérification et ne l'affaiblis pas pour la faire passer.
-- Demande à la personne avant de supprimer une fonction, d'envoyer des données à un nouveau site, de toucher aux fichiers du jeu ou d'annuler le travail d'un autre.
+- Certains changements demandent un accord avant : la liste est dans « Claude demande d'abord ».
 - Écris la note de patch de chaque changement, avec le login de la personne qui te fait travailler comme auteur. Sois franc sur les risques et sur ce qui n'est pas testé.
 - Quand quelque chose casse, suis « Quand quelque chose casse » : n'accuse jamais un patch sans dire si c'est prouvé ou seulement probable.
 - Ne modifie pas la branche ou la pull request d'un autre membre sans son accord.
