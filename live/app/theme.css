@@ -358,3 +358,7 @@ cu-n.px cu-i{width:1.35em;height:1.35em;margin:-.3em .15em -.3em 0;vertical-alig
 #peekRoot .pkv.av{display:block;padding:11px 13px}#peekRoot .pkv.av b{display:block;font-size:19px;font-weight:750;letter-spacing:-.02em;line-height:1.2}#peekRoot .pkv.av span{display:block;margin-top:3px;font-size:13px;font-weight:500;line-height:1.4;color:var(--t1)}
 #peekRoot .pkv.av>svg{float:left;width:20px;height:20px;margin:2px 8px 0 0}#peekRoot .pkv.av span{clear:left}
 #peekRoot .pkv.craft{background:rgba(168,140,255,.17);color:#c9b6ff}
+/* note : part « maintenant » pleine, part « potentiel » hachurée */
+.nbar i.po,.nsp i.po,.why ul li.po s{background:repeating-linear-gradient(115deg,var(--pc,var(--g)) 0 2px,transparent 2px 5px)!important;opacity:.8}.nbar i.po{position:absolute;top:0;bottom:0;border-radius:0 6px 6px 0}.srow .nbar{--pc:var(--c)}
+.nsp{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px}.nsp i{display:inline-block;width:16px;height:8px;border-radius:3px;background:var(--g);margin-right:7px}.nsp b{font-size:17px;font-weight:700}
+.ring{background:radial-gradient(closest-side,#1b1b1f 80%,transparent 82%),conic-gradient(var(--c) calc(var(--n,0)*1%),color-mix(in srgb,var(--c) 38%,transparent) 0 calc(var(--v)*1%),rgba(255,255,255,.11) 0)}.why h4 small{font-weight:400;opacity:.8}

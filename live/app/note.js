@@ -142,10 +142,10 @@
 
   function rate(text, o) {
     o = o || {}; if (!text || /^Unidentified/m.test(text)) return null;
-    const rar = (/^Rarity: (\w+)/m.exec(text) || [])[1]; if (rar === 'Unique' || rar === 'Normal') return null;
+    const rar = (/^Rarity: (\w+)/m.exec(text) || [])[1]; if (rar === 'Unique') return null;
     const b = findBase(text); if (!b) return null;
     const p = ctx(o.s), T = table(b.n, o.s), slot = T.slot, lv = Math.max(1, Math.min(100, o.lv || 100)), X = lines(text);
-    if (!X.A.length) for (const l of X.plain) {   // copie simple, sans les en-têtes de tiers
+    if (!X.A.length && rar !== 'Normal') for (const l of X.plain) {   // copie simple, sans les en-têtes de tiers
       if (!l || /\((rune|implicit|enchant)\)$/i.test(l) || /:/.test(l) || !/\d/.test(l)) continue; const a = { s: 'P', a: '', tier: 0, lines: [l] }; if (match(null, T, a)) X.A.push(a); else { a.s = 'S'; if (match(null, T, a)) X.A.push(a); }
     }
     const ideal = { P: T.P.slice(0, 3).map(e => e.w), S: T.S.slice(0, 3).map(e => e.w) }, tot = [...ideal.P, ...ideal.S].reduce((a, v) => a + v, 0), off = slot === 'arme' && tot < 30, sum = Math.max(tot, off ? 30 : 1);   // arme d'un autre type que le build : elle ne peut pas monter à 100
@@ -159,11 +159,19 @@
       }).sort((x, y) => y.w - x.w);
       for (let i = 0; i < Math.max(3, R.length); i++) { const r = R[i] || { s: sd, free: 1, w: 0, q: 0, none: i >= room[sd] }; r.max = k * (ideal[sd][i] || 0); r.pts = Math.min(r.max, k * r.w * r.q); r.low = !r.free && r.w < 3; rows.push(r); }
     }
-    const raw = B.max * B.q + rows.reduce((a, r) => a + r.pts, 0), v = Math.max(0, Math.min(100, Math.round(raw)));
-    if (o.quick) return { v };
+    // place libre : ce qu'une bonne ligne y vaudrait, selon le niveau de l'objet, sa base et les lignes déjà là. Objet verrouillé = rien.
+    const locked = /^(Corrupted|Mirrored|Sanctified|Unmodifiable)$/m.test(text), il = Math.max(1, Math.min(100, +((/^Item Level: (\d+)/m.exec(text) || [])[1] || lv)));
+    const top1 = (e, r) => { const m = e && e.L.find(x => x.l <= il); return m ? q(e.L, m.tier, r) : 0; };
+    if (!locked) {
+      const bc = baseCap(b, slot, p, il), br = B.max ? Math.min(1, bc ? B.max * B.q / bc : 0) : 0.9, bf = /^(Ring|Amulet|Belt|Quiver)$/.test(b.c) ? 0.5 + 0.5 * br : Math.pow(br, 1.5);
+      const has = rows.filter(r => !r.free), lq = has.length ? has.reduce((a, r) => a + Math.min(1, r.pts / Math.max(0.01, r.max * (top1(T[r.s].find(e => e.g === r.g), 1) || 1))), 0) / has.length : 0, lf = has.length ? 0.3 + 0.7 * lq : 0.4;
+      for (const sd of ['P', 'S']) rows.filter(r => r.s === sd).forEach((r, i) => { if (r.free && !r.none) r.pot = r.max * 0.85 * top1(T[sd][i], 0.5) * bf * lf; });
+    }
+    const sumOf = f => rows.reduce((a, r) => a + f(r), 0), lim = x => Math.max(0, Math.min(100, Math.round(x))), now = lim(B.max * B.q + sumOf(r => r.pts)), v = Math.max(now, lim(B.max * B.q + sumOf(r => r.pts + (r.pot || 0)))), pot = v - now;
+    if (o.quick) return { v, now, pot };
     // maximum à ce niveau, et ce qu'un bon objet trouvable aurait à la place de chaque ligne
     const at = e => { const m = e.L.find(x => x.l <= lv); return m ? q(e.L, m.tier, 1) : 0; }, mid = e => { const m = e.L.find(x => x.l <= lv); return m ? q(e.L, m.tier, 0.5) : 0; };
-    const capS = sd => T[sd].map(e => e.w * at(e)).sort((a, c) => c - a).slice(0, 3).reduce((a, x) => a + x, 0), cap = Math.max(v, Math.round(k * (capS('P') + capS('S')) + baseCap(b, slot, p, lv)));
+    const capS = sd => T[sd].map(e => e.w * at(e)).sort((a, c) => c - a).slice(0, 3).reduce((a, x) => a + x, 0), capAt = Math.round(k * (capS('P') + capS('S')) + baseCap(b, slot, p, lv)), cap = Math.max(now, capAt);
     const fix = [], used = new Set(rows.map(r => r.g).filter(Boolean)), cand = { P: T.P.filter(e => !used.has(e.g) && at(e)).sort((a, c) => c.w * mid(c) - a.w * mid(a)), S: T.S.filter(e => !used.has(e.g) && at(e)).sort((a, c) => c.w * mid(c) - a.w * mid(a)) };
     const opts = rows.filter(r => !r.forge && !r.none), pick = new Set();
     for (let n = 0; n < 3; n++) {
@@ -171,9 +179,11 @@
       if (!best) break; pick.add(best.r); fix.push(best);
     }
     // arrondi : les points affichés font exactement la note
-    const P = [{ pts: B.max * B.q, B: 1 }, ...rows]; let left = v; P.forEach(r => { r.show = Math.floor(r.pts + 1e-9); left -= r.show; }); P.slice().sort((a, c) => (c.pts % 1) - (a.pts % 1)).forEach(r => { if (left > 0 && r.pts % 1 > 0) { r.show++; left--; } });
-    const rel = cap ? v / cap : 0;
-    return { v, cap, rel, lab: rel >= 0.65 ? 'Excellent' : rel >= 0.45 ? 'Bon' : rel >= 0.28 ? 'Moyen' : 'Faible', col: rel >= 0.45 ? 'g' : rel >= 0.28 ? 'm' : 'b', lv, rar, off, base: { name: b.n, pts: P[0].show, max: B.max, imp: B.imp }, rows, fix, locked: /^(Corrupted|Mirrored)$/m.test(text), det: rows.filter(r => !r.free).map(r => ({ l: r.fr, w: r.w, tier: r.tier })) };
+    const P = [{ pts: B.max * B.q, B: 1 }, ...rows], share = (L, f, tot) => { let left = tot; L.forEach(r => { r.show = Math.floor(f(r) + 1e-9); left -= r.show; }); L.slice().sort((a, c) => (f(c) % 1) - (f(a) % 1)).forEach(r => { if (left > 0 && f(r) % 1 > 0) { r.show++; left--; } }); };
+    share(P.filter(r => !r.free), r => r.pts, now); share(P.filter(r => r.free), r => r.pot || 0, pot);
+    // le mot : ce qu'il vaut maintenant face au maximum de ton niveau, ou tout compris face au maximum du jeu si l'objet est de plus haut niveau
+    const capI = il <= lv ? cap : 100 - B.max + baseCap(b, slot, p, il), rel = Math.max(cap ? now / cap : 0, Math.min(1, capI ? (il > lv ? v : now + pot / 2) / capI : 0));
+    return { v, now, pot, hi: pot >= 25 && v >= 60, il, cap, rel, lab: rel >= 0.65 ? 'Excellent' : rel >= 0.45 ? 'Bon' : rel >= 0.28 ? 'Moyen' : 'Faible', col: rel >= 0.45 ? 'g' : rel >= 0.28 ? 'm' : 'b', lv, rar, off, base: { name: b.n, pts: P[0].show, max: B.max, imp: B.imp }, rows, fix, locked, det: rows.filter(r => !r.free).map(r => ({ l: r.fr, w: r.w, tier: r.tier })) };
   }
   // jets d'un unique : où ils se placent entre le minimum et le maximum
   function uniqueRolls(text) { if (!/^Rarity: Unique/m.test(text || '')) return null; const R = String(text).split('\n').filter(l => !/\((rune|enchant)\)$/i.test(l.trim())).map(rollOf).filter(x => x != null); return R.length ? Math.round(R.reduce((a, v) => a + v, 0) / R.length * 100) : null; }
