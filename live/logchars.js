@@ -1,6 +1,7 @@
 // Personnages du compte, reconstruits à partir du journal du jeu (Client.txt).
 // Le journal ne dit pas quel perso on choisit : on le sait à coup sûr à un niveau gagné ou à une mort,
 // sinon on le déduit de la zone d'arrivée (chaque perso réapparaît là où il s'est arrêté). En cas de doute : sure = false.
+const fs = require('fs'), path = require('path');
 const IDLE = 5 * 60000;      // un trou de plus de 5 min dans le journal ne compte pas comme du temps de jeu
 const ACT = a => { const m = /^G(\d)_/.exec(a || ''); return m ? +m[1] : /^(Map|Hideout|G_Endgame|Abyss_Depths)/.test(a || '') ? 9 : 0; };
 const kind = a => /^Hideout/.test(a || '') ? 'H' : ACT(a) === 9 ? 'E' : a || '';
@@ -15,6 +16,7 @@ class LogChars {
   flush() {
     const s = this.s, c = this.chars[s.owner]; if (!c) return;
     for (const e of s.ev) {
+      if (e.k === 'pas' || e.k === 'unp') (c.pAt = c.pAt || {})[e.v] = e.t;      // dernière prise ou dernier retrait
       if (e.k === 'pas') { if (!c.passives.includes(e.v)) c.passives.push(e.v); }
       else if (e.k === 'unp') c.passives = c.passives.filter(x => x !== e.v);
       else if (e.k === 'pt') c.pts.push({ z: e.z, a: e.a, n: e.v });
@@ -67,8 +69,8 @@ class LogChars {
       const c = this.chars[m[1]]; if (!c || (s0.sure && s0.owner !== m[1])) return;
       this.own(m[1], true); c.deaths.push({ t, zone: s0.zone || '', lvl: (s0.areas[s0.areas.length - 1] || {}).l || 0, by: s0.spk && t - s0.spk.t < 120000 && s0.spk.z === s0.zone ? s0.spk.n : '', lv: c.lv, ms: c.ms });
     }
-    else if ((m = /Successfully allocated passive skill id: ([^,\s]+)/.exec(l))) { if (!isAtlas(m[1])) this.ev({ k: 'pas', v: m[1] }); }
-    else if ((m = /Successfully (?:unallocated|deallocated|refunded) passive skill id: ([^,\s]+)/i.exec(l))) this.ev({ k: 'unp', v: m[1] });
+    else if ((m = /Successfully allocated passive skill id: ([^,\s]+)/.exec(l))) { if (!isAtlas(m[1])) this.ev({ k: 'pas', v: m[1], t }); }
+    else if ((m = /Successfully (?:unallocated|deallocated|refunded) passive skill id: ([^,\s]+)/i.exec(l))) this.ev({ k: 'unp', v: m[1], t });
     else if ((m = /\] : You have received (\d+) Passive Skill Points?\./.exec(l))) this.ev({ k: 'pt', v: +m[1], z: s0.zone || '', a: s0.area || '' });
     else if ((m = /\[INFO Client \d+\] ([A-Z][^:#@\[\]]{2,60}): \S/.exec(l)) && s0.zone && !/hash$|^Connecting|^Joined|^Got |^Enumerated/.test(m[1])) { s0.spk = { n: m[1], z: s0.zone, t }; this.ev({ k: 'sp', z: s0.zone, v: m[1] }); }
   }
@@ -90,4 +92,23 @@ class LogChars {
   // ce perso + ce qui s'est passé dans une session pas encore confirmée
   view(name) { const c = this.chars[name], s = this.s; if (!c || s.sure || s.owner !== name || !s.ev.length) return c; const keep = this.chars, ev = s.ev, cp = JSON.parse(JSON.stringify(c)); this.chars = { ...keep, [name]: cp }; this.flush(); s.ev = ev; this.chars = keep; return cp; }
 }
-module.exports = { LogChars, ACT, isAsc };
+// Points pris : le code Path of Building (F.list) complété par le journal. F.base = points du journal quand le code a été lu.
+// Un code peut dater d'avant les derniers points : ce que le journal a vu après lui (F.at) l'emporte, dans les deux sens.
+// nœuds d'ascendance qui ne coûtent pas de point (Sanguimancy, options de Path Seeker...), marqués f dans ascdata.js
+let FREE = null;
+function free(p) {
+  if (!FREE) try { const t = fs.readFileSync(path.join(__dirname, 'app', 'ascdata.js'), 'utf8'), i = t.indexOf('{', t.indexOf('window.ASCDATA')); FREE = new Set(Object.values(JSON.parse(t.slice(i, t.lastIndexOf('}') + 1))).flatMap(a => a.nodes.filter(n => n.f).map(n => n.k))); } catch (e) { FREE = new Set(); }
+  return FREE.has(p);
+}
+const ascId = p => (/^Ascendancy([A-Za-z]+\d+b?)(?=[A-Z])/.exec(p) || [])[1] || '', ASC_MAX = 8;
+function taken(F, log, at) {
+  if (!F) return log;
+  const L = new Set(log), b = new Set(F.base), f = new Set(F.list), after = p => !!F.at && !!at && at[p] > F.at;
+  const out = [...F.list.filter(p => L.has(p) || !b.has(p) && !after(p)), ...log.filter(p => !f.has(p) && (!b.has(p) || after(p)))];
+  // ascendance : tant que tout tient dans les 8 points, un point du journal absent du code n'a pas été rendu, le code est en retard
+  const has = new Set(out), late = log.filter(p => isAsc(p) && !has.has(p)), A = [...out.filter(isAsc), ...late];
+  return late.length && A.filter(p => !free(p)).length <= ASC_MAX && new Set(A.map(ascId)).size === 1 ? [...out, ...late] : out;
+}
+// heure à partir de laquelle le journal est forcément plus récent que le code : le niveau suivant, sinon maintenant
+const codeAt = (lvT, lv, now) => ((lvT || []).find(x => lv && x[0] > lv) || [0, now])[1];
+module.exports = { LogChars, ACT, isAsc, taken, codeAt };
