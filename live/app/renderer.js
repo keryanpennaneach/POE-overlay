@@ -1237,13 +1237,7 @@ function craftAdvice(s, slot, text, lv) {
 }
 // pour « Craft en cours » (craft.js) : à quelle pièce portée comparer, et le chemin conseillé
 window.CP_SLOT = (s, li) => { const c = ((/^Item Class: (.+)$/m.exec(li.text || '') || [])[1] || '').trim(), x = li.pob && li.pob.length ? bestSlot(li) : null; return x ? SLOTN2[x.slot] : (SLOTC[c] || [])[0]; };
-window.CP_PLAN = (s, text, slot) => window.CRAFTP.plan(text, cpOpt(s, slot, (s.items || {})[slot]));
-// page Craft : le dernier objet lu en jeu (bleu surtout), et comment l'améliorer
-function dropCraft(s) {
-  const li = s.lastItem, t = li && !li.pinned && /^Rarity: (Normal|Magic|Rare)/m.test(li.text || '') ? li.text : '', cls = (/^Item Class: (.+)$/m.exec(t) || [])[1], slot0 = (SLOTC[(cls || '').trim()] || [])[0], I = s.items || {};
-  const x = li && li.pob && li.pob.length ? bestSlot(li) : null, slot = x ? SLOTN2[x.slot] : slot0, h = slot ? pathsHtml(s, t, slot, I[slot], 'full') : '', n = h ? window.ITEMS.parseItem(t) : null;
-  return `<section class="cdrop"><h3>Améliorer un drop</h3>${h ? `<p class="cdn"><b class="${RAR[(/^Rarity: (\w+)/m.exec(t) || [])[1]] || ''}">${esc(n.name)}</b>${I[slot] ? `comparé à ${SLW[slot] || 'ta pièce'}` : 'emplacement vide'}</p>${h}` : '<p class="cnote">En jeu, survole un objet bleu et appuie sur <kbd>2</kbd> : tu verras ici s\'il vaut le coup et comment le crafter.</p>'}</section>`;
-}
+window.CP_OPT = (s, slot) => cpOpt(s, slot, (s.items || {})[slot]);
 function buyPanel(s, slot) {
   const T = s.trade || {}, R = (T.res || {})[slot];
   const SL = { arme: 'arme', carquois: 'carquois', casque: 'casque', torse: 'torse', gants: 'gants', bottes: 'bottes', amulette: 'amulette', anneau1: 'anneau', anneau2: 'anneau', ceinture: 'ceinture' };
@@ -1605,7 +1599,7 @@ function appJeuPage(s) {
   return `<div class="jeu2"><section class="jz"><h3>${esc(s.zone || 'En attente du jeu…')}</h3><div class="gamecopy">${z}</div></section><section class="ja"><h3>Feuille de route${S ? `<small>niv. ${lv} · vise ${esc(S.R.lv)}</small>` : ''}</h3>${roadmap(s, info)}</section><button class="jmore" data-jmore="1">${jMore ? '▴ Masquer' : '▾ Combos et session'}</button>${more}</div>`;
 }
 function renderApp(s, lv) {
-  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? dropCraft(s2) + window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
+  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
   // on ne réécrit l'écran que si son contenu a changé : sinon les clics en cours sont perdus
   const V = appJeu ? null : viewed(s), vs = V && VIEWP.includes(appPage) ? viewState(s, V) : null;
   const nav = `<div class="brand"><b>${esc(s.charName || 'Aucun perso')}</b><span>${esc(buildName())} · niveau ${lv}</span></div>` + APP_PAGES.map(([id, n]) => `<button data-ap="${id}" class="${appPage === id && !appJeu ? "on" : ""}">${n}</button>`).join('') + `<button data-sync="go" class="setb syb" title="Ouvre ta page poe.ninja : clique sur Copy PoB code, l\'overlay lit le reste">${s.sync && s.sync.kind === 'busy' ? 'Lecture du code…' : syncOld(s) ? `⚠ Mon perso sur poe.ninja (code du niv. ${s.syncLv})` : '⟳ Mon perso sur poe.ninja'}</button>` + '<button data-bf="show" class="setb" title="Choisir un build, ou en ajouter un depuis Mobalytics">◆ Changer de build</button>' + '<button data-moveon="1" class="setb" title="Déplacer l\'overlay, taille, transparence">⚙ Réglages <kbd>F8</kbd></button><button data-ap="#exit" class="exit" title="Échap ou 0">← Jeu</button><button data-quit="1" class="quit" title="Ferme l\'overlay">✕ Quitter</button>';

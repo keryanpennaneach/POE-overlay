@@ -1,35 +1,10 @@
-// Onglet Craft : base blanche → objet rare avec les préfixes/suffixes voulus, currencies dans l'ordre
+// Page Craft : tout part de « Craft en cours », l'objet choisi en jeu (touche * ou bouton de la bulle Alt).
+// Dans l'ordre : ses lignes, les stats à viser (celles du guide, modifiables), les façons de le crafter, puis le suivi après chaque currency.
 (function () {
   const C = window.CRAFT; if (!C) return;
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const ESS_CLASS = { 'Tower Shield': 'TowerShield', 'Crest Shield': 'CrestShield', Quarterstaff: 'Warstaff', Trap: 'TrapTool' };
-  // prix par défaut (en exalts) si poe.ninja n'a rien
-  const DEF = { 'Orb of Transmutation': 0.05, 'Greater Orb of Transmutation': 0.5, 'Perfect Orb of Transmutation': 5, 'Orb of Augmentation': 0.05, 'Greater Orb of Augmentation': 0.5, 'Perfect Orb of Augmentation': 5, 'Regal Orb': 0.25, 'Greater Regal Orb': 2, 'Perfect Regal Orb': 35, 'Exalted Orb': 1, 'Greater Exalted Orb': 8, 'Perfect Exalted Orb': 500, 'Orb of Annulment': 100, 'Divine Orb': 500, 'Omen': 5, 'Essence': 1, 'Gnawed': 1, 'Preserved': 5, 'Ancient': 40 };
-  // versions des orbes et niveau minimum du mod ajouté (1.0)
-  const FAM = {
-    trans: [['Orb of Transmutation', 0], ['Greater Orb of Transmutation', 44], ['Perfect Orb of Transmutation', 70]],
-    aug: [['Orb of Augmentation', 0], ['Greater Orb of Augmentation', 44], ['Perfect Orb of Augmentation', 70]],
-    regal: [['Regal Orb', 0], ['Greater Regal Orb', 35], ['Perfect Regal Orb', 50]],
-    exalt: [['Exalted Orb', 0], ['Greater Exalted Orb', 35], ['Perfect Exalted Orb', 50]],
-  };
-  const ST = { base: '', ilvl: 82, want: {}, q: '', from: '', prio: '', astrid: false, auto: true, at: 0, guide: false };
-  // lignes visées proposées d'office (guide du build, sinon barème) ; une ligne changée à la main reprend la main jusqu'à l'objet suivant
-  function propose(s) {
-    const T = window.CRAFTP, li = s.lastItem; if (!T) return;
-    const on = li && li.text && !li.pinned && /^Rarity: (Normal|Magic|Rare)/m.test(li.text), b = on ? T.findBase(li.text) : null;
-    if (b && li.at !== ST.at) { ST.at = li.at; if (b.n !== ST.base) { ST.auto = true; ST.prio = ''; } ST.base = b.n; ST.ilvl = +((li.text.match(/^Item Level: (\d+)/m) || [])[1] || ST.ilvl); }
-    if (!ST.auto) return;
-    const R = T.targets(ST.base, ST.ilvl, { lv: s.charLevel || 1, res: (s.pob || {}).base, text: b && b.n === ST.base ? li.text : '' }); if (R) { ST.want = R.want; ST.guide = R.guide; }
-  }
-  const srcTxt = () => !ST.auto ? 'Lignes choisies par toi.' : ST.guide ? 'Lignes proposées d\'après ton guide.' : 'Ton guide ne dit rien pour cette pièce : lignes proposées d\'après la note des objets.';
-  // désacralisation : l'os dépend du type d'objet ; au Puits des âmes on choisit 1 mod parmi 3
-  const BONE = c => /Ring|Amulet|Belt/.test(c) ? 'Collarbone' : /Bow|Quiver|Crossbow|Sword|Axe|Mace|Dagger|Claw|Spear|Flail|Wand|Staff|Sceptre|Quarterstaff|Talisman|Trap/.test(c) ? 'Jawbone' : 'Rib';
-  const BONES = (c, ilvl) => [['Gnawed', 0, 64], ['Preserved', 0, 99], ['Ancient', 40, 99]].filter(x => ilvl <= x[2]).map(([t, floor]) => [`${t} ${BONE(c)}`, floor]);
   const baseBy = {}; for (const b of C.bases) baseBy[b.n.toLowerCase()] = b;
   const wOf = (m, tags) => { for (const [k, v] of m.w) if (tags.includes(k)) return v; return 0; };
-  const price = (P, n) => { const v = P && P[n.toLowerCase()]; if (v != null) return v; if (/^(Gnawed|Preserved|Ancient) /.test(n)) return DEF[n.split(' ')[0]]; if (/^Omen/.test(n)) return DEF.Omen; if (/Essence/.test(n)) return DEF.Essence; return DEF[n] ?? 1; };
-  const nf = v => v >= 100 ? Math.round(v).toLocaleString('fr-FR') : v >= 10 ? v.toFixed(0) : v >= 1 ? v.toFixed(1) : v.toFixed(2);
-
   function pools(b, ilvl) {
     const G = { P: {}, S: {} };
     for (const [id, m] of Object.entries(C.mods)) {
@@ -39,270 +14,116 @@
     for (const s of ['P', 'S']) for (const g of Object.keys(G[s])) { G[s][g].sort((a, c) => c.l - a.l); G[s][g].forEach((m, i) => m.tier = i + 1); G[s][g] = G[s][g].filter(m => m.l <= ilvl); if (!G[s][g].length) delete G[s][g]; }
     return G;
   }
-  function essences(b) {
-    const cls = ESS_CLASS[b.c] || b.c, out = [];
-    for (const e of C.ess) { const mid = e.m[cls]; if (!mid) continue; const m = C.mods[mid]; out.push({ n: e.n, lv: e.lv, perfect: /^Perfect|Hysteria|Delirium|Horror|Insanity|Abyss|Breach/.test(e.n), mid, g: m ? m.g : mid, t: m ? m.t : '?', l: m ? m.l : e.lv, x: m ? m.x : e.n }); }
-    return out;
-  }
-  // chance qu'une orbe (niveau min "floor") touche un des mods visés
-  function chance(G, sides, floor, have, targets) {
-    let wt = 0, wa = 0;
-    for (const s of sides) for (const [g, L] of Object.entries(G[s])) {
-      if (have.has(g)) continue;
-      for (const m of L) { if (m.l < floor) continue; wa += m.wt; const t = targets[g]; if (t && m.tier <= t.tier) wt += m.wt; }
-    }
-    return wa ? wt / wa : 0;
-  }
-  function bestVariant(P, fam, G, sides, have, targets, omen, missCost = 0, spare = 0) {
-    let best = null;
-    for (const [n, floor] of FAM[fam]) {
-      const p = chance(G, sides, floor, have, targets); if (p <= 0) continue;
-      const cost = (price(P, n) + (omen ? price(P, omen) : 0)) / p + Math.max(0, 1 / p - 1 - spare) * missCost;
-      if (!best || cost < best.cost) best = { n, floor, p, cost };
-    }
-    return best;
-  }
-  const sideName = s => s === 'P' ? 'préfixe' : 'suffixe';
-  const omenSide = (s, kind) => `Omen of ${s === 'P' ? 'Sinistral' : 'Dextral'} ${kind}`;
-
-  function plan(P) {
-    const b = baseBy[ST.base.toLowerCase()]; if (!b) return { err: 'Choisis une base.' };
-    const G = pools(b, ST.ilvl), E = essences(b);
-    const W = Object.entries(ST.want).map(([k, t]) => { const [s, g] = k.split('|'); return { s, g, tier: t }; });
-    if (!W.length) return { err: 'Coche les préfixes et suffixes que tu veux.' };
-    const steps = [], have = new Set(), cnt = { P: 0, S: 0 };
-    const spare = { P: 3 - W.filter(w => w.s === 'P').length, S: 3 - W.filter(w => w.s === 'S').length };
-    const lab = g => { const w = W.find(x => x.g === g); const L = w && G[w.s][g]; const m = L && (L.find(x => x.tier === w.tier) || L[0]); if (m) return m.x + ' (T' + m.tier + '+)'; const e = E.find(x => x.g === g); return e ? e.x : g; };
-    const left = () => W.filter(w => !have.has(w.g));
-    const tg = (list) => Object.fromEntries(list.map(w => [w.g, w]));
-    const needLvl = Math.max(...W.map(w => { const L = (G[w.s][w.g] || []).find(m => m.tier === w.tier); return L ? L.l : 0; }));
-    steps.push({ c: `${b.n} blanc (normal)`, why: `Niveau d'objet ${ST.ilvl}${needLvl ? ` : il faut au moins ${needLvl} pour tes tiers` : ''}.`, base: 1 });
-    // mods que seule une essence parfaite / corrompue donne (pas dans le pool normal)
-    const essOnly = W.filter(w => !G[w.s][w.g]);
-    // essence normale pour le mod le plus dur à obtenir
-    const natural0 = W.filter(w => G[w.s][w.g]);
-    // mod prioritaire → désacralisation (1 mod au choix parmi 3) ; par défaut le plus dur à obtenir
-    const hard0 = natural0.map(w => ({ w, p: chance(G, [w.s], 0, new Set(), tg([w])) })).sort((a, c) => a.p - c.p);
-    const prio = natural0.find(w => w.s + '|' + w.g === ST.prio) || (hard0[0] && hard0[0].w);
-    const natural = natural0.filter(w => w !== prio);
-    const hard = natural.map(w => ({ w, p: chance(G, [w.s], 0, new Set(), tg([w])) })).sort((a, c) => a.p - c.p);
-    let essPick = null;
-    // un seul mod d'essence (mod « crafté ») par objet : si un mod n'existe que par essence, c'est lui qui prend la place
-    const warn = [];
-    const maxCraft = ST.astrid ? 2 : 1;
-    if (essOnly.length > maxCraft) warn.push(`Impossible d'avoir ${essOnly.length} mods d'essence : un objet n'accepte qu'un seul mod crafté (sauf avec la rune Astrid's Creativity). Seul le premier est gardé.`);
-    essOnly.splice(maxCraft);
-    for (const { w } of (essOnly.length ? [] : hard)) {
-      const cands = E.filter(e => !e.perfect && e.g === w.g);
-      const ok = cands.filter(e => { const L = G[w.s][w.g] || []; const m = L.find(x => x.id === e.mid) || C.mods[e.mid]; const tier = L.find(x => x.id === e.mid)?.tier; return tier ? tier <= w.tier : true; });
-      if (ok.length) { essPick = { e: ok.sort((a, c) => price(P, a.n) - price(P, c.n))[0], w }; break; }
-    }
-    // 1) Transmutation
-    const tTargets = natural.filter(w => !essPick || w.g !== essPick.w.g);
-    if (tTargets.length) {
-      const v = bestVariant(P, 'trans', G, ['P', 'S'], have, tg(tTargets));
-      if (v) {
-        const sideW = s => chance(G, [s], v.floor, have, tg(tTargets.filter(w => w.s === s)));
-        const s1 = sideW('P') >= sideW('S') ? 'P' : 'S';
-        const hit = tTargets.filter(w => w.s === s1).sort((a, c) => chance(G, [s1], v.floor, have, tg([c])) - chance(G, [s1], v.floor, have, tg([a])))[0] || tTargets[0];
-        steps.push({ c: v.n, p: v.p, n: 1 / v.p, cost: v.cost, why: `Rend l'objet magique avec 1 mod. Vise : ${tTargets.map(w => lab(w.g)).join(' · ')}.`, miss: 'Raté : prends une nouvelle base blanche (il n\'y a pas d\'orbe pour relancer un objet magique).' });
-        have.add(hit.g); cnt[hit.s]++;
-        // 2) Augmentation sur l'autre côté
-        const other = hit.s === 'P' ? 'S' : 'P';
-        const aT = tTargets.filter(w => w.s === other && !have.has(w.g));
-        if (aT.length) {
-          const a = bestVariant(P, 'aug', G, [other], have, tg(aT));
-          if (a) { const h2 = aT[0]; steps.push({ c: a.n, p: a.p, n: 1 / a.p, cost: a.cost, why: `Ajoute le ${sideName(other)} (un objet magique a 1 préfixe + 1 suffixe).`, miss: `Raté : le ${sideName(other)} inutile prend une place, tu l'enlèveras plus tard (Annulment + ${omenSide(other, 'Annulment')}).` }); have.add(h2.g); cnt[other]++; spare[other] = Math.max(0, spare[other] - (1 / a.p - 1) * 0); }
-        }
-      }
-    } else steps.push({ c: 'Orb of Transmutation', n: 1, cost: price(P, 'Orb of Transmutation'), why: 'Rend l\'objet magique (le mod importe peu, l\'essence donne le mod voulu).' });
-    // 3) Passage en rare : essence (mod garanti) ou Regal
-    if (essPick) {
-      steps.push({ c: essPick.e.n, p: 1, n: 1, cost: price(P, essPick.e.n), why: `Objet magique → rare, ajoute à coup sûr : ${C.mods[essPick.e.mid]?.x || lab(essPick.w.g)}.`, ess: 1 });
-      have.add(essPick.w.g); cnt[essPick.w.s]++;
-    } else {
-      const L = left().filter(w => G[w.s][w.g]);
-      if (L.length) {
-        const sp = ['P', 'S'].map(s => ({ s, n: L.filter(w => w.s === s).length })).sort((a, c) => c.n - a.n)[0].s;
-        const om = cnt.P < 3 && cnt.S < 3 ? omenSide(sp, 'Coronation') : null;
-        const r = bestVariant(P, 'regal', G, [sp], have, tg(L.filter(w => w.s === sp)), om);
-        if (r) { steps.push({ c: r.n, o: om, p: r.p, n: 1 / r.p, cost: r.cost, why: `Objet magique → rare, ajoute un ${sideName(sp)}.`, miss: `Raté : continue, tu enlèveras le mod inutile avec Annulment + ${omenSide(sp, 'Annulment')}.` }); const h = L.find(w => w.s === sp); have.add(h.g); cnt[sp]++; }
-      } else steps.push({ c: 'Regal Orb', n: 1, cost: price(P, 'Regal Orb'), why: 'Objet magique → rare.' });
-    }
-    // 3b) Désacralisation pour le mod prioritaire
-    if (prio) {
-      const sd = prio.s;
-      if (cnt[sd] >= 3) { steps.push({ c: 'Orb of Annulment', o: omenSide(sd, 'Annulment'), n: 1, cost: price(P, 'Orb of Annulment') + price(P, omenSide(sd, 'Annulment')), why: `Libère une place en ${sideName(sd)} pour la désacralisation.` }); cnt[sd]--; }
-      const om = cnt[sd === 'P' ? 'S' : 'P'] >= 3 ? null : omenSide(sd, 'Necromancy');
-      const redo = price(P, 'Orb of Annulment') + price(P, 'Omen of Light');
-      let best = null;
-      for (const [bn, floor] of BONES(b.c, ST.ilvl)) for (const echo of [0, 1]) {
-        const p1 = chance(G, [sd], floor, have, tg([prio])); if (p1 <= 0) continue;
-        const pr = 1 - Math.pow(1 - p1, echo ? 6 : 3);
-        const per = price(P, bn) + (om ? price(P, om) : 0) + (echo ? price(P, 'Omen of Abyssal Echoes') : 0);
-        const cost = per / pr + (1 / pr - 1) * redo;
-        if (!best || cost < best.cost) best = { bn, floor, echo, pr, cost };
-      }
-      if (best) {
-        steps.push({ c: best.bn, o: [om, best.echo ? 'Omen of Abyssal Echoes' : null].filter(Boolean).join(' + ') || null, p: best.pr, n: 1 / best.pr, cost: best.cost, prio: 1,
-          why: `Mod prioritaire : ${lab(prio.g)}. L'os ajoute un ${sideName(sd)} caché ; au Puits des âmes (acte 2) tu choisis 1 mod parmi 3${best.echo ? ' (l\'omen Abyssal Echoes te laisse relancer les 3 choix une fois)' : ''}.${best.floor ? ' Ancient : jamais de mod sous le niveau 40.' : ''}`,
-          miss: `Aucun des 3 choix n'est bon : prends le moins mauvais, puis Orb of Annulment + Omen of Light (retire seulement le mod désacralisé) et recommence.` });
-        have.add(prio.g); cnt[sd]++;
-      }
-    }
-    // 4) Exalted ciblés pour le reste
-    let guard = 0;
-    while (left().some(w => G[w.s][w.g]) && guard++ < 8) {
-      const L = left().filter(w => G[w.s][w.g]);
-      const s = ['P', 'S'].map(x => ({ x, n: L.filter(w => w.s === x).length })).filter(o => o.n).sort((a, c) => c.n - a.n)[0].x;
-      if (cnt[s] >= 3) { steps.push({ c: 'Orb of Annulment', o: omenSide(s, 'Annulment'), n: 1, cost: price(P, 'Orb of Annulment') + price(P, omenSide(s, 'Annulment')), why: `Les ${sideName(s)}s sont pleins : enlève un ${sideName(s)} au hasard pour faire de la place.` }); cnt[s]--; }
-      const otherFull = cnt[s === 'P' ? 'S' : 'P'] >= 3;
-      const om = otherFull ? null : omenSide(s, 'Exaltation');
-      const mc = price(P, 'Orb of Annulment') + price(P, omenSide(s, 'Annulment'));
-      const x = bestVariant(P, 'exalt', G, [s], have, tg(L.filter(w => w.s === s)), om, mc, spare[s]);
-      if (!x) break;
-      const h = L.filter(w => w.s === s)[0];
-      const miss = 1 / x.p - 1, ann = Math.max(0, miss - spare[s]); spare[s] = Math.max(0, spare[s] - miss);
-      steps.push({ c: x.n, o: om, p: x.p, n: 1 / x.p, ann, cost: x.cost, why: `Ajoute un ${sideName(s)}. Vise : ${L.filter(w => w.s === s).map(w => lab(w.g)).join(' · ')}.${otherFull ? ' (Pas besoin d\'omen : les ' + sideName(s === 'P' ? 'S' : 'P') + 's sont déjà pleins.)' : ''}`, miss: `Raté : ${spare[s] > 0 || ann < 0.5 ? `si tu as encore une place libre en ${sideName(s)}, relance direct. Sinon, ` : ''}Orb of Annulment + ${omenSide(s, 'Annulment')} retire un ${sideName(s)} au hasard (il peut retirer un bon mod), puis recommence.${ann >= 0.5 ? ` Compte ≈ ${nf(ann)} Annulment en moyenne.` : ''}` });
-      have.add(h.g); cnt[s]++;
-    }
-    // 5) mods seulement donnés par une essence parfaite / corrompue
-    for (const w of essOnly) {
-      const e = E.filter(x => x.g === w.g).sort((a, c) => price(P, a.n) - price(P, c.n))[0];
-      if (!e) continue;
-      const om = omenSide(w.s, 'Crystallisation');
-      steps.push({ c: e.n, o: om, n: 1, cost: price(P, e.n) + price(P, om), why: `Sur l'objet rare : retire un ${sideName(w.s)} (grâce à l'omen) et ajoute à coup sûr : ${lab(w.g)}. Garde un ${sideName(w.s)} inutile exprès pour ça.` });
-      have.add(w.g);
-    }
-    // bijoux : catalyseur (qualité d'un type de mod) + Omen of Catalysing Exaltation pour pousser ce type
-    if (/Ring|Amulet/.test(b.c)) {
-      const CATS = [[/life/i, 'Flesh Catalyst', 'vie'], [/resistance/i, 'Adaptive Catalyst', 'attributs/résistances'], [/cold/i, "Tul's Catalyst", 'froid'], [/lightning/i, "Esh's Catalyst", 'foudre'], [/attack|accuracy/i, 'Reaver Catalyst', 'attaque'], [/speed/i, 'Skittering Catalyst', 'vitesse'], [/evasion|armour|energy shield/i, 'Carapace Catalyst', 'défenses']];
-      const need = left().length ? left() : W; const txt = need.map(w => lab(w.g)).join(' ');
-      const c = CATS.find(([re]) => re.test(txt));
-      if (c) steps.splice(Math.max(1, steps.findIndex(x => /Exalted/.test(x.c))), 0, { c: c[1], o: 'Omen of Catalysing Exaltation', n: 1, cost: price(P, c[1]) * 10 + price(P, 'Omen of Catalysing Exaltation'), opt: 1, why: `Astuce bijou : monte la qualité avec ${c[1]} (mods de ${c[2]}), puis active l'omen avant ton Exalted : la qualité est consommée pour augmenter la chance d'un mod de ce type.` });
-    }
-    // fracture : fige un mod au hasard quand l'objet a au moins 4 mods
-    if (W.length >= 4) steps.push({ c: 'Fracturing Orb', n: 1, cost: price(P, 'Fracturing Orb'), opt: 1, why: 'Optionnel, quand l\'objet a 4 mods : fige un mod au hasard pour de bon (Chaos et Annulment ne peuvent plus le toucher). Garde seulement des bons mods avant, pour ne pas figer un mod inutile.' });
-    if (ST.astrid && essOnly.length) steps.splice(1, 0, { c: "Astrid's Creativity (rune)", n: 1, cost: price(P, "Astrid's Creativity"), why: 'Mets la rune dans un socket : elle autorise un 2e mod crafté (essence). En 1.0 elle reste liée au socket (tu ne pourras pas la remplacer par une meilleure rune), et elle ne tombe qu\'en zone niveau 65+ : à acheter sur le trade (≈ 1,5 Divine).' });
-    steps.push({ c: 'Divine Orb', n: 1, cost: price(P, 'Divine Orb'), why: 'Facultatif, à la fin : relance les valeurs des mods dans leur fourchette.', opt: 1 });
-    const total = steps.filter(x => !x.opt && x.cost).reduce((a, x) => a + x.cost, 0);
-    return { steps, total, b, warn };
-  }
-
-  function render(s) {
-    const P = s.craftCur || {};
-    if (!ST.base) { const it = s.items && s.items.gants && window.ITEMS ? window.ITEMS.parseItem(s.items.gants) : null; ST.base = (it && it.base && baseBy[it.base.toLowerCase()]) ? it.base : 'Firm Bracers'; }
-    propose(s);
-    const b = baseBy[ST.base.toLowerCase()];
-    const G = b ? pools(b, ST.ilvl) : { P: {}, S: {} };
-    const E = b ? essences(b) : [];
-    const q = ST.q.toLowerCase();
-    const col = side => {
-      const rows = Object.entries(G[side]).map(([g, L]) => ({ g, L })).filter(o => !q || o.g.toLowerCase().includes(q) || o.L[0].x.toLowerCase().includes(q));
-      const eo = E.filter(e => e.t === side && !G[side][e.g] && (!q || e.x.toLowerCase().includes(q)));
-      const nsel = Object.keys(ST.want).filter(k => k[0] === side).length;
-      return `<section class="cside"><h3>${side === 'P' ? 'Préfixes' : 'Suffixes'} <small>${nsel}/3</small></h3><ul>${rows.map(({ g, L }) => { const k = side + '|' + g, on = ST.want[k] != null; const t = on ? ST.want[k] : L[Math.min(2, L.length - 1)].tier; const m = L.find(x => x.tier === t) || L[0];
-        return `<li class="${on ? 'on' : ''}"><label><input type="checkbox" data-cw="${esc(k)}" ${on ? 'checked' : ''} ${!on && nsel >= 3 ? 'disabled' : ''}><span>${esc(m.x)}</span></label>${on ? `<button class="cstar ${(ST.prio || '') === k ? 'on' : ''}" data-cprio="${esc(k)}" title="Mod prioritaire : obtenu par désacralisation (1 au choix parmi 3)">★</button>` : ''}<select data-ct="${esc(k)}">${L.map(x => `<option value="${x.tier}" ${x.tier === t ? 'selected' : ''}>T${x.tier} (niv ${x.l})</option>`).join('')}</select></li>`; }).join('')}
-        ${eo.map(e => { const k = side + '|' + e.g, on = ST.want[k] != null; const essTaken = Object.keys(ST.want).filter(w => w !== k && !G[w[0]][w.slice(2)]).length >= (ST.astrid ? 2 : 1); return `<li class="ess ${on ? 'on' : ''}"><label title="${essTaken && !on ? 'Tu as déjà un mod d\'essence : 1 seul mod crafté par objet' : ''}"><input type="checkbox" data-cw="${esc(k)}" ${on ? 'checked' : ''} ${!on && (nsel >= 3 || essTaken) ? 'disabled' : ''}><span>${esc(e.x)}</span></label><em>essence</em></li>`; }).join('')}</ul></section>`;
-    };
-    const R = plan(P);
-    const stepsHtml = R.err ? `<p class="wait">${R.err}</p>` : `${(R.warn || []).map(w => `<p class="cwarn">${esc(w)}</p>`).join('')}<p class="cnote">${ST.astrid ? '2 mods craftés autorisés (rune Astrid).' : '1 seul mod crafté (essence) par objet.'} ★ = mod prioritaire, obtenu par désacralisation (1 au choix parmi 3) ; sinon le plus dur à obtenir.</p><ol class="csteps">${R.steps.map((x, i) => `<li class="${x.opt ? "opt" : ""}${x.base ? " basest" : ""}${x.prio ? " prio" : ""}"><div class="ch"><b>${esc(x.c)}</b>${x.o ? `<span class="om">+ ${esc(x.o)}</span>` : ''}${x.p != null && x.p < 1 ? `<em>${Math.round(x.p * 1000) / 10} % · ≈ ${nf(x.n)} essai${x.n >= 1.5 ? 's' : ''}</em>` : ''}${x.cost ? `<i>≈ ${nf(x.cost)} ex</i>` : ''}</div><p>${esc(x.why)}</p>${x.miss ? `<p class="miss">${esc(x.miss)}</p>` : ''}</li>`).join('')}</ol><div class="ctot">Coût moyen estimé : <b>≈ ${nf(R.total)} ex</b><small>Chances calculées à poids égaux entre les tiers (GGG ne publie pas les vrais poids) : c'est une estimation.</small></div>`;
-    return `<div class="craft"><div class="cleft">
-      <section class="cbase"><h3>Base</h3>
-        <label>Objet<input list="cbDl" data-cb="base" value="${esc(ST.base)}"></label>
-        <label>Niveau d'objet<input type="number" data-cb="ilvl" value="${ST.ilvl}" min="1" max="86"></label>
-        <label>Filtrer les mods<input data-cb="q" value="${esc(ST.q)}" placeholder="vie, résistance…"></label>
-        <div class="cfrom">${['arme', 'carquois', 'casque', 'torse', 'gants', 'bottes', 'ceinture', 'amulette', 'anneau1'].map(k => `<button data-cfrom="${k}">${{ arme: 'Arme', carquois: 'Carquois', casque: 'Casque', torse: 'Torse', gants: 'Gants', bottes: 'Bottes', ceinture: 'Ceinture', amulette: 'Amulette', anneau1: 'Anneau' }[k]}</button>`).join('')}</div>
-        <label class="castrid"><span><input type="checkbox" data-castrid="1" ${ST.astrid ? 'checked' : ''}> J'ai la rune Astrid's Creativity (2 mods craftés, endgame)</span></label>
-        <p class="cnote">${srcTxt()}</p>${ST.auto ? '' : '<button class="creset" data-creset="1">Reprendre les propositions</button>'}
-        <datalist id="cbDl">${C.bases.map(x => `<option value="${esc(x.n)}">${esc(x.c)}</option>`).join('')}</datalist>
-        ${b ? `<p class="cinfo">${esc(b.c)}${b.s ? ' · ' + esc(b.s) : ''}</p>` : '<p class="miss">Base inconnue</p>'}
-      </section>
-      <section class="clivebox">${live(s) || '<h3>Craft en cours</h3><p class="cnote">En jeu : survole l\'objet et appuie sur <kbd>*</kbd> après chaque currency.</p>'}</section></div>
-      ${col('P')}${col('S')}
-      <section class="cplan"><h3>En partant d'une base blanche</h3>${stepsHtml}</section>
-    </div>`;
-  }
-  function onInput(e, redraw) {
-    const t = e.target;
-    if (t.dataset.cb) { if (t.dataset.cb === 'ilvl') ST.ilvl = Math.max(1, Math.min(86, +t.value || 1)); else if (t.dataset.cb === 'base') { if (!baseBy[t.value.toLowerCase()]) return; ST.base = baseBy[t.value.toLowerCase()].n; ST.want = {}; ST.auto = true; } else ST.q = t.value; return redraw(t.dataset.cb); }
-    if (t.dataset.castrid) { ST.astrid = t.checked; return redraw(); }
-    if (t.dataset.cw || t.dataset.ct) ST.auto = false;
-    if (t.dataset.cw) { if (t.checked) { const [s, g] = t.dataset.cw.split('|'); const b = baseBy[ST.base.toLowerCase()]; const L = b && pools(b, ST.ilvl)[s][g]; ST.want[t.dataset.cw] = L ? L[Math.min(2, L.length - 1)].tier : 1; } else delete ST.want[t.dataset.cw]; return redraw(); }
-    if (t.dataset.ct) { if (ST.want[t.dataset.ct] == null) ST.want[t.dataset.ct] = +t.value; else ST.want[t.dataset.ct] = +t.value; return redraw(); }
-  }
-  function onClick(e, s, redraw) {
-    const f = e.target.closest('[data-cfrom]'); if (f) { const txt = (s.items || {})[f.dataset.cfrom]; const it = txt && window.ITEMS ? window.ITEMS.parseItem(txt) : null; if (it && it.base && baseBy[it.base.toLowerCase()]) { ST.base = it.base; const il = +((txt.match(/^Item Level: (\d+)/m) || [])[1] || 0); if (il) ST.ilvl = il; ST.want = {}; ST.auto = true; } return redraw(), true; }
-    const pr = e.target.closest('[data-cprio]'); if (pr) { ST.prio = ST.prio === pr.dataset.cprio ? '' : pr.dataset.cprio; return redraw(), true; }
-    if (e.target.closest('[data-creset]')) { ST.auto = true; ST.prio = ''; return redraw(), true; }
-    return false;
-  }
-
-  // ---- Suivi en direct : lit l'objet copié (touche * du pavé numérique = copie avancée) ----
   const norm = t => String(t).replace(/(-?[\d.]+)\((-?[\d.]+)-(-?[\d.]+)\)/g, '#').replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '#').replace(/-?\d+(?:\.\d+)?/g, '#').replace(/\s+/g, ' ').trim().toLowerCase().replace(/^\+/, '');
+
+  // ---- l'objet en cours : gardé pour chaque perso, même si un autre objet est copié ensuite ou si l'overlay redémarre ----
+  // { text, at, base, ilvl, want: { 'P|groupe': tier }, auto, guide, limit }
+  let CUR = null, curKey = '', curRaw = null;
+  const RK = { Normal: 0, Magic: 1, Rare: 2 }, rarity = t => (/^Rarity: (\w+)/m.exec(t || '') || [])[1] || '';
+  const ilvlOf = t => +((/^Item Level: (\d+)/m.exec(t || '') || [])[1] || 1);
+  function save() { try { if (CUR) localStorage.setItem(curKey, curRaw = JSON.stringify(CUR)); else { localStorage.removeItem(curKey); curRaw = null; } } catch (e) {} }
+  function current(s) {
+    const T = window.CRAFTP, key = 'craft:' + (s.curChar || ''); let raw = null; try { raw = localStorage.getItem(key); } catch (e) { raw = curRaw; }
+    if (key !== curKey || raw !== curRaw) { curKey = key; curRaw = raw; try { CUR = raw ? JSON.parse(raw) : null; } catch (e) { CUR = null; } }   // l'autre fenêtre (jeu / appli) a pu le changer
+    last = s; const li = s.lastItem;
+    if (T && li && li.craft && li.text && RK[rarity(li.text)] != null && li.at !== (CUR || {}).at && li.at !== ended) {
+      const b = T.findBase(li.text);
+      if (b) {
+        // même base, même niveau d'objet, rareté qui ne baisse pas : c'est le même craft qui avance, on garde les stats choisies
+        const same = CUR && CUR.base === b.n && CUR.ilvl === ilvlOf(li.text) && RK[rarity(li.text)] >= RK[rarity(CUR.text)];
+        CUR = same ? { ...CUR, text: li.text, at: li.at } : { text: li.text, at: li.at, base: b.n, ilvl: ilvlOf(li.text), want: {}, auto: true, guide: false, limit: 0, way: '' };
+        fill(s); if (!same) setLimit(s); save();
+      }
+    }
+    if (CUR && CUR.auto) fill(s);
+    return CUR;
+  }
+  let ended = 0, last = null;
+  // nombre de lignes inutiles à partir duquel on s'arrête : fixé au départ, sinon il grandirait après chaque mauvais tirage
+  const setLimit = s => { CUR.limit = 0; const R = window.CRAFTP.plan(CUR.text, opt(s)); CUR.limit = (R && R.limit) || 2; };
+  function fill(s) { const R = CUR.auto && window.CRAFTP.targets(CUR.base, CUR.ilvl, { lv: s.charLevel || 1, res: (s.pob || {}).base, text: CUR.text }); if (R) { CUR.want = R.want; CUR.guide = R.guide; } }
+  const slotFor = s => window.CP_SLOT && window.CP_SLOT(s, { text: CUR.text, pob: s.lastItem && s.lastItem.at === CUR.at ? s.lastItem.pob : null });
+  const opt = s => { const sl = slotFor(s); return { ...(window.CP_OPT ? window.CP_OPT(s, sl) : { lv: s.charLevel || 1 }), want: CUR.want, manual: !CUR.auto, limit: CUR.limit }; };
+  const srcTxt = () => !CUR.auto ? 'Stats choisies par toi.' : CUR.guide ? 'Stats conseillées par ton guide.' : 'Ton guide ne dit rien pour cette pièce : stats proposées d\'après la note des objets.';
+
   function readItem(text) {
-    const L = String(text).replace(/\r/g, '').split('\n').map(l => l.trim());
-    const rar = (text.match(/^Rarity: (\w+)/m) || [])[1] || 'Normal';
-    const base = L[0] && /^Item Class/.test(L[0]) ? (rar === 'Normal' || rar === 'Magic' ? null : L[3]) : null;
-    const mods = [];
+    const L = String(text).replace(/\r/g, '').split('\n').map(l => l.trim()), mods = [];
     for (let i = 0; i < L.length; i++) {
-      const h = L[i].match(/^\{ ?(Prefix|Suffix|Desecrated Prefix|Desecrated Suffix|Crafted Prefix|Crafted Suffix)?.*?Modifier(?: "([^"]*)")?(?: \(Tier: (\d+)\))?/);
-      if (!h || !/Modifier/.test(L[i])) continue;
+      const h = L[i].match(/^\{.*?Modifier(?: "([^"]*)")?(?: \(Tier: (\d+)\))?/); if (!h) continue;
       const side = /Prefix/.test(L[i]) ? 'P' : /Suffix/.test(L[i]) ? 'S' : null; if (!side) continue;
       const lines = []; let j = i + 1; while (j < L.length && L[j] && !/^\{/.test(L[j]) && !/^-+$/.test(L[j])) lines.push(L[j++]);
-      mods.push({ s: side, tier: h[3] ? +h[3] : null, txt: lines.join(' / ').replace(/\s*\((?:crafted|desecrated)\)/gi, ''), des: /Desecrated/i.test(L[i]), crafted: /Crafted|Essence/i.test(L[i]), unrev: /Unrevealed/i.test(lines.join(' ')) });
+      mods.push({ s: side, tier: h[2] ? +h[2] : null, txt: lines.join(' / ').replace(/\s*\((?:crafted|desecrated|fractured)\)/gi, ''), des: /Desecrated/i.test(L[i]), crafted: /Crafted|Essence/i.test(L[i]), frac: /Fractured/i.test(L[i]) });
     }
-    return { rar, mods, unrev: /Unrevealed Desecrated|Unrevealed/i.test(text), corrupted: /^Corrupted$/m.test(text) };
+    return { rar: rarity(text), mods, unrev: /Unrevealed/i.test(text), corrupted: /^Corrupted$/m.test(text) };
   }
-  function valLine(li) {
-    const T = li.trade; if (!T) return it0(li) ? '<p class="cval">Valeur : objet normal, pas d\'estimation.</p>' : '';
+  function valLine(s) {
+    const li = s.lastItem, T = li && li.at === CUR.at ? li.trade : null; if (!T) return '';
     if (T.kind === 'wait') return '<p class="cval">Valeur : recherche sur le trade…</p>';
     if (T.kind === 'err') return `<p class="cval">Valeur : trade injoignable (${esc(T.err || '')})</p>`;
     if (T.kind === 'trade') return T.n ? `<p class="cval"><span>Prix du marché</span><b>${T.mk.lbl}</b><small>${T.mk.ex ? `soit ${T.mk.ex} · ` : ''}${T.total} annonce${T.total > 1 ? 's' : ''}${T.mk.next ? ` · annonce isolée, la suivante à ${T.mk.next}` : ''}</small></p>` : '<p class="cval">Valeur : aucun objet proche en vente (probablement peu de valeur, ou très rare).</p>';
     return '';
   }
-  const it0 = li => /^Rarity: Normal/m.test(li.text || '');
-  function live(s, compact) {
-    const li = s.lastItem; if (!li || !li.craft || !li.text) return '';
-    propose(s);
-    const b = baseBy[ST.base.toLowerCase()]; const it = readItem(li.text);
-    const G = b ? pools(b, ST.ilvl) : { P: {}, S: {} };
-    // reconnaître chaque mod de l'objet
-    const gOf = m => { for (const [g, Ls] of Object.entries(G[m.s])) for (const x of Ls) if (norm(x.x) === norm(m.txt)) return g; return null; };
-    const W = Object.entries(ST.want).map(([k, t]) => { const [sd, g] = k.split('|'); return { s: sd, g, tier: t, k }; });
-    const got = new Set(); const rows = it.mods.map(m => { const g = gOf(m); const w = W.find(x => x.g === g && x.s === m.s); const ok = w && (m.tier == null || m.tier <= w.tier); if (ok) got.add(w.k); return { ...m, g, ok, low: w && !ok }; });
-    const cnt = { P: rows.filter(r => r.s === 'P').length, S: rows.filter(r => r.s === 'S').length };
-    const junk = { P: rows.filter(r => r.s === 'P' && !r.ok).length, S: rows.filter(r => r.s === 'S' && !r.ok).length };
-    const miss = W.filter(w => !got.has(w.k));
-    const labl = w => { const Ls = G[w.s][w.g]; const m = Ls && (Ls.find(x => x.tier === w.tier) || Ls[0]); return m ? m.x : w.g; };
-    const prioK = ST.prio || ((W.filter(w => G[w.s][w.g]).map(w => ({ w, p: chance(G, [w.s], 0, new Set(), { [w.g]: w }) })).sort((a, c) => a.p - c.p)[0] || {}).w || {}).k || '';
-    const om = (sd, k) => `Omen of ${sd === 'P' ? 'Sinistral' : 'Dextral'} ${k}`;
-    let next = '';
+  const range = x => (x.replace(/^.*? \/ (?=.*\()/, '').match(/\((-?[\d.]+)-(-?[\d.]+)\)|\d+(?:\.\d+)?/g) || []).map(z => z.replace(/[()]/g, '')).join(' à ');
+  // tout ce que la page montre de l'objet en cours
+  function view(s) {
+    const it = readItem(CUR.text), I = window.CRAFTP.info(CUR.base, CUR.ilvl), R = window.CRAFTP.plan(CUR.text, opt(s)), lines = (R && R.lines) || [];
+    const rows = it.mods.map((m, i) => { const l = lines[i] || {}, k = l.o ? m.s + '|' + l.o.g : '', w = CUR.want[k], ok = w != null && l.m && l.m.tier <= w; return { ...m, k, ok, low: w != null && !ok, use: l.good }; });
+    const got = new Set(rows.filter(r => r.ok).map(r => r.k)), W = Object.entries(CUR.want).map(([k, t]) => ({ k, t, s: k[0], o: I.by[k[0] + k.slice(2)], got: got.has(k) })).filter(w => w.o);
+    const miss = W.filter(w => !w.got), way = R && (R.paths.find(p => p.id === CUR.way) || (R.no ? null : R.paths.find(p => p.rec))) || null, t0 = way && way.show[0]; let next, stop = 1;
     if (it.corrupted) next = 'Objet corrompu : on ne peut plus le crafter.';
-    else if (!W.length) next = 'Plus rien d\'utile à ajouter sur cet objet.';
-    else if (it.rar === 'Normal') next = 'Utilise une Orb of Transmutation.';
-    else if (it.rar === 'Magic') {
-      if (rows.length === 1) { const other = rows[0].s === 'P' ? 'S' : 'P'; next = rows[0].ok || miss.length ? `Orb of Augmentation (pour le ${other === 'P' ? 'préfixe' : 'suffixe'}).` : 'Raté : nouvelle base blanche.'; if (!rows[0].ok && W.every(w => w.s !== rows[0].s || got.has(w.k))) next = 'Le mod n\'est pas bon : prends une nouvelle base, ou continue quand même.'; }
-      else next = 'Passe en rare : essence (si le plan en prévoit une) ou Regal Orb.';
-    } else if (it.unrev) next = 'Va au Puits des âmes (acte 2) révéler le mod désacralisé : choisis le bon parmi les 3.';
-    else if (!miss.length) next = '✔ Tous tes mods sont là ! Divine Orb si tu veux de meilleures valeurs.';
-    else {
-      const pm = miss.find(w => w.k === prioK) || null;
-      const sd = (pm || miss[0]).s, other = sd === 'P' ? 'S' : 'P';
-      if (cnt[sd] >= 3) next = junk[sd] ? `Les ${sd === 'P' ? 'préfixes' : 'suffixes'} sont pleins : Orb of Annulment + ${om(sd, 'Annulment')} (retire un ${sd === 'P' ? 'préfixe' : 'suffixe'} au hasard).` : 'Plus de place de ce côté.';
-      else if (pm && !rows.some(r => r.des)) next = `Désacralise (${b ? `Preserved ${BONE(b.c)}` : 'os'}) + ${om(sd, 'Necromancy')}, puis Puits des âmes.`;
-      else if (rows.some(r => r.des && !r.ok) && pm) next = `Le mod désacralisé n'est pas bon : Orb of Annulment + Omen of Light, puis redésacralise.`;
-      else next = `Exalted Orb${cnt[other] >= 3 ? '' : ' + ' + om(sd, 'Exaltation')} (vise ${labl(pm || miss[0])}).`;
-    }
-    // même conseil que « Améliorer un drop » tant que les lignes sont celles proposées
-    const slot = window.CP_SLOT && window.CP_SLOT(s, li), R = ST.auto && !it.corrupted && !it.unrev && slot && window.CRAFTP ? window.CP_PLAN(s, li.text, slot) : null, t0 = R && R.rec && R.rec.show[0];
-    if (R && R.no) next = `${R.title}. ${R.why}`;
-    else if (t0) next = `${t0.c}${t0.omen ? ` + ${t0.omen}` : ''} : ${t0.why}. ${R.rec.keep}`;
-    const mrow = r => `<li class="${r.ok ? 'ok' : r.low ? 'low' : 'bad'}"><i>${r.s}${r.tier ? r.tier : ''}</i><span>${esc(r.txt)}${r.des || r.crafted || r.low ? `<em>${[r.des ? 'désacralisé' : '', r.crafted ? 'crafté' : '', r.low ? 'tier trop bas' : ''].filter(Boolean).join(' · ')}</em>` : ''}</span><b>${r.ok ? '✔' : r.low ? '~' : '✕'}</b></li>`;
-    return `<div class="clive${compact ? ' compact' : ''}"><div class="clh"><b>Craft en cours</b><div class="clk"><span>${esc(it.rar)}</span><span><b>${got.size}</b>/${W.length} voulus</span><span>P <b>${cnt.P}</b>/3</span><span>S <b>${cnt.S}</b>/3</span></div></div>
-      <ul>${rows.map(mrow).join('') || '<li>Aucun mod</li>'}</ul>
-      ${miss.length && W.length ? `<div class="clm"><h4>Lignes à viser</h4><ul>${miss.map(w => `<li><i>${w.s}</i>${esc(labl(w))}</li>`).join('')}</ul></div>` : ''}
-      <p class="cnote">${srcTxt()}${ST.auto ? ' Tu peux les changer dans la page Craft.' : ''}</p>${valLine(li)}<p class="cnext">➜ ${esc(next)}</p><small>Après chaque currency : survole l'objet et appuie sur <kbd>*</kbd> (pavé numérique).</small></div>`;
+    else if (it.unrev) next = 'Va au Puits des âmes (acte 2) révéler la ligne désacralisée : choisis la meilleure des 3.';
+    else if (W.length && !miss.length) next = '✔ Toutes tes stats sont là. Tu peux t\'arrêter.';
+    else if (t0) { stop = 0; next = { c: t0.c, o: t0.omen, why: t0.why, keep: way.keep }; }
+    else if (R && R.no) next = `${R.title}. ${R.why}`;
+    else next = 'Plus rien d\'utile à ajouter sur cet objet.';
+    return { it, I, R, rows, W, miss, next, way, show: stop ? [] : way.show };
+  }
+  const nextHtml = n => `<p class="cnext">➜ ${typeof n === 'string' ? esc(n) : `<b data-cur="${esc(n.c)}">${esc(n.c)}</b>${n.o ? ` + <b data-cur="${esc(n.o)}">${esc(n.o)}</b>` : ''} : ${esc(n.why)}. ${esc(n.keep)}`}</p>`;
+  const mrow = r => { const tags = [r.des ? 'désacralisé' : '', r.crafted ? 'crafté' : '', r.frac ? 'fixé' : '', r.low ? 'tier trop bas' : r.use && !r.ok ? 'utile quand même' : ''].filter(Boolean); return `<li class="${r.ok ? 'ok' : r.low || r.use ? 'low' : 'bad'}"><i>${r.s}${r.tier ? r.tier : ''}</i><span>${esc(r.txt)}${tags.length ? `<em>${tags.join(' · ')}</em>` : ''}</span><b>${r.ok ? '✔' : r.low || r.use ? '~' : '✕'}</b></li>`; };
+  const chips = V => { const n = x => V.rows.filter(r => r.s === x).length, c = V.it.rar === 'Magic' ? 1 : 3; return `<div class="clk"><span>${{ Normal: 'Blanc', Magic: 'Bleu', Rare: 'Rare' }[V.it.rar]}</span><span><b>${V.W.length - V.miss.length}</b>/${V.W.length} stats visées</span><span>Préfixes <b>${n('P')}</b>/${c}</span><span>Suffixes <b>${n('S')}</b>/${c}</span></div>`; };
+  const KEY = '<small>Après chaque currency : survole l\'objet et appuie sur <kbd>*</kbd> (pavé numérique).</small>';
+  const nameOf = t => { const L = String(t).replace(/\r/g, '').split('\n').slice(2, 4).map(l => l.trim()); return /^-+$/.test(L[1] || '-') ? L[0] : `${L[0]}, ${L[1]}`; };
+
+  // version courte, dans l'onglet Stuff du jeu
+  function live(s) {
+    const li = s.lastItem; if (!li || !li.craft || !current(s) || !window.CRAFTP) return ''; const V = view(s);
+    return `<div class="clive compact"><div class="clh"><b>Craft en cours</b>${chips(V)}</div><ul>${V.rows.map(mrow).join('') || '<li>Aucune ligne pour l\'instant</li>'}</ul>
+      ${V.miss.length ? `<div class="clm"><h4>Stats à viser</h4><ul>${V.miss.map(w => `<li><i>${w.s}</i>${esc(w.o.fr)}</li>`).join('')}</ul></div><p class="cnote">${srcTxt()} À changer dans la page Craft.</p>` : ''}${valLine(s)}${nextHtml(V.next)}${KEY}</div>`;
+  }
+  // stats à viser, modifiables sur place
+  function aims(V) {
+    const label = (s, o) => { const d = V.I.G.filter(x => x.s === s && x.fr === o.fr).length > 1; return o.fr + (d ? ` · ${o.L[0].x.replace(/\([^)]*\)|\d+(?:\.\d+)?/g, '#')}` : ''); };
+    const groups = (s, keep) => V.I.G.filter(o => o.s === s && (s + '|' + o.g === keep || CUR.want[s + '|' + o.g] == null)).sort((a, c) => c.w - a.w || a.fr.localeCompare(c.fr));
+    const side = s => { const L = V.W.filter(w => w.s === s);
+      return `<div class="aimside"><h4>${s === 'P' ? 'Préfixes' : 'Suffixes'}</h4>${L.map(w => `<div class="aim${w.got ? ' got' : ''}"><select data-tg="${esc(w.k)}" title="Changer de stat">${groups(s, w.k).map(o => `<option value="${esc(s + '|' + o.g)}" ${o === w.o ? 'selected' : ''}>${esc(label(s, o))}</option>`).join('')}</select><select data-tt="${esc(w.k)}" title="Tier minimum accepté">${w.o.L.map(m => `<option value="${m.tier}" ${m.tier === w.t ? 'selected' : ''}>T${m.tier} ou mieux${range(m.x) ? ` · ${esc(range(m.x))}` : ''}</option>`).join('')}</select><button data-tdel="${esc(w.k)}" title="Ne plus viser cette stat">✕</button></div>`).join('')}
+        ${L.length < 3 ? `<select class="aimadd" data-tadd="${s}"><option value="">Ajouter un ${s === 'P' ? 'préfixe' : 'suffixe'}</option>${groups(s).map(o => `<option value="${esc(s + '|' + o.g)}">${esc(label(s, o))}</option>`).join('')}</select>` : ''}</div>`; };
+    return `<section class="aims"><h3>Stats à viser</h3><p class="cnote">${srcTxt()} Change ce que tu veux, le reste se recalcule.</p>${side('P')}${side('S')}${CUR.auto ? '' : '<button class="creset" data-creset="1">Reprendre les stats conseillées</button>'}</section>`;
+  }
+  function render(s) {
+    if (!window.CRAFTP || !current(s)) return `<div class="craft craftv2 vide"><section class="clivebox"><h3>Craft en cours</h3><p class="cvide">Choisis l'objet à crafter dans le jeu : survole-le et appuie sur <kbd>*</kbd> (pavé numérique), ou maintiens <kbd>Alt</kbd> dessus et clique sur « Craft en cours ».</p><p class="cnote">Il arrive ici avec les stats conseillées par ton guide et les façons de le crafter.</p></section></div>`;
+    const V = view(s), worn = (s.items || {})[slotFor(s)];
+    const card = `<b class="cname ${{ Magic: 'magic', Rare: 'rare' }[V.it.rar] || ''}">${esc(nameOf(CUR.text))}</b><small class="cinfo">Niveau d'objet ${CUR.ilvl}</small><ul>${V.rows.map(mrow).join('') || '<li><i></i><span>Aucune ligne pour l\'instant</span><b></b></li>'}</ul>`;
+    return `<div class="craft craftv2"><section class="clivebox"><div class="ctop"><h3>Craft en cours</h3><button class="creset" data-cend="1">Retirer cet objet</button></div>
+        ${window.CRAFTB.html(s, V.show, card, `<div class="bnext">${nextHtml(V.next)}${KEY}</div>`)}${chips(V)}${valLine(s)}</section>
+      <div class="cright">${V.it.corrupted ? '' : aims(V)}<section class="cways"><h3>Façons de le crafter</h3><p class="cnote">Calculées pour cet objet et tes stats à viser${worn && CUR.auto ? ', comparées à ta pièce portée' : ''}. Choisis-en une : ses currencies s'allument.</p>${V.R ? window.CRAFTP.waysHtml(V.R, V.way) : '<p class="cnote">Calcul impossible pour cet objet.</p>'}</section></div></div>`;
+  }
+  function onInput(e, redraw) {
+    const d = e.target.dataset, v = e.target.value; if (!CUR) return;
+    const mid = k => { const o = window.CRAFTP.info(CUR.base, CUR.ilvl).by[k[0] + k.slice(2)]; return o && o.L.length ? o.L[Math.min(o.L.length - 1, Math.floor(o.L.length / 2))].tier : 1; }, W = { ...CUR.want };
+    if (d.tg) { const N = {}; for (const k in W) N[k === d.tg ? v : k] = k === d.tg ? mid(v) : W[k]; CUR.want = N; }
+    else if (d.tt) CUR.want = { ...W, [d.tt]: +v };
+    else if (d.tadd) { if (!v) return; CUR.want = { ...W, [v]: mid(v) }; }
+    else return;
+    CUR.auto = false; if (last) setLimit(last); save(); redraw();
+  }
+  function onClick(e, s, redraw) {
+    if (!CUR) return false; const del = e.target.closest('[data-tdel]'), way = e.target.closest('[data-cway]');
+    if (way) { CUR.way = way.dataset.cway; save(); redraw(); return true; }
+    if (del) { const W = { ...CUR.want }; delete W[del.dataset.tdel]; CUR.want = W; CUR.auto = false; setLimit(s); }
+    else if (e.target.closest('[data-creset]')) { CUR.auto = true; fill(s); setLimit(s); }
+    else if (e.target.closest('[data-cend]')) { ended = CUR.at; CUR = null; }
+    else return false;
+    save(); redraw(); return true;
   }
 
   // ---- Note /100 d'un objet pour un Ice Shot Deadeye : utilité de chaque mod × qualité du tier et du jet ----
@@ -389,5 +210,5 @@
     for (const a of [...affixes(text), { lines: R }]) for (const l of a.lines) { const x = l.replace(/\([^)]*\)/g, ''); let m; if ((m = /^(\d+)% increased Physical Damage$/.exec(x))) inc += +m[1]; else if ((m = /^Adds (\d+) to (\d+) Physical Damage$/.exec(x))) flat += (+m[1] + +m[2]) / 2; else if ((m = /^(\d+)% increased Attack Speed$/.exec(x))) spd += +m[1]; }
     return ((+d[1] + +d[2]) / 2 / (1 + inc / 100) - flat) * v[1] / (1 + spd / 100);
   }
-  window.CRAFTUI = { potential, freeOf, affixes, baseDps, render, onInput, onClick, live, score, state: ST };
+  window.CRAFTUI = { potential, freeOf, affixes, baseDps, render, onInput, onClick, live, score };
 })();
