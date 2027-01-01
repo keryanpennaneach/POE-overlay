@@ -30,8 +30,9 @@
       const b = T.findBase(li.text);
       if (b) {
         // même base, même niveau d'objet, rareté qui ne baisse pas : c'est le même craft qui avance, on garde les stats choisies
-        const same = CUR && CUR.base === b.n && CUR.ilvl === ilvlOf(li.text) && RK[rarity(li.text)] >= RK[rarity(CUR.text)];
-        CUR = same ? { ...CUR, text: li.text, at: li.at, last: CUR.text === li.text ? CUR.last : diff(CUR.text, li.text) } : { text: li.text, at: li.at, base: b.n, ilvl: ilvlOf(li.text), want: {}, auto: true, guide: false, limit: 0, way: '' };
+        const plain = n => String(n).replace(/^Rune(forged|mastered) /, ''), same = CUR && plain(CUR.base) === plain(b.n) && CUR.ilvl === ilvlOf(li.text) && RK[rarity(li.text)] >= RK[rarity(CUR.text)];
+        const pay = same && CUR.text !== li.text ? spend(s, CUR.text, li.text) : null;
+        CUR = same ? { ...CUR, ...pay, base: b.n, text: li.text, at: li.at, last: CUR.text === li.text ? CUR.last : diff(CUR.text, li.text) } : { budc: (CUR || {}).budc, text: li.text, at: li.at, base: b.n, ilvl: ilvlOf(li.text), want: {}, auto: true, guide: false, limit: 0, way: '' };
         fill(s); if (!same) setLimit(s); save();
       }
     }
@@ -41,6 +42,53 @@
   let ended = 0, last = null;
   // ce que la dernière currency a changé : lignes apparues et disparues depuis la lecture précédente
   function diff(a, b) { const L = t => readItem(t).mods.map(m => m.s + '|' + m.txt), A = L(a), B = L(b); return { plus: B.filter(x => !A.includes(x)).map(x => x.slice(2)), minus: A.filter(x => !B.includes(x)).map(x => x.slice(2)) }; }
+  // ---- budget du craft en cours : CUR.budget = { n, c }, CUR.spent en exalts ----
+  const B = () => window.BUD;
+  function money(s) {
+    const b = CUR.budget, P = s.craftCur || null, total = b && B() ? B().toEx(b, P) : null, c = (b && b.c) || CUR.budc || 'Exalted Orb', spent = CUR.spent || 0;
+    const f = ex => { const v = B() && B().fromEx(ex, c, P); return v == null || (ex > 0 && v < 0.01) ? `${B() ? B().nf(ex) : Math.round(ex)} Exalted` : `${B().nf(v)} ${B().SHORT[c]}`; };
+    return { b, c, total, spent, left: total == null ? null : Math.max(0, total - spent), wait: !!b && total == null, f };
+  }
+  // ce qui a été utilisé entre deux lectures, déduit de ce qui a changé ; conseil = étapes affichées à ce moment (pour le bon grade et l'omen)
+  function usedOn(a, b, conseil) {
+    const A = readItem(a), Z = readItem(b), out = [], adv = (re, def) => conseil.find(x => re.test(x.c)) || { c: def }, put = (x, q) => { if (q > 0) out.push({ c: x.c, o: x.omen || x.o || '', q }); };
+    const g = (t, re) => +((re.exec(t) || [])[1] || 0), k = m => m.s + '|' + m.txt.replace(/-?[\d.]+(\((-?[\d.]+)-(-?[\d.]+)\))?/g, '#'), nb = (M, x) => M.filter(m => m[x]).length;
+    const TR = /Orb of Transmutation$/, AU = /Orb of Augmentation$/, RE = /Regal Orb$/, EX = /Exalted Orb$/, CH = /Chaos Orb$/, AN = /Orb of Annulment$/, MK = /(Iron|Hide|Gold)$/, ESS = /Essence of|Alloy$/;
+    if (Z.corrupted && !A.corrupted) return [{ c: 'Vaal Orb', o: '', q: 1 }];
+    if (Z.locked === 'sanctifié' && !A.locked) return [{ c: 'Divine Orb', o: 'Omen of Sanctification', q: 1 }];
+    const left = A.mods.slice(), plus = [], same = []; for (const m of Z.mods) { const i = left.findIndex(x => k(x) === k(m)); if (i < 0) plus.push(m); else { same.push([left[i], m]); left.splice(i, 1); } }
+    let p = plus.length, m = left.length, rar = A.rar, n = A.mods.length; const eN = plus.some(x => x.crafted), fx = nb(Z.mods, 'frac') - nb(A.mods, 'frac');
+    if (A.unrev && !Z.unrev) { if (plus.some(x => x.des)) p--; if (left.some(x => x.des)) m--; }   // ligne révélée au Puits des âmes : gratuit
+    if (Z.rar === 'Rare' && rar !== 'Rare' && !eN && p >= 4 && m === n && !conseil.some(x => TR.test(x.c) || AU.test(x.c) || RE.test(x.c))) { put(adv(/Alchemy/, 'Orb of Alchemy'), 1); p -= 4; m = 0; rar = 'Rare'; }
+    if (rar === 'Normal' && Z.rar !== 'Normal') { put(adv(TR, 'Orb of Transmutation'), 1); p--; n = 1; rar = 'Magic'; if (p > 0) { put(adv(AU, 'Orb of Augmentation'), 1); p--; n = 2; } }
+    if (rar === 'Magic' && Z.rar === 'Magic') { put(adv(AN, 'Orb of Annulment'), m); put(adv(AU, 'Orb of Augmentation'), p); p = m = 0; }
+    if (rar === 'Magic' && Z.rar === 'Rare') {
+      if (m === n && n && p >= 4) { put(adv(/Alchemy/, 'Orb of Alchemy'), 1); p -= 4; m = 0; }
+      else { if (n < 2 && p > 1 && conseil.some(x => AU.test(x.c))) { put(adv(AU, 'Orb of Augmentation'), 1); p--; } put(eN ? adv(ESS, 'Essence of the Body') : adv(RE, 'Regal Orb'), 1); p--; }
+      rar = 'Rare';
+    } else if (rar === 'Rare' && eN && p > 0) { put(adv(ESS, 'Essence of Horror'), 1); p--; m--; }
+    if (Z.rar === 'Rare') {
+      if ((Z.unrev && !A.unrev) || (!A.unrev && nb(Z.mods, 'des') > nb(A.mods, 'des'))) { put(adv(/(Jawbone|Rib|Collarbone)$/, 'Preserved Rib'), 1); if (p > 0) p--; if (n >= 6) m--; }
+      if (fx > 0) {
+        const q = Math.min(fx, p); if (q > 0) { put(adv(MK, 'Scarlet Hide'), q); p -= q; m -= q; }
+        else if (same.some(([x, y]) => y.frac && !x.frac && x.tier !== y.tier)) put(adv(/^Sanguar/, 'Sanguar Resin'), fx); else put(adv(/^Fracturing/, 'Fracturing Orb'), 1);
+      }
+      p = Math.max(0, p); m = Math.max(0, m); const two = Math.min(p, m), an = conseil[0] && AN.test(conseil[0].c);
+      if (two && an) { put(adv(AN, 'Orb of Annulment'), two); put(adv(EX, 'Exalted Orb'), two); } else put(adv(CH, 'Chaos Orb'), two);
+      put(adv(EX, 'Exalted Orb'), p - two); put(adv(AN, 'Orb of Annulment'), m - two);
+    }
+    if (!out.length && same.some(([x, y]) => x.txt !== y.txt)) put(adv(/^Divine/, 'Divine Orb'), 1);
+    const sk = t => ((/^Sockets: (.+)$/m.exec(t) || [])[1] || '').split(/[\s-]+/).filter(Boolean).length, rn = t => (t.match(/\(rune\)\s*$/gim) || []).length, Q = /^Quality(?: \([^)]*\))?: \+?(\d+)/m;
+    put(adv(/^Artificer/, "Artificer's Orb"), sk(b) - sk(a)); if (rn(b) > rn(a)) put(adv(/Rune$/, 'Iron Rune'), 1);
+    if (g(b, Q) > g(a, Q)) put(adv(/Scrap|Whetstone|Etcher|Catalyst|Infuser/, "Armourer's Scrap"), g(b, Q) - g(a, Q));   // au plus : un exemplaire par point
+    if (/Rune(forged|mastered) /.test(b) && !/Rune(forged|mastered) /.test(a)) put({ c: 'Verisium' }, 1);
+    return out;
+  }
+  function spend(s, a, b) {
+    let conseil = []; try { const V = view(s); conseil = [...(V.way ? V.way.show : []), ...V.F.out]; if (typeof V.next === 'object') { const i = conseil.findIndex(x => x.c === V.next.c); if (i > 0) conseil.unshift(...conseil.splice(i, 1)); } } catch (e) {}
+    const P = window.CRAFTP.price, L = usedOn(a, b, conseil).map(u => { const x = P(u.c, s.craftCur), y = u.o ? P(u.o, s.craftCur) : { v: 0, ok: true }; return { ...u, ex: (x.v + y.v) * u.q, est: !x.ok || !y.ok }; });
+    return { spent: (CUR.spent || 0) + L.reduce((t, u) => t + u.ex, 0), paid: L, estim: CUR.estim || L.some(u => u.est) };
+  }
   // nombre de lignes inutiles à partir duquel on s'arrête : fixé au départ, sinon il grandirait après chaque mauvais tirage
   const setLimit = s => { CUR.limit = 0; const R = window.CRAFTP.plan(CUR.text, opt(s)); CUR.limit = (R && R.limit) || 2; };
   function fill(s) { const R = CUR.auto && window.CRAFTP.targets(CUR.base, CUR.ilvl, { lv: s.charLevel || 1, res: resFor(s), text: CUR.text }); if (R) { CUR.want = R.want; CUR.guide = R.guide; } }
@@ -51,7 +99,7 @@
     const g = avec ? window.ECH.gives(CUR.text) : {}, v = k => P.after[k] + (g[k] || 0);
     return { ...base, FireResist: v('fire'), ColdResist: v('cold'), LightningResist: v('light') };
   }
-  const opt = s => { const sl = slotFor(s); return { ...(window.CP_OPT ? window.CP_OPT(s, sl) : { lv: s.charLevel || 1 }), res: resFor(s, true), want: CUR.want, manual: !CUR.auto, limit: CUR.limit, budx: CUR.bud || 1 }; };
+  const opt = s => { const sl = slotFor(s); return { ...(window.CP_OPT ? window.CP_OPT(s, sl) : { lv: s.charLevel || 1 }), res: resFor(s, true), want: CUR.want, manual: !CUR.auto, limit: CUR.limit, ...(M => M.b ? { cap: M.left || 0, total: M.total || 0 } : {})(money(s)) }; };
   const srcTxt = () => !CUR.auto ? 'Stats choisies par toi.' : CUR.guide ? 'Stats conseillées par ton guide.' : 'Ton guide ne dit rien pour cette pièce : stats proposées d\'après la note des objets.';
 
   function readItem(text) {
@@ -74,22 +122,34 @@
   const range = x => (x.replace(/^.*? \/ (?=.*\()/, '').match(/\((-?[\d.]+)-(-?[\d.]+)\)|\d+(?:\.\d+)?/g) || []).map(z => z.replace(/[()]/g, '')).join(' à ');
   // tout ce que la page montre de l'objet en cours
   function view(s) {
-    const it = readItem(CUR.text), I = window.CRAFTP.info(CUR.base, CUR.ilvl), R = window.CRAFTP.plan(CUR.text, opt(s)), lines = (R && R.lines) || [];
+    const it = readItem(CUR.text), I = window.CRAFTP.info(CUR.base, CUR.ilvl), R = window.CRAFTP.plan(CUR.text, opt(s)), lines = (R && R.lines) || [], M = money(s);
     const rows = it.mods.map((m, i) => { const l = lines[i] || {}, k = l.o ? m.s + '|' + l.o.g : '', w = CUR.want[k], ok = w != null && l.m && l.m.tier <= w; return { ...m, k, ok, low: w != null && !ok, use: l.good }; });
     const got = new Set(rows.filter(r => r.ok).map(r => r.k)), W = Object.entries(CUR.want).map(([k, t]) => ({ k, t, s: k[0], o: I.by[k[0] + k.slice(2)], got: got.has(k) })).filter(w => w.o);
     const miss = W.filter(w => !w.got), way = R && (R.paths.find(p => p.id === CUR.way) || (R.no ? null : R.paths.find(p => p.rec))) || null, t0 = way && way.show[0]; let next, stop = 1;
-    const F = R && R.base ? window.CRAFTP.finish(CUR.text, R, opt(s)) : { out: [], opt: [] }, wear = R && (R.wear || (W.length && !miss.length)), fin = wear ? F.out[0] : null;
+    const F = R && R.base ? window.CRAFTP.finish(CUR.text, R, opt(s)) : { out: [], opt: [] }, wear = R && (R.wear || (W.length && !miss.length)), fin = wear ? F.out.find(x => !x.over) : null;
     const endTxt = F.opt.length ? 'Ton objet est fini, porte-le. Des étapes risquées restent possibles, voir le plan complet.' : 'Ton objet est fini, porte-le.';
-    if ((it.corrupted || it.locked) && F.out.length) next = { c: F.out[0].c, o: '', why: F.out[0].why + (F.out[0].fx ? ` (${F.out[0].fx})` : ''), keep: '', fin: 1 };
+    if (M.wait) next = `Le prix de ${M.c} n'est pas encore chargé : je ne peux pas vérifier ton budget. Actualise les prix, ou choisis Exalted.`;
+    else if ((it.corrupted || it.locked) && F.out.length && !F.out[0].over) next = { c: F.out[0].c, o: '', why: F.out[0].why + (F.out[0].fx ? ` (${F.out[0].fx})` : ''), keep: '', fin: 1 };
     else if (it.corrupted || it.locked) next = `Objet ${it.corrupted ? 'corrompu' : it.locked} : le craft normal est terminé.` + (F.opt.length ? ' Il reste des étapes risquées, voir le plan complet.' : '');
     else if (it.unrev) next = 'Va au Puits des âmes (acte 2) révéler la ligne désacralisée : choisis la meilleure des 3.';
-    else if (t0 && (miss.length || CUR.way)) { stop = 0; next = { c: t0.c, o: t0.omen, why: t0.why, keep: way.keep }; }
-    else if (fin) next = { c: fin.c, o: fin.omen, why: fin.why + (fin.fx ? ` (${fin.fx})` : ''), keep: '', fin: 1 };
+    else if (t0 && (miss.length || CUR.way)) { stop = 0; next = { c: t0.c, o: t0.omen, why: t0.why + (t0.k === 'forge' && M.b ? ` (${t0.q} marque${t0.q > 1 ? 's' : ''} au plus)` : ''), keep: way.keep, cost: t0.cost * (t0.q || 1), est: t0.est }; }
+    else if (fin) next = { c: fin.c, o: fin.omen, why: fin.why + (fin.fx ? ` (${fin.fx})` : ''), keep: '', fin: 1, cost: fin.cost, est: fin.est };
+    else if (M.b && ((R && R.broke) || (wear && F.out.length))) next = broke(R, M, wear, F);
     else if (wear) next = endTxt;
     else if (R && R.no) next = `${R.title}. ${R.why}`;
     else next = 'Plus rien d\'utile à ajouter sur cet objet.';
-    return { it, I, R, rows, W, miss, next, way, F, wear, fin, show: !stop ? way.show : next.fin ? F.out : [] };
+    return { M, it, I, R, rows, W, miss, next, way, F, wear, fin, show: !stop ? way.show : next.fin ? F.out : [] };
   }
+  // budget fini : porter, garder l'ancienne pièce, ou vendre
+  const broke = (R, M, wear, F) => wear ? `${M.left < M.total - 1e-6 ? 'Budget atteint' : 'Budget trop court pour la suite'} : arrête là et porte-le, il est bon comme ça.${F.out.length ? ` Il resterait ${F.out[0].c} à faire plus tard.` : ''}`
+    : M.spent > 0 ? `Budget atteint : arrête là et garde ta pièce actuelle. Regarde son prix avant de le jeter, il peut se vendre. Pour continuer, il faudrait encore environ ${M.f(R.needEx)}.`
+    : `Rien d'utile ne rentre dans ton budget. Le chemin conseillé demande environ ${M.f(R.needEx)}. Augmente-le ou garde tes orbes.`;
+  const costLine = (n, M) => n.cost == null ? '' : `<p class="ccost"><b>Coût</b>${n.est ? 'environ ' : ''}${esc(M.f(n.cost))}${M.left != null ? `, il te restera ${esc(M.f(Math.max(0, M.left - n.cost)))}` : ''}.${n.est ? ' Prix estimé : vérifie-le avant d\'acheter.' : ''}</p>`;
+  const nowF = V => x => V.M.f(x);
+  // champ budget, toujours visible au-dessus du coffre
+  const budBar = V => { const M = V.M, pc = M.total ? Math.min(100, M.spent / M.total * 100) : 0, show = M.b || M.spent > 0, sv = show && B() ? B().fromEx(M.spent, M.c, last && last.craftCur) : null;
+    return `<div class="cbudget">${B() ? B().field('craft', M.b, { c: M.c, label: 'Budget max' }) : ''}${show ? `<label class="cspent">Dépensé <input type="text" inputmode="decimal" id="bud-spent" data-budspent="1" autocomplete="off" value="${sv == null ? '' : String(Math.round(sv * 100) / 100).replace('.', ',')}" title="Compté d'après ce que lit la touche *. Corrige-le si besoin."></label>` : ''}${M.left != null ? `<b class="cleft${M.left <= 0 ? ' zero' : ''}">Reste ${esc(M.f(M.left))}</b>` : ''}</div>
+      ${M.total ? `<div class="cbudbar"><i style="width:${pc.toFixed(1)}%"></i></div>` : ''}<p class="cnote">${M.b ? `Aucune étape proposée ne dépasse ce qui reste.${CUR.paid && CUR.paid.length ? ` Dernière lecture : ${esc(CUR.paid.map(u => `${u.q > 1 ? u.q + ' × ' : ''}${u.c}${u.o ? ' + ' + u.o : ''}`).join(', '))}.` : ''}${CUR.estim ? ' Une partie du total est estimée.' : ''}` : 'Sans budget, je me base sur ton niveau.'}</p>`; };
   const nextHtml = n => `<p class="cnext">➜ ${typeof n === 'string' ? esc(n) : `<b data-cur="${esc(n.c)}">${esc(n.c)}</b>${n.o ? ` + <b data-cur="${esc(n.o)}">${esc(n.o)}</b>` : ''} : ${esc(n.why)}.${n.keep ? ' ' + esc(n.keep) : ''}`}</p>`;
   const mrow = r => { const tags = [r.des ? 'désacralisé' : '', r.crafted ? 'crafté' : '', r.frac ? 'fixé' : '', r.low ? 'tier trop bas' : r.use && !r.ok ? 'utile quand même' : ''].filter(Boolean); return `<li class="${r.ok ? 'ok' : r.low || r.use ? 'low' : 'bad'}"><i>${r.s}${r.tier ? r.tier : ''}</i><span>${esc(r.txt)}${tags.length ? `<em>${tags.join(' · ')}</em>` : ''}</span><b>${r.ok ? '✔' : r.low || r.use ? '~' : '✕'}</b></li>`; };
   const chips = V => { const n = x => V.rows.filter(r => r.s === x).length, c = V.it.rar === 'Magic' ? 1 : 3; return `<div class="clk"><span>${{ Normal: 'Blanc', Magic: 'Bleu', Rare: 'Rare' }[V.it.rar]}</span><span><b>${V.W.length - V.miss.length}</b>/${V.W.length} stats visées</span><span>Préfixes <b>${n('P')}</b>/${c}</span><span>Suffixes <b>${n('S')}</b>/${c}</span></div>`; };
@@ -100,7 +160,7 @@
   function live(s) {
     const li = s.lastItem; if (!li || !li.craft || !current(s) || !window.CRAFTP) return ''; const V = view(s);
     return `<div class="clive compact"><div class="clh"><b>Craft en cours</b>${chips(V)}</div><ul>${V.rows.map(mrow).join('') || '<li>Aucune ligne pour l\'instant</li>'}</ul>
-      ${V.miss.length ? `<div class="clm"><h4>Stats à viser</h4><ul>${V.miss.map(w => `<li><i>${w.s}</i>${esc(w.o.fr)}</li>`).join('')}</ul></div><p class="cnote">${srcTxt()} À changer dans la page Craft.</p>` : ''}${valLine(s)}${nextHtml(V.next)}${KEY}</div>`;
+      ${V.miss.length ? `<div class="clm"><h4>Stats à viser</h4><ul>${V.miss.map(w => `<li><i>${w.s}</i>${esc(w.o.fr)}</li>`).join('')}</ul></div><p class="cnote">${srcTxt()} À changer dans la page Craft.</p>` : ''}${valLine(s)}${nextHtml(V.next)}${V.M.left != null ? `<p class="cnote">Budget : reste ${esc(V.M.f(V.M.left))}.</p>` : ''}${KEY}</div>`;
   }
   // stats à viser, modifiables sur place
   function aims(V) {
@@ -119,20 +179,25 @@
     if (typeof n === 'string') return `<section class="cnow end">${got}<h3>À faire maintenant</h3><p class="cend">${esc(n)}</p></section>`;
     const p = V.way, pic = x => window.CURI && window.CURI.has(x) ? window.CURI.html(x) : '';
     return `<section class="cnow">${got}<h3>À faire maintenant</h3><div class="cdo">${pic(n.c)}${n.o ? pic(n.o) : ''}<div><b class="nopic">${esc(n.c)}</b>${n.o ? `<small>avec <span class="nopic">${esc(n.o)}</span> actif dans ton inventaire</small>` : ''}</div></div>
-      <p class="cwhy">${esc(n.why[0].toUpperCase() + n.why.slice(1))}.</p>${n.fin ? '' : `<p class="cstop"><b>Quand arrêter</b>${esc(n.keep)}</p>`}<p class="cthen">Puis survole l'objet et appuie sur <kbd>*</kbd> : l'étape suivante dépend de ce qui tombe.</p></section>`;
+      <p class="cwhy">${esc(n.why[0].toUpperCase() + n.why.slice(1))}.</p>${costLine(n, V.M)}${n.fin ? '' : `<p class="cstop"><b>Quand arrêter</b>${esc(n.keep)}</p>`}<p class="cthen">Puis survole l'objet et appuie sur <kbd>*</kbd> : l'étape suivante dépend de ce qui tombe.</p></section>`;
   }
-  const finHtml = V => { const li = x => `<li><b>${esc(x.c)}</b>${x.omen ? `<u>+ ${esc(x.omen)}</u>` : ''}<p>${esc(x.why)}${x.fx ? ` (${esc(x.fx)})` : ''}</p></li>`; return `${V.F.out.length ? `<div class="cfin"><h4>Une fois les lignes finies</h4><ol>${V.F.out.map(li).join('')}</ol></div>` : ''}${V.F.opt.length ? `<div class="cfin"><h4>En option, à tes risques</h4><ul>${V.F.opt.map(li).join('')}</ul></div>` : ''}`; };
-  const budHtml = () => `<div class="cbud"><span>Budget</span>${[[0.4, 'Petit'], [1, 'Normal'], [10, 'Sans compter']].map(([v, n]) => `<button data-cbud="${v}" aria-pressed="${(CUR.bud || 1) === v}">${n}</button>`).join('')}</div>`;
+  const finHtml = V => { const li = x => `<li><b>${esc(x.c)}</b>${x.omen ? `<u>+ ${esc(x.omen)}</u>` : ''}${x.over ? '<em>hors budget</em>' : ''}<p>${esc(x.why)}${x.fx ? ` (${esc(x.fx)})` : ''}</p></li>`; return `${V.F.out.length ? `<div class="cfin"><h4>Une fois les lignes finies</h4><ol>${V.F.out.map(li).join('')}</ol></div>` : ''}${V.F.opt.length ? `<div class="cfin"><h4>En option, à tes risques</h4><ul>${V.F.opt.map(li).join('')}</ul></div>` : ''}`; };
   function render(s) {
     if (!window.CRAFTP || !current(s)) return `<div class="craft craftv2 vide"><section class="clivebox"><h3>Craft en cours</h3><p class="cvide">Choisis l'objet à crafter dans le jeu : survole-le et appuie sur <kbd>*</kbd> (pavé numérique), ou maintiens <kbd>Alt</kbd> dessus et clique sur « Craft en cours ».</p><p class="cnote">Il arrive ici avec les stats conseillées par ton guide et les façons de le crafter.</p></section></div>`;
     const V = view(s);
     const card = `<b class="cname ${{ Magic: 'magic', Rare: 'rare' }[V.it.rar] || ''}">${esc(nameOf(CUR.text))}</b><small class="cinfo">Niveau d'objet ${CUR.ilvl}</small><ul>${V.rows.map(mrow).join('') || '<li><i></i><span>Aucune ligne pour l\'instant</span><b></b></li>'}</ul>`;
-    return `<div class="craft craftv2"><section class="clivebox"><div class="ctop"><h3>Craft en cours</h3><button class="creset" data-cend="1">Retirer cet objet</button></div>
+    return `<div class="craft craftv2"><section class="clivebox"><div class="ctop"><h3>Craft en cours</h3><button class="creset" data-cend="1">Retirer cet objet</button></div>${budBar(V)}
         ${window.CRAFTB.html(s, V.show, card, '', V.R && V.R.base)}${chips(V)}${valLine(s)}</section>
-      <div class="cright">${nowCard(V)}${V.it.corrupted || V.it.locked ? '' : aims(V)}<details class="cways" ${isOpen('cways') ? 'open' : ''}><summary><h3>Plan complet et autres façons</h3></summary>${V.it.corrupted || V.it.locked ? '' : budHtml()}${V.R ? window.CRAFTP.waysHtml(V.R, V.way) : '<p class="cnote">Calcul impossible pour cet objet.</p>'}${finHtml(V)}</details></div></div>`;
+      <div class="cright">${nowCard(V)}${V.it.corrupted || V.it.locked ? '' : aims(V)}<details class="cways" ${isOpen('cways') ? 'open' : ''}><summary><h3>Plan complet et autres façons</h3></summary>${V.R ? window.CRAFTP.waysHtml(V.R, V.way, nowF(V)) : '<p class="cnote">Calcul impossible pour cet objet.</p>'}${finHtml(V)}</details></div></div>`;
+  }
+  function setBud(e, s) {
+    const b = B() && B().read(e); if (b && b.id === 'craft') { CUR.budget = b.b; CUR.budc = b.c; }
+    else if (e.type === 'change' && e.target.dataset.budspent) { const M = money(s), ex = B().toEx({ n: B().num(e.target.value), c: M.c }, s.craftCur); CUR.spent = ex || 0; CUR.paid = []; CUR.estim = false; }
+    else return false;
+    CUR.way = ''; save(); return true;
   }
   function onInput(e, redraw) {
-    const d = e.target.dataset, v = e.target.value; if (!CUR) return;
+    const d = e.target.dataset, v = e.target.value; if (!CUR) return; if (setBud(e, last)) return redraw();
     const mid = k => { const o = window.CRAFTP.info(CUR.base, CUR.ilvl).by[k[0] + k.slice(2)]; return o && o.L.length ? o.L[Math.min(o.L.length - 1, Math.floor(o.L.length / 2))].tier : 1; }, W = { ...CUR.want };
     if (d.tg) { const N = {}; for (const k in W) N[k === d.tg ? v : k] = k === d.tg ? mid(v) : W[k]; CUR.want = N; }
     else if (d.tt) CUR.want = { ...W, [d.tt]: +v };
@@ -143,7 +208,7 @@
   function onClick(e, s, redraw) {
     if (!CUR) return false; const del = e.target.closest('[data-tdel]'), way = e.target.closest('[data-cway]');
     const tb = e.target.closest('[data-btab]'); if (tb) { window.CRAFTB.tab(tb.dataset.btab); redraw(); return true; }
-    const bd = e.target.closest('[data-cbud]'); if (bd) { CUR.bud = +bd.dataset.cbud; CUR.way = ''; save(); redraw(); return true; }
+if (setBud(e, s)) { redraw(); return true; }
     if (way) { CUR.way = way.dataset.cway; save(); redraw(); return true; }
     if (del) { const W = { ...CUR.want }; delete W[del.dataset.tdel]; CUR.want = W; CUR.auto = false; setLimit(s); }
     else if (e.target.closest('[data-creset]')) { CUR.auto = true; fill(s); setLimit(s); }
@@ -236,5 +301,5 @@
     for (const a of [...affixes(text), { lines: R }]) for (const l of a.lines) { const x = l.replace(/\([^)]*\)/g, ''); let m; if ((m = /^(\d+)% increased Physical Damage$/.exec(x))) inc += +m[1]; else if ((m = /^Adds (\d+) to (\d+) Physical Damage$/.exec(x))) flat += (+m[1] + +m[2]) / 2; else if ((m = /^(\d+)% increased Attack Speed$/.exec(x))) spd += +m[1]; }
     return ((+d[1] + +d[2]) / 2 / (1 + inc / 100) - flat) * v[1] / (1 + spd / 100);
   }
-  window.CRAFTUI = { potential, freeOf, affixes, baseDps, render, onInput, onClick, live, score };
+  window.CRAFTUI = { usedOn, potential, freeOf, affixes, baseDps, render, onInput, onClick, live, score };
 })();

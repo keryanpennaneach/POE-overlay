@@ -137,7 +137,7 @@ function upgrade(slot, text, C, map, cats) {
   const none = [{ type: 'and', filters: [] }];
   if (cats && !cats.includes(SLC)) return { err: 'nostat' };
   if (weap && !cast) {
-    const have = EX && EX.dps ? EX.dps.all : 0, a = Math.ceil(Math.max(have * 1.1, (C.ref || 0) * 0.6)), b = Math.ceil(have * 1.03);
+    const have = Math.max(EX && EX.dps ? EX.dps.all : 0, (weaponDps(text || '') || { all: 0 }).all), a = Math.ceil(Math.max(have * 1.1, (C.ref || 0) * 0.6)), b = Math.ceil(have * 1.03);
     const V = [...new Set([a, Math.ceil((a + b) / 2), b])].filter(v => v > 0);
     const kept = K.slice(0, [3, 2, 1][slim]), st = kept.length ? [{ type: 'and', filters: kept.map(x => min(map[ECH.SITE[x.k]], x.min)) }] : none;
     return { lv, have, keep: kept, drop: K.slice(kept.length), qs: (V.length ? V : [0]).map(v => ({ q: mk(v ? { dps: { min: v } } : {}, st), txt: v ? 'dès ' + v + ' dégâts/s' : '' })) };

@@ -3,7 +3,7 @@
 const fs = require('fs');
 const DEF = [[5, 10, 60], [15, 60, 300], [30, 300, 1800]];   // limites connues d'une recherche, avant la première réponse
 const parse = s => String(s || '').split(',').map(x => x.split(':').map(Number)).filter(x => x.length === 3 && x.every(n => n >= 0));
-const room = max => max - Math.max(1, Math.ceil(max * 0.2));   // on s'arrête avant : 4 sur 5, 24 sur 30
+const room = (max, per) => max - Math.max(1, Math.ceil(max * (per > 1800 ? 0.05 : 0.2)));   // on s'arrête avant : 4 sur 5, 24 sur 30, 285 sur 300 pour la limite de 6 h
 module.exports = function (file, now = Date.now, sleep = ms => new Promise(r => setTimeout(r, ms))) {
   let S = { stop: 0, k: {} }; try { const j = JSON.parse(fs.readFileSync(file, 'utf8')); S = { stop: +j.stop || 0, k: j.k || {} }; } catch (e) {}
   const keep = () => { try { fs.writeFileSync(file, JSON.stringify(S)); } catch (e) {} };
@@ -13,10 +13,10 @@ module.exports = function (file, now = Date.now, sleep = ms => new Promise(r => 
   function wait(o) {
     const t = now(); let w = 0;
     o.rules.forEach(([max, per], i) => {
-      const P = per * 1000, H = o.hits.filter(h => h > t - P), lim = room(max), srv = o.at > t - P ? o.seen[i] || 0 : 0;
+      const P = per * 1000, H = o.hits.filter(h => h > t - P), lim = room(max, per), Q = Math.min(P, 600000), srv = o.at > t - Q ? o.seen[i] || 0 : 0;
       if (H.length >= lim) w = Math.max(w, H[H.length - lim] + P - t);
-      // le site en compte plus que nous (autre programme, navigateur) : on attend la fin de la période
-      else if (srv + H.filter(h => h > o.at).length >= lim) w = Math.max(w, o.at + P - t);
+      // le site en compte plus que nous (autre programme, navigateur) : on attend la fin de la période (10 min au plus, puis on redemande)
+      else if (srv + H.filter(h => h > o.at).length >= lim) w = Math.max(w, o.at + Q - t);
     });
     return w;
   }

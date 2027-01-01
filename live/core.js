@@ -181,8 +181,52 @@ async function upgradeFor(slot, slim, prof, txt) {
   const t = txt != null ? txt : (cfg.items || {})[slot] || '', a = (cfg.items || {}).arme || '', W = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0), cls = slot === 'arme' ? prof.arme : prof.off;
   return TC.upgrade(slot, t, { slim, lv: state.charLevel || 1, attr: testAttr || (txt == null && (E => E && { S: E.after.S, D: E.after.D, I: E.after.I })(echFor(slot))) || attrFor(slot), ref: /^(arme|carquois)$/.test(slot) && cls ? weaponRef(cls) : 0, ech: txt == null ? echFor(slot) : null, prof, hit: W && aps ? W.all / aps : 0 }, await loadTradeStats(), tradeCats());
 }
+// budget { n, c } → exalts ; sans prix connu pour cette currency, on filtre sur elle seule
+const BUD = require(path.join(BASE, 'app', 'budget.js')), MX = require(path.join(BASE, 'meilleur.js'));
+const budOf = b => b && b.n > 0 && BUD.SITE[b.c] ? { n: +b.n, c: b.c } : null;
+function budFilter(b) { if (!(b = budOf(b))) return null; const ex = BUD.toEx(b, getCraftCur()); return ex ? { max: Math.round(ex * 100) / 100 } : { max: b.n, option: BUD.SITE[b.c] }; }
+const withBud = (q, b) => { const f = budFilter(b); if (f) { const F = q.query.filters = q.query.filters || {}; F.trade_filters = F.trade_filters || { filters: {} }; F.trade_filters.filters.price = f; } return q; };
+const tradeErr = e => /complex/i.test(e.message) ? 'trop de filtres pour le site' : /429/.test(e.message) ? 'limite du site atteinte, reprise à ' + new Date(Math.max(tradeStop.stop, Date.now() + 1000 * (+(/wait (\d+) second/i.exec(e.message) || [])[1] || 60))).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : /^trade|réponds? pas|fetch|net::/.test(e.message) ? 'marché injoignable, réessaie' : e.message;
+// ce que chaque ligne possible rapporte à CE perso, mesuré par le moteur (gardé tant que le perso ne change pas)
+const gainMem = {}, askPob = (slot, text) => new Promise(res => { const to = setTimeout(() => res(null), 30000); pobCall({ cmd: 'compare', slot: TPOB[slot], text, all: pobAll }, r => { clearTimeout(to); res(r.ok ? MX.effet(r, (state.pob || {}).main, (state.pob || {}).boss) : null); }); });
+async function gainsOf(slot, prof) {
+  const k = [slot, state.charLevel, pobLastBuild, JSON.stringify(prof)].join('|'); if (gainMem[slot] && gainMem[slot].k === k) return gainMem[slot].W;
+  const map = await loadTradeStats(), F = MX.lignes(slot, prof, state.charLevel || 1, loadCraftDB(), map); if (!F || !F.L.length) return null;
+  const t0 = Date.now(), Z = await askPob(slot, F.text('')); if (!Z) return null;
+  const R = await Promise.all(F.L.map(x => askPob(slot, F.text(x.line)))), W = MX.classe(F, R, Z, slot, map);
+  dbg('gains ' + slot + ' en ' + (Date.now() - t0) + ' ms (' + R.filter(Boolean).length + '/' + F.L.length + ') : ' + W.slice(0, 8).map(w => w.name + ' ' + (w.line ? w.line + ' ' : '') + '= ' + w.dps.toFixed(1) + ' % dégâts, ' + w.ehp.toFixed(1) + ' % survie').join(' | '));
+  if (R.every(Boolean)) gainMem[slot] = { k, W }; return W;
+}
+const mkQ = {};   // dernière recherche par emplacement, pour ouvrir la bonne annonce
+// cherche des annonces, les fait passer dans le moteur, ne garde que celles qui améliorent le perso
+// null = pas calculable (sbires, pas de sort lu, moteur pas prêt) : l'appelant fait la recherche simple
+async function bestFor(slot, prof, b0) {
+  const P = state.pob || {}, cat = TC.catOf(slot, prof), b = budOf(b0), text = (cfg.items || {})[slot] || '', lv = state.charLevel || 1;
+  if (!cat) throw new Error((prof || {})[slot === 'arme' ? 'arme' : 'off'] === 'none' ? 'ton arme prend les deux mains' : 'choisis d\'abord le type d\'arme, en haut de la page');
+  if (!pobBuilt || !P.ok || !P.base || !(P.base.CombinedDPS > 0) || prof.kind === 'm') return null;
+  const map = await loadTradeStats(), W = MX.martial(slot, prof) ? [] : await gainsOf(slot, prof), bf = budFilter(b), fam = 'm|' + TC.famOf(slot, prof) + '|' + ((echFor(slot) || {}).keep || []).some(x => ECH.isAttr(x.k) || x.k === 'spirit') + !!bf;
+  const C = { slot, P: prof, lv, text, ech: echFor(slot), W, map, slim: upSlim[fam] || 0 };
+  let U = MX.requete(C), s = null; if (!U) return null;
+  for (let n = 0; n < 5; n++) {
+    if (n) await new Promise(r => setTimeout(r, 1300));
+    try { s = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(withBud(U.q, b)) }); }
+    catch (e) { if (/too complex/i.test(e.message) && C.slim < 3) { upSlim[fam] = ++C.slim; U = MX.requete(C); continue; } if (/^trade 400/.test(e.message) && U.mode === 'min' && !C.plain) { dbg('tri refusé : ' + e.message); C.plain = true; U = MX.requete(C); continue; } throw e; }
+    if ((s.result || []).length || U.mode !== 'min' || U.used.length < 2) break; C.W = W.slice(0, 1).concat([]); U = MX.requete(C);   // rien : on n'exige plus la deuxième stat
+  }
+  if (!s) throw new Error('trop de filtres pour le site');
+  withBud(U.q, b); mkQ[slot] = U.q; const all = s.result || [], list = [], seen = []; let off = 0;
+  while (off < 20 && off < all.length && list.length < 3) {
+    await new Promise(r => setTimeout(r, 1200));
+    const f = await tfetch(TRADE + '/fetch/' + all.slice(off, off + 10).join(',') + '?query=' + s.id); off += 10;
+    const C2 = (await evalCands(f.result, slot)).filter(c => !(b && bf && !bf.option && c.ex != null && c.ex > bf.max * 1.03)); seen.push(...C2); list.push(...C2.filter(c => MX.mieux(c, slot, text)));
+  }
+  saveIcons(); list.sort((a, c) => MX.note(c) - MX.note(a) || (a.ex || 0) - (c.ex || 0));
+  for (let i = list.length - 1; i > 0; i--) if (list.findIndex(c => c.text === list[i].text) < i) list.splice(i, 1);   // même objet affiché plusieurs fois : la moins chère
+  const top = seen.filter(c => c.dps != null).sort((a, c) => MX.note(c) - MX.note(a))[0];
+  return { slot, lv, list: list.slice(0, 5), seen: seen.length, calc: seen.filter(c => c.dps != null).length, total: s.total || all.length, mode: U.mode, have: U.have, used: U.used.map(w => ({ name: w.name, dps: w.dps, ehp: w.ehp })), keep: U.keep, b, top: top && !list.length ? { dps: top.dps, ehp: top.ehp, ech: (top.ech || []).filter(x => x.bad) } : null, url: TC.url(LEAGUE(), U.q, []) };
+}
 const upSlim = {};   // taille de recherche acceptée par le site, par famille de pièces
-async function upgradeSearch(slot, prof, txt) {
+async function upgradeSearch(slot, prof, txt, bud) {
   const fam = TC.famOf(slot, prof) + (txt == null && ((echFor(slot) || {}).keep || []).length ? '+' : '');
   let U = await upgradeFor(slot, upSlim[fam] || 0, prof, txt); if (U.err) return { kind: 'err', slot, err: { choix: 'choisis d\'abord le type d\'arme, en haut de la page', rien: 'ton arme prend les deux mains' }[U.err] || 'stats non reconnues' };
   let r = null;
@@ -192,15 +236,15 @@ async function upgradeSearch(slot, prof, txt) {
       for (let i = 0, tries = 0; i < U.qs.length && tries < 7; tries++) {
         if (tries) await new Promise(k => setTimeout(k, 1500));
         const x = U.qs[i]; let s;
-        try { s = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(x.q) }); }
+        try { s = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(withBud(x.q, bud)) }); }
         catch (e) { if (!/too complex/i.test(e.message) || (upSlim[fam] || 0) >= 2) throw e; upSlim[fam] = (upSlim[fam] || 0) + 1; U = await upgradeFor(slot, upSlim[fam], prof, txt); continue; }
         r = { x, n: s.total || (s.result || []).length || 0 }; if (r.n >= 3) break; i++;
       }
     }
     catch (e) { dbg('amélioration : recherche non vérifiée, ' + e.message); r = null; }
   }
-  const x = r ? r.x : U.qs[0];
-  return { kind: r && !r.n ? 'none' : 'ok', slot, slim: upSlim[fam] || 0, lv: U.lv, keep: U.keep || [], drop: U.drop || [], n: r ? r.n : null, txt: x.txt, url: TC.url(LEAGUE(), x.q, []) };
+  const x = r ? r.x : U.qs[0]; withBud(x.q, bud);
+  return { b: budOf(bud), kind: r && !r.n ? 'none' : 'ok', slot, slim: upSlim[fam] || 0, lv: U.lv, keep: U.keep || [], drop: U.drop || [], n: r ? r.n : null, txt: x.txt, url: TC.url(LEAGUE(), x.q, []) };
 }
 // choix d'arme fait à la main : gardé par perso ET par build ; un autre build repart sur « Auto »
 const weapKey = n => n + '|' + ((cfg.charBuild || {})[n] || 'none'), weapOf = n => (cfg.weap || {})[weapKey(n)] || {};
@@ -209,14 +253,16 @@ function buildReset() { buildGen++; state.mk = null; state.diag = null; state.tr
 ipcMain.on('set-weap', (e, slot, c) => { const n = cfg.curChar; if (!n || !/^(arme|off)$/.test(slot)) return; cfg.weap = cfg.weap || {}; const o = cfg.weap[weapKey(n)] = { ...weapOf(n) }; if (c) o[slot] = String(c).slice(0, 30); else delete o[slot]; if (slot === 'arme') delete o.off; buildReset(); save(); send(); });
 ipcMain.on('upgrade-market', async (e, slot, pr) => {
   if (!(slot in TCAT) || (state.mk && state.mk.kind === 'wait' && Date.now() - state.mk.at < 20000)) return; const gen = buildGen; state.mk = { kind: 'wait', slot, at: Date.now() }; send();
-  try { const R = await upgradeSearch(slot, profOf(pr)); if (gen !== buildGen) return; state.mk = { ...R, at: Date.now() }; dbg('amélioration ' + slot + ' : ' + state.mk.kind + ', ' + state.mk.n + ' annonces'); if (state.mk.kind === 'ok') shell.openExternal(state.mk.url); }
-  catch (err) { dbg('amélioration erreur ' + err.message); if (gen !== buildGen) return; state.mk = { kind: 'err', slot, err: 'marché injoignable', at: Date.now() }; }
+  try { const pf = profOf(pr), B = await bestFor(slot, pf, pr && pr.budget); if (gen !== buildGen) return;
+    if (B) { state.mk = { ...B, kind: 'list', at: Date.now() }; dbg('amélioration ' + slot + ' : ' + B.list.length + ' mieux sur ' + B.seen + ' lues, ' + B.total + ' annonces'); return send(); }
+    const R = await upgradeSearch(slot, pf, undefined, pr && pr.budget); if (gen !== buildGen) return; state.mk = { ...R, at: Date.now() }; dbg('amélioration ' + slot + ' : ' + state.mk.kind + ', ' + state.mk.n + ' annonces'); if (state.mk.kind === 'ok') shell.openExternal(state.mk.url); }
+  catch (err) { dbg('amélioration erreur ' + err.message); if (gen !== buildGen) return; state.mk = { kind: 'err', slot, err: tradeErr(err), at: Date.now() }; }
   send();
 });
 // auto-test : test-amelioration.txt déposé (emplacements séparés par des espaces) → note les recherches, n'ouvre rien
 setInterval(async () => { const f = path.join(OV_ROOT, 'test-amelioration.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; }
   // variante : [{ "slot", "prof", "text" }] en JSON, pour essayer le profil d'un autre build
-  if (/^\s*\[/.test(t)) { try { const map = await loadTradeStats(); dbg('TEST profils : stats inconnues du site : ' + (Object.entries(require(path.join(BASE, 'app', 'profil.js')).STAT).filter(([, v]) => !map[v[0]]).map(([k]) => k).join(' ') || 'aucune')); for (const x of JSON.parse(t)) { testAttr = x.attr || null; const r = await upgradeSearch(x.slot, x.prof, x.worn ? undefined : x.text || ''); if (x.worn) { const E = echFor(x.slot); dbg('TEST échange ' + x.slot + ' ' + JSON.stringify(E && { before: E.before, after: E.after, need: E.need, keep: E.keep })); } testAttr = null; dbg('TEST profil ' + x.nom + ' ' + x.slot + ' → ' + JSON.stringify(r)); await new Promise(k => setTimeout(k, 7000)); } } catch (e) { dbg('TEST profils erreur ' + e.message); } return; }
+  if (/^\s*\[/.test(t)) { try { const map = await loadTradeStats(); dbg('TEST profils : stats inconnues du site : ' + (Object.entries(require(path.join(BASE, 'app', 'profil.js')).STAT).filter(([, v]) => !map[v[0]]).map(([k]) => k).join(' ') || 'aucune')); for (const x of JSON.parse(t)) { if (x.gains) { await gainsOf(x.slot, x.prof); continue; } if (x.mieux) { testRaw = !!x.raw; try { const r = await bestFor(x.slot, x.prof, x.b); dbg('TEST mieux ' + x.slot + ' → ' + JSON.stringify(r && { ...r, q: mkQ[x.slot], list: r.list.map(c => [c.name, c.base, c.price, c.ex, Math.round(c.dps * 10) / 10, Math.round(c.ehp * 10) / 10, (c.ech || []).map(ECH.say).join(', ')]) })); } catch (e) { dbg('TEST mieux erreur ' + x.slot + ' ' + e.message); } await new Promise(k => setTimeout(k, 7000)); continue; } testAttr = x.attr || null; const r = await upgradeSearch(x.slot, x.prof, x.worn ? undefined : x.text || ''); if (x.worn) { const E = echFor(x.slot); dbg('TEST échange ' + x.slot + ' ' + JSON.stringify(E && { before: E.before, after: E.after, need: E.need, keep: E.keep })); } testAttr = null; dbg('TEST profil ' + x.nom + ' ' + x.slot + ' → ' + JSON.stringify(r)); await new Promise(k => setTimeout(k, 7000)); } } catch (e) { dbg('TEST profils erreur ' + e.message); } return; }
   dbg('TEST amélioration niv ' + state.charLevel + ' attributs ' + JSON.stringify(attrFor('arme')) + ' profil ' + JSON.stringify(lastProf)); ipcMain.emit('diag', {});
   for (const sl of t.trim().split(/\s+/)) { if (!(sl in TCAT)) continue; try { const r = await upgradeSearch(sl, lastProf || {}); dbg('TEST amélioration ' + sl + ' → ' + JSON.stringify(r)); } catch (e) { dbg('TEST amélioration erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
 // auto-test : test-meta.txt déposé → écrit à côté les listes du site (stats, objets, filtres)
@@ -247,31 +293,34 @@ function tradeJsonToText(it) {
   const props = (it.properties || []).filter(p => p.values && p.values.length).map(p => `${p.name.replace(/\[(?:[^|\]]*\|)?([^\]]*)\]/g, '$1')}: ${p.values.map(v => v[0]).join(', ')}`);
   if (props.length) L.push('--------', ...props);
   L.push('--------', `Item Level: ${it.ilvl || 1}`);
-  const clean = m => String(m).replace(/\[(?:[^|\]]*\|)?([^\]]*)\]/g, '$1');
+  const clean = m => String(m && m.description != null ? m.description : m).replace(/\[(?:[^|\]]*\|)?([^\]]*)\]/g, '$1');
   if ((it.runeMods || []).length) L.push('--------', ...it.runeMods.map(m => clean(m) + ' (rune)'));
   if ((it.implicitMods || []).length) L.push('--------', ...it.implicitMods.map(m => clean(m) + ' (implicit)'));
-  if ((it.explicitMods || []).length) L.push('--------', ...it.explicitMods.map(clean));
+  const own = [it.fracturedMods, it.explicitMods, it.craftedMods, it.desecratedMods].flatMap(x => x || []).map(clean); if (own.length) L.push('--------', ...new Set(own));
+  if ((it.enchantMods || []).length) L.push('--------', ...it.enchantMods.map(m => clean(m) + ' (enchant)'));
   if (it.corrupted) L.push('--------', 'Corrupted');
   return L.join('\n');
 }
-const iconCache = {};
+const iconCache = {}; let testRaw = false;   // essai : note une annonce brute
 async function evalCands(results, slot) {
   const cands = (results || []).filter(Boolean).map(r => { const it = r.item, p = r.listing.price || {}; const d = prices.byName[CUR[p.currency] || p.currency]; if (it.icon && it.rarity !== 'Unique' && !/Unique/.test(it.frameType || '')) iconCache[(it.baseType || '').toLowerCase()] = it.icon; return { text: tradeJsonToText(it), name: it.name || it.typeLine, base: it.baseType, rarity: it.rarity, icon: it.icon, price: p, ex: d != null ? p.amount * d * prices.exalted : null, whisper: r.listing.whisper, seller: r.listing.account && r.listing.account.name, sec: (r.listing.price || {}).type === '~b/o' || !!r.listing.fee }; });
+  if (testRaw) { testRaw = false; const it = ((results || [])[0] || {}).item || {}; dbg('TEST annonce brute ' + JSON.stringify({ ...it, icon: undefined, extended: undefined }).slice(0, 3500)); dbg('TEST annonce lue ' + JSON.stringify((cands[0] || {}).text) + ' | portée ' + JSON.stringify((cfg.items || {})[slot])); }
   // chaque candidat passe dans Path of Building : vrai gain de dégâts et de survie
   const pct = (a, c) => c ? ((a || 0) / c - 1) * 100 : 0;
-  if (slot) await Promise.all(cands.map(c => new Promise(res => { const to = setTimeout(res, 6000); pobCall({ cmd: 'compare', slot: TPOB[slot], text: c.text }, r => { clearTimeout(to); if (r.ok) { c.dps = pct(r.new.CombinedDPS, r.base.CombinedDPS); c.ehp = pct(r.new.TotalEHP, r.base.TotalEHP); c.life = (r.new.Life || 0) - (r.base.Life || 0); c.res = ['FireResist', 'ColdResist', 'LightningResist', 'ChaosResist'].reduce((a, k) => a + (Math.min(75, r.new[k] || 0) - Math.min(75, r.base[k] || 0)), 0); c.ech = ECH.diff(r.base, r.new); } res(); }); })));
+  if (slot) await Promise.all(cands.map(c => new Promise(res => { const to = setTimeout(res, 30000); pobCall({ cmd: 'compare', slot: TPOB[slot], text: c.text, all: pobAll }, r => { clearTimeout(to); if (r.ok) { const e = MX.effet(r, (state.pob || {}).main, (state.pob || {}).boss); c.dps = e.dps; c.packs = e.packs; c.boss = e.boss; c.ehp = e.ehp; c.life = (r.new.Life || 0) - (r.base.Life || 0); c.res = ['FireResist', 'ColdResist', 'LightningResist', 'ChaosResist'].reduce((a, k) => a + (Math.min(75, r.new[k] || 0) - Math.min(75, r.base[k] || 0)), 0); c.ech = ECH.diff(r.base, r.new); } res(); }); })));
   // une pièce qui fait tomber une résistance descend ; celle qui empêche de porter le reste ne sort pas
   cands.forEach(c => { c.score = (c.dps || 0) + (c.ehp || 0) * 0.8 + (c.res || 0) * 0.3; for (const x of c.ech || []) if (x.bad) c.score -= ECH.isAttr(x.k) ? 1e4 : ECH.isRes(x.k) ? (x.from - x.to) * (x.to < 0 ? 1.5 : 0.8) : 15; });
   cands.sort((a, b) => b.score - a.score);
   return cands;
 }
 async function tradeUpgrades(slot, budget) {
+  const bb = budOf(budget), B = await bestFor(slot, lastProf || {}, bb); if (B) return { ...B, budget: bb };
   const cat = TC.catOf(slot, lastProf); if (!(slot in TCAT)) throw new Error('emplacement inconnu'); if (!cat) throw new Error((lastProf || {})[slot === 'arme' ? 'arme' : 'off'] === 'none' ? 'ton arme prend les deux mains' : 'choisis le type d\'arme dans « À améliorer »');
   const map = await loadTradeStats();
   const W = tradeWeights(map, slot);
   const b = (state.pob && state.pob.base) || {};
   const q = { query: { status: { option: 'online' }, stats: [{ type: 'weight', filters: W, value: { min: 1 } }],
-    filters: { type_filters: { filters: { category: { option: cat } } }, trade_filters: { filters: { price: { max: budget } } },
+    filters: { type_filters: { filters: { category: { option: cat } } }, ...(bb ? { trade_filters: { filters: { price: budFilter(bb) } } } : {}),
       req_filters: { filters: { lvl: { max: state.charLevel || 100 } } } } },
     sort: { 'statgroup.0': 'desc' } };
   const sr = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
@@ -281,7 +330,7 @@ async function tradeUpgrades(slot, budget) {
   const f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + sr.id);
   const cands = await evalCands(f.result, slot);
   saveIcons();
-  return { slot, list: cands.filter(c => c.score > 0.5).slice(0, 5), total: sr.total || 0, budget, url: 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '/' + sr.id };
+  return { slot, list: cands.filter(c => c.score > 0.5).slice(0, 5), total: sr.total || 0, budget: bb, url: 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '/' + sr.id };
 }
 // images des objets : prises dans les annonces du trade (une recherche par base, gardée en mémoire)
 function saveIcons() { cfg.icons = { ...(cfg.icons || {}), ...iconCache }; dirty = true; }
@@ -357,7 +406,7 @@ async function tradeSearch(F) {
 let lastTradeQ = null, lastTradeUrl = null;
 async function openListing(o, open = true) {
   // le site, lui, tourne avec ton compte connecté : on lui passe la recherche affichée + le vendeur dans l'adresse (?q=)
-  const q = JSON.parse(JSON.stringify(lastTradeQ || { query: { status: { option: 'securable' }, stats: [{ type: 'and', filters: [] }], filters: {} }, sort: { price: 'asc' } }));
+  const q = JSON.parse(JSON.stringify((o.slot && mkQ[o.slot]) || lastTradeQ || { query: { status: { option: 'securable' }, stats: [{ type: 'and', filters: [] }], filters: {} }, sort: { price: 'asc' } }));
   const f = q.query.filters = q.query.filters || {};
   f.trade_filters = f.trade_filters || { filters: {} }; f.trade_filters.filters = f.trade_filters.filters || {};
   if (o.seller) f.trade_filters.filters.account = { input: o.seller };
@@ -367,7 +416,7 @@ async function openListing(o, open = true) {
   if (open) shell.openExternal(url);
   return url;
 }
-ipcMain.on('trade-open', (e, o) => openListing(o));
+ipcMain.on('trade-open', (e, o) => { if (o && o.mk) { if (mkQ[o.mk]) shell.openExternal(TC.url(LEAGUE(), mkQ[o.mk], [])); return; } openListing(o); });
 // 20 résultats de plus sur la même recherche
 ipcMain.on('trade-more', async () => {
   if (!lastRaw || tradeBusy || !state.tsearch || !state.tsearch.list) return;
@@ -428,8 +477,8 @@ ipcMain.on('trade-upgrades', async (e, req) => { profOf(req.prof);
   const out = { ...((state.trade || {}).res || {}) }, gen = buildGen, old = () => gen !== buildGen && (tradeBusy = false, true);
   for (const sl of slots) {
     if (old()) return;
-    try { state.trade.cur = sl; send(); out[sl] = await tradeUpgrades(sl, +req.budget || 10); out[sl].at = Date.now(); }
-    catch (err) { out[sl] = { slot: sl, err: err.message }; dbg('achat erreur ' + err.message); }
+    try { state.trade.cur = sl; send(); out[sl] = await tradeUpgrades(sl, req.budget); out[sl].at = Date.now(); }
+    catch (err) { out[sl] = { slot: sl, err: tradeErr(err) }; dbg('achat erreur ' + err.message); }
     if (old()) return; state.trade.res = out; send();
     if (slots.length > 1) await new Promise(r => setTimeout(r, 8000));
   }

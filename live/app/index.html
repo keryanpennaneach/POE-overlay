@@ -348,6 +348,8 @@ body.appmode #app{display:grid;grid-template-columns:220px 1fr;grid-template-row
 .steps{margin:0;padding-left:20px}.steps li{margin:0 0 10px}.steps li b{font-size:15px;color:var(--parch)}.steps li em{font-style:normal;color:#e8c46a;margin-left:8px;font-size:13px}.steps li p{margin:2px 0 0;color:var(--muted);font-size:14px}
 .buy label{display:flex;align-items:center;gap:10px;color:var(--muted)}.buy input{width:90px;background:#0a121c;border:1px solid var(--bronzed);color:var(--parch);padding:6px 8px;font:inherit;font-size:16px;user-select:text}
 .buyb{display:flex;gap:8px;margin:12px 0}.buyb button{all:unset;cursor:pointer;padding:8px 14px;background:var(--bronze);color:#03121d;font-family:"Chakra Petch",sans-serif;font-weight:700;font-size:14px}.buyb button.alt{background:none;border:1px solid var(--bronzed);color:var(--parch)}.buyb button[disabled]{opacity:.4;cursor:default}
+.mkl{display:grid;gap:8px}.mkl h3{margin:0}.mkl .mkw{margin:0;color:var(--muted);font-size:13.5px;line-height:1.45}.mkl .mkw b{color:inherit;font-weight:600}.mkl .offers{display:grid;grid-template-columns:repeat(auto-fill,minmax(380px,1fr));gap:0 20px}.mkl .mkf{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.mkbud{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;margin:0 0 12px}.mkbud small{color:var(--muted)}
 .offer{display:grid;grid-template-columns:56px 1fr auto;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid rgba(111,211,255,.15)}
 .offer img,.offer .noimg{width:56px;height:56px;object-fit:contain;background:radial-gradient(circle,#1e2733,#0d1117);border:1px solid #3c4655}
 .offer .ob b{display:block;font-size:15px}.offer.rare .ob b{color:var(--rare)}.offer.magic .ob b{color:var(--magic)}.offer.unique .ob b{color:var(--unique)}.offer .ob small{color:var(--muted)}
@@ -678,7 +680,7 @@ body:not(.appmode):not(.peek) footer{zoom:calc(1/var(--z,1))}
 <!-- après #app : sinon la zone qui sert à tirer la fenêtre recouvre ces boutons et avale les clics -->
 <div id="winb"><button id="wMin" title="Réduire (F6)" aria-label="Réduire"><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button><button id="wMax" title="Passer en plein écran" aria-label="Passer en plein écran"><svg class="a" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1"/></svg><svg class="r" viewBox="0 0 12 12"><rect x="1.5" y="3.5" width="7" height="7" rx="1"/><path d="M4 3.5v-1a1 1 0 0 1 1-1h4.5a1 1 0 0 1 1 1V7a1 1 0 0 1-1 1h-1"/></svg></button><button id="wClose" title="Fermer l'overlay" aria-label="Fermer l'overlay"><svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11"/></svg></button></div>
 <script src="curdata.js"></script><script src="curicons.js"></script>
-<script src="gemtags.js"></script><script src="profil.js"></script><script src="echange.js"></script><script src="campaign.js"></script>
+<script src="gemtags.js"></script><script src="profil.js"></script><script src="echange.js"></script><script src="budget.js"></script><script src="campaign.js"></script>
 <script src="bosses.js"></script>
 <script src="court.js"></script>
 <script src="route.js"></script>

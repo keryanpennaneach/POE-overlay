@@ -800,7 +800,11 @@ $('appBtn').onclick = () => window.ov.appMode && window.ov.appMode(true);
 
 // =================== MODE APPLI (fenêtre libre) ===================
 let appPage = 'dash', appSel = 'arme', gemBand = -1, eqTab = 'fiche', eqView = 'mine', iconAsked = {};
-let budget = 10; try { budget = +localStorage.getItem('budget') || 10; } catch (e) {}
+// budget des recherches au marché : gardé d'une fois sur l'autre ; 10 exalts au premier lancement
+let budget = { n: 10, c: 'Exalted Orb' }, budCur = ''; try { const o = localStorage.getItem('budgetMarche'); if (o) { const x = JSON.parse(o); budget = x.b; budCur = x.c || ''; } else budget.n = +localStorage.getItem('budget') || 10; } catch (e) {}
+const budBar = () => window.BUD ? `<div class="mkbud">${window.BUD.field('marche', budget, { c: budCur, label: 'Budget max par objet' })}<small>${budget ? 'Respecté dans toutes les recherches au marché.' : 'Sans budget, les plus chères sortent en premier.'}</small></div>` : '';
+const onBud = e => { const r = window.BUD && window.BUD.read(e); if (!r || r.id !== 'marche') return; budget = r.b; budCur = r.c; try { localStorage.setItem('budgetMarche', JSON.stringify({ b: budget, c: budCur })); } catch (x) {} document.querySelectorAll('.mkbud').forEach(x => { x.outerHTML = budBar(); }); appCache.main = null; if (S0) renderApp(S0, S0.charLevel || 1); };
+document.addEventListener('change', onBud); document.addEventListener('click', onBud);
 const APP_PAGES = [['dash', 'Tableau de bord'], ['stuff', 'Équipement'], ['gems', 'Gemmes'], ['tree', 'Ascendance'], ['craft', 'Craft'], ['camp', 'Campagne']];
 const nf = v => v == null ? '—' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('fr-FR') : (+v).toFixed(1).replace('.0', '');
 const RAR = { Normal: 'normal', Magic: 'magic', Rare: 'rare', Unique: 'unique' };
@@ -1028,7 +1032,7 @@ function appStuffMine(s, lv, rec) {
     <section class="cur"><h3>${esc(selName)} ${rec ? 'conseillé' : 'porté'}</h3>${detail}</section>
     <section class="dollwrap"><div class="doll2">${cells}</div>${pobSummary(s, true)}</section>
     ${rec ? '' : `<section class="cmpcol"><h3>Comparaison</h3>${li && li.compare && Date.now() - li.at < 600000 ? appCompare(s, items, li, lv) : '<p class="empty-note">En jeu : survole un objet et appuie sur 2</p>'}${searchBox()}</section>
-    <section class="ts"><h3>Trade</h3><div id="tsHost"></div><div id="tsRes">${tsResults(s)}</div></section>`}</div>`;
+    <section class="ts"><h3>Trade</h3>${budBar()}<div id="tsHost"></div><div id="tsRes">${tsResults(s)}</div></section>`}</div>`;
 }
 // ---- recherche trade : même formulaire que le site officiel, construit à partir de ses propres listes ----
 // profil du build : type d'arme, main secondaire, nature des dégâts (profil.js)
@@ -1059,7 +1063,7 @@ function drawTf(el, s) {
   const right = SG.map((g, gi) => `<div class="sg"><div class="sgh"><select data-sg="${gi}" data-gp="type">${[['and', 'Toutes (ET)'], ['not', 'Aucune (NON)'], ['if', 'Si présentes'], ['count', 'Au moins N'], ['weight', 'Somme pondérée']].map(([v, n]) => `<option value="${v}" ${g.type === v ? 'selected' : ''}>${n}</option>`).join('')}</select>${g.type === 'count' || g.type === 'weight' ? `<input type="number" data-sg="${gi}" data-gp="min" placeholder="min" value="${g.min ?? ''}">` : ''}${gi ? `<button data-sgrm="${gi}">✕</button>` : ''}</div>
       ${g.rows.map((r, ri) => `<div class="sr2"><input list="statDl" data-sg="${gi}" data-sr="${ri}" data-sp="t" value="${esc(r.t || '')}" class="${r.id ? 'ok' : ''}" placeholder="+ ajouter une stat"><input type="number" data-sg="${gi}" data-sr="${ri}" data-sp="min" placeholder="min" value="${r.min ?? ''}"><input type="number" data-sg="${gi}" data-sr="${ri}" data-sp="max" placeholder="max" value="${r.max ?? ''}">${g.type === 'weight' ? `<input type="number" data-sg="${gi}" data-sr="${ri}" data-sp="w" placeholder="poids" value="${r.w ?? ''}">` : ''}<button data-srm="${gi}.${ri}">✕</button></div>`).join('')}
       <input list="statDl" class="addrow" data-sg="${gi}" placeholder="+ Ajouter une stat"></div>`).join('') + '<button class="addsg">+ Groupe de stats</button>';
-  el.innerHTML = `<div class="tbar"><input list="itemDl" id="tItem" placeholder="Rechercher un objet…" value="${esc(TV.item || '')}" class="${TV.itemSel ? 'ok' : ''}"><select data-k="status" data-p="option">${status.option.options.map(o => `<option value="${o.id}" ${(TV.status || 'securable') === o.id ? 'selected' : ''}>${esc(o.text)}</option>`).join('')}</select><button class="go">Rechercher</button><button class="auto" title="Cherche tout seul un meilleur objet pour l'emplacement sélectionné, prix max = budget de la section Vente">Suggestion auto</button><button class="clr" title="Effacer les filtres">Effacer</button></div>
+  el.innerHTML = `<div class="tbar"><input list="itemDl" id="tItem" placeholder="Rechercher un objet…" value="${esc(TV.item || '')}" class="${TV.itemSel ? 'ok' : ''}"><select data-k="status" data-p="option">${status.option.options.map(o => `<option value="${o.id}" ${(TV.status || 'securable') === o.id ? 'selected' : ''}>${esc(o.text)}</option>`).join('')}</select><button class="go">Rechercher</button><button class="auto" title="Cherche tout seul un meilleur objet pour l'emplacement sélectionné, dans ton budget">Suggestion auto</button><button class="clr" title="Effacer les filtres">Effacer</button></div>
     <div class="tcols"><div class="tleft">${left}</div><div class="tright">${resAskHtml(s)}<h4>Stats</h4>${right}</div></div>
     <datalist id="itemDl">${META.items.map(x => `<option value="${esc(x.x || (x.n ? x.n + ' ' + x.t : x.t))}">`).join('')}</datalist>
     <datalist id="statDl">${META.stats.flatMap(g => g.e.map(([id, t]) => `<option value="${esc(t)} [${esc(g.label)}]">`)).join('')}</datalist>`;
@@ -1072,7 +1076,8 @@ function tfQuery() {
     if (!Object.keys(o).length) continue; (q.query.filters[g] = q.query.filters[g] || { filters: {} }).filters[f] = o;
   }
   if (!(q.query.filters.type_filters && q.query.filters.type_filters.filters.category) && SCAT[appSel]) (q.query.filters.type_filters = q.query.filters.type_filters || { filters: {} }).filters.category = { option: SCAT[appSel] };
-  // pas d'exigence de niveau automatique
+  // pas d'exigence de niveau automatique ; le budget s'applique tant que la personne n'a pas tapé un prix elle-même
+  const pf = (q.query.filters.trade_filters || { filters: {} }).filters.price; if (budget && window.BUD && !(pf && pf.max != null)) { const ex = window.BUD.toEx(budget, S0 && S0.craftCur); (q.query.filters.trade_filters = q.query.filters.trade_filters || { filters: {} }).filters.price = { ...(pf || {}), ...(ex ? { max: Math.round(ex * 100) / 100 } : { max: budget.n, option: window.BUD.SITE[budget.c] }) }; if (ex) delete q.query.filters.trade_filters.filters.price.option; }
   // objet : choisi dans la liste, sinon le texte tapé est rapproché d'un nom ou d'une base du jeu
   let it = TV.itemSel;
   if (!it && TV.item && META) { const w = TV.item.toLowerCase().trim(); it = META.items.find(x => (x.n || x.t).toLowerCase() === w) || META.items.find(x => x.t.toLowerCase() === w) || META.items.find(x => (x.n + ' ' + x.t).toLowerCase().includes(w)); }
@@ -1171,23 +1176,23 @@ function wireTf(el) {
     const srm = t.closest('[data-srm]'); if (srm) { const [gi, ri] = srm.dataset.srm.split('.').map(Number); TV.sg[gi].rows.splice(ri, 1); return redraw(); }
     if (t.classList.contains('clr')) { TV = { open: TV.open }; return redraw(); }
     if (t.classList.contains('go')) return window.ov.tradeSearch && window.ov.tradeSearch({ query: tfQuery(), slot: appSel });
-    if (t.classList.contains('auto')) { const pm = (TV['trade_filters.price'] || {}).max; return window.ov.tradeUpgrades && window.ov.tradeUpgrades({ slot: appSel, budget: +pm || budget, prof: profNow() }); }
+    if (t.classList.contains('auto')) { return window.ov.tradeUpgrades && window.ov.tradeUpgrades({ slot: appSel, budget, prof: profNow() }); }
   });
 }
-function offerRow(c) {
+function offerRow(c, sl) {
   return `<article class="offer ${RAR[c.rarity] || ''}">${c.icon ? `<img src="${esc(c.icon)}" alt="">` : '<div class="noimg"></div>'}<div class="ob"><b>${esc(c.name)}</b><small>${esc(c.base || '')}</small>
     <div class="og">${c.dps > 0.1 ? `<em class="d">+${c.dps.toFixed(1)} % dégâts</em>` : c.dps < -0.1 ? `<em class="neg">${c.dps.toFixed(1)} % dégâts</em>` : ''}${c.ehp > 0.1 ? `<em class="e">+${c.ehp.toFixed(1)} % survie</em>` : c.ehp < -0.1 ? `<em class="neg">${c.ehp.toFixed(1)} % survie</em>` : ''}${c.life ? `<em>${c.life > 0 ? '+' : ''}${Math.round(c.life)} vie</em>` : ''}${(c.ech || []).filter(y => window.ECH.isRes(y.k) || y.bad).map(y => `<em class="${y.bad ? 'neg' : ''}">${esc(window.ECH.say(y))}</em>`).join('')}</div></div>
-    <div class="op"><b>${c.price ? esc(c.price.amount + ' ' + c.price.currency) : '?'}</b>${c.ex != null ? `<small>≈ ${nf(c.ex)} ex</small>` : ''}${c.seller ? `<button class="hdo" data-open="${esc(JSON.stringify({ seller: c.seller, base: c.base, name: c.name, rarity: c.rarity }))}" title="Ouvre cette annonce sur le site officiel : clique ensuite sur « Travel to Hideout »">🏠 Hideout</button>` : ''}${c.whisper ? `<button data-q="${esc(c.whisper)}" title="Copie la demande d'achat : colle-la dans le chat du jeu">✉ Copier</button>` : ''}</div></article>`;
+    <div class="op"><b>${c.price ? esc(c.price.amount + ' ' + c.price.currency) : '?'}</b>${c.ex != null ? `<small>≈ ${nf(c.ex)} ex</small>` : ''}${c.seller ? `<button class="hdo" data-open="${esc(JSON.stringify({ seller: c.seller, base: c.base, name: c.name, rarity: c.rarity, slot: typeof sl === 'string' ? sl : undefined }))}" title="Ouvre cette annonce sur le site officiel : clique ensuite sur « Travel to Hideout »">🏠 Hideout</button>` : ''}${c.whisper ? `<button data-q="${esc(c.whisper)}" title="Copie la demande d'achat : colle-la dans le chat du jeu">✉ Copier</button>` : ''}</div></article>`;
 }
 function tsResults(s) {
   const T = s.tsearch, A = s.trade || {}, R = (A.res || {})[appSel];
   let h = '';
   if (A.busy) h += `<p class="wait">Suggestion automatique en cours…</p>`;
-  if (R && R.list) h += `<h4>Suggestion auto · ${R.budget} ex</h4>` + (R.list.length ? '<div class="offers">' + R.list.map(offerRow).join('') + '</div>' : `<p class="empty-note">Rien de mieux pour ${R.budget} ex.</p>`);
+  if (R && R.list) h += `<h4>Suggestion auto${R.budget ? ' · ' + esc(window.BUD.txt(R.budget)) : ''}</h4>` + (R.list.length ? '<div class="offers">' + R.list.map(c => offerRow(c, appSel)).join('') + '</div>' : `<p class="empty-note">Rien de mieux que ta pièce${R.budget ? ' pour ' + esc(window.BUD.txt(R.budget)) : ''}.</p>`);
   if (R && R.err) h += `<p class="wait">Erreur : ${esc(R.err)}</p>`;
   if (T && T.busy) h += '<p class="wait">Recherche en cours…</p>';
   else if (T && T.err) h += `<p class="wait">Erreur : ${esc(T.err)}</p>`;
-  else if (T && T.list) h += `<h4>${T.total} en vente</h4>` + (T.list.length ? '<div class="offers">' + T.list.map(offerRow).join('') + '</div>' + (T.more ? `<button class="tmore" data-tmore="1">${T.moreBusy ? 'Chargement…' : '20 résultats de plus'}</button>` : '') : '<p class="empty-note">Aucun résultat.</p>');
+  else if (T && T.list) h += `<h4>${T.total} en vente</h4>` + (T.list.length ? '<div class="offers">' + T.list.map(c => offerRow(c)).join('') + '</div>' + (T.more ? `<button class="tmore" data-tmore="1">${T.moreBusy ? 'Chargement…' : '20 résultats de plus'}</button>` : '') : '<p class="empty-note">Aucun résultat.</p>');
   return h;
 }
 // Gemmes : comme le panneau de compétences du jeu — une gemme, ses emplacements de support
@@ -1348,11 +1353,21 @@ function keepLine(s, id) {
   return `<p class="kpl">À garder : ${E.keep.map(x => `<span title="Sans cette ligne : ${H.FR[x.k]} ${E.before[x.k]} → ${E.after[x.k]}${H.isAttr(x.k) ? ', il en faut ' + E.need[x.k] : ''}">${EAB[x.k] || H.FR[x.k]} ${x.min}${H.isRes(x.k) ? ' %' : ''}${E.after[x.k] < 0 || H.isAttr(x.k) ? ' ⚠' : ''}</span>`).join(', ')}</p>`;
 }
 const profAuto = s => window.PROFIL.profil({ ...s, weap: {} }, s.charLevel || 1);
-function mkBtn(s, id, cls) { const q = id === 'arme' || id === 'carquois' ? profNow(s)[id === 'arme' ? 'arme' : 'off'] : 'ok'; if (q === 'none') return ''; if (!q) return `<button class="${cls}" disabled title="Choisis d'abord le type, en haut de la page">À choisir</button>`; const M = s.mk && s.mk.slot === id ? s.mk : null; return `<button class="${cls}" data-upmk="${id}" title="Ouvre le site officiel, filtres déjà remplis">${M && M.kind === 'wait' ? 'Recherche…' : cls === 'smk' ? '🔍 Marché' : '🔍 Aller au marché'}</button>`; }
+function mkBtn(s, id, cls) { const q = id === 'arme' || id === 'carquois' ? profNow(s)[id === 'arme' ? 'arme' : 'off'] : 'ok'; if (q === 'none') return ''; if (!q) return `<button class="${cls}" disabled title="Choisis d'abord le type, en haut de la page">À choisir</button>`; const M = s.mk && s.mk.slot === id ? s.mk : null; return `<button class="${cls}" data-upmk="${id}" title="Cherche des annonces vraiment meilleures pour ton perso, dans ton budget">${M && M.kind === 'wait' ? 'Recherche…' : cls === 'smk' ? '🔍 Marché' : '🔍 Chercher au marché'}</button>`; }
 function mkNote(s) {
-  const M = s.mk; if (!M || M.kind === 'wait' || Date.now() - M.at > 120000) return ''; const n = M.slot === 'anneau1' ? 'Anneau 1' : M.slot === 'anneau2' ? 'Anneau 2' : slotName(s, M.slot);
+  const M = s.mk; if (!M || M.kind === 'wait' || Date.now() - M.at > (M.kind === 'list' ? 1800000 : 120000)) return ''; const n = M.slot === 'anneau1' ? 'Anneau 1' : M.slot === 'anneau2' ? 'Anneau 2' : slotName(s, M.slot);
+  if (M.kind === 'list') return mkList(s, M, n);
   return `<p class="mknote ${M.kind}">${M.kind === 'ok' ? `<b>${n}</b> : marché ouvert dans ton navigateur. Niveau ${M.lv} maximum${M.txt && !/^avec/.test(M.txt) ? '' : ', mieux que ta pièce'}${M.txt ? ', ' + esc(M.txt) : ''}${M.n != null ? `, ${M.n >= 10000 ? 'plus de 10 000' : nf(M.n)} annonces` : ''}.${(M.keep || []).length ? ` Gardé de ta pièce : ${esc(window.ECH.keepTxt(M.keep))}.` : ''}${(M.drop || []).length ? ` ⚠ À vérifier toi-même, le site limite les filtres : ${esc(window.ECH.keepTxt(M.drop))}.` : ''}` : M.kind === 'none' && (M.keep || []).length ? `<b>${n}</b> : rien de mieux qui garde ${esc(window.ECH.keepTxt(M.keep))} au niveau ${M.lv}. Change plutôt une autre pièce.` : M.kind === 'none' ? `<b>${n}</b> : rien de mieux en vente que tu puisses porter au niveau ${M.lv}.` : `<b>${n}</b> : ${esc(M.err)}.`}</p>`;
 }
+// résultat d'une recherche : ce qu'elle demande et pourquoi, puis les annonces meilleures que la pièce portée
+function mkList(s, M, n) {
+  const H = window.ECH, B = M.b ? ' pour ' + esc(window.BUD.txt(M.b)) + ' maximum' : '', g = w => [w.dps >= 0.5 ? `+${w.dps.toFixed(0) === '0' ? '1' : w.dps.toFixed(0)} % dégâts` : '', w.ehp >= 0.5 ? `+${w.ehp.toFixed(0) === '0' ? '1' : w.ehp.toFixed(0)} % survie` : ''].filter(Boolean).join(', ');
+  const why = `Je cherche${B}, niveau ${M.lv} au plus : ${M.mode === 'arme' ? `plus de dégâts par seconde que les ${M.have} de ton arme` : M.used.map(w => `<b>${esc(w.name)}</b>${g(w) ? ` (${g(w)})` : ''}`).join(', ')}${M.keep.length ? `, en gardant ${esc(H.keepTxt(M.keep))}` : ''}. ${M.mode === 'arme' ? 'Chaque arme est ensuite essayée sur ton perso.' : 'Ce sont les lignes qui rapportent le plus à ton perso sur cette pièce.'}`;
+  const open = `<button class="ghost" data-mkurl="1" title="Ouvre cette recherche sur le site officiel, dans ton navigateur">Voir la recherche sur le site</button>`;
+  const T = M.top, no = !M.total ? 'Aucune annonce ne dépasse ta pièce sur ces lignes.' : !M.calc ? 'Le calcul n\'a pas répondu, réessaie.' : `J'ai essayé les ${M.seen} annonces les plus prometteuses sur ${M.total >= 10000 ? 'plus de 10 000' : nf(M.total)} : aucune n'améliore ton perso.${T && T.ech.length ? ` La meilleure ferait tomber : ${esc(T.ech.map(H.say).join(', '))}.` : T ? ` La meilleure donne ${T.dps >= 0 ? '+' : ''}${T.dps.toFixed(0)} % dégâts et ${T.ehp >= 0 ? '+' : ''}${T.ehp.toFixed(0)} % survie.` : ''}`;
+  return `<section class="mknote mkl"><h3>${n} : ${M.list.length ? `${M.list.length} annonce${M.list.length > 1 ? 's' : ''} mieux que ta pièce` : 'rien de mieux' + (M.b ? ' dans ton budget' : '')}</h3><p class="mkw">${why}</p>${M.list.length ? `<div class="offers">${M.list.map(c => offerRow(c, M.slot)).join('')}</div>` : `<p class="mkw">${no}${M.b && M.total ? ' Monte le budget ou garde ta pièce.' : ''}</p>`}<div class="mkf">${open}</div></section>`;
+}
+document.addEventListener('click', e => { if (e.target.closest('[data-mkurl]') && S0 && S0.mk && S0.mk.url) window.ov.tradeOpen && window.ov.tradeOpen({ mk: S0.mk.slot }); });
 function diagCard(s) {
   const PR = profNow(s);
   if (PR.kind === 'm') return '<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">Pas calculé pour un build de sbires : leurs dégâts ne se mesurent pas pièce par pièce. Les notes et le marché suivent bien ton build.</p></section>';
@@ -1536,7 +1551,7 @@ function appDiag(s) {
   const { parseItem } = window.ITEMS;
   const row = r => { const it = r.t ? parseItem(r.t) : null, c = r.v == null ? 'na' : r.v < 0 ? 'b' : r.sc.col, open = r.t && whyOpen === r.id; return `<div class="srw"><button class="srow ${c}${open ? ' open' : ''}" ${r.t ? `data-why="${r.id}" title="Pourquoi cette note ?"` : `data-eqv="mine" data-sl="${r.id}"`}><span>${esc(r.l)}</span><b>${esc(it ? it.name : 'Vide')}</b>${window.NOTE.bar(r.sc)}<em>${r.v == null ? (isUnid(r.t) ? 'à identifier' : /^Rarity: Unique/m.test(r.t) ? 'Unique' : /^Rarity: Magic/m.test(r.t) ? 'Magique' : /^Rarity: Normal/m.test(r.t) ? 'Blanc' : '—') : r.v < 0 ? 'à remplir' : r.v + '/100'}</em></button>${s.viewing ? '' : mkBtn(s, r.id, 'smk')}</div>${s.viewing ? '' : keepLine(s, r.id)}${open ? `<div class="whbox">${window.NOTE.why(r.sc, r.t)}<button class="ghost" data-eqv="mine" data-sl="${r.id}">Voir la fiche</button></div>` : ''}`; };
   const dg = s.viewing ? '' : diagCard(s);
-  return `${s.viewing ? '' : mkNote(s) + weapPick(s)}<div class="impr"><div class="icol">${s.viewing ? '' : resCard(s)}${dg || `<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">${s.viewing ? 'Calculé seulement pour le perso en jeu.' : (window.BUILD_CUR || 'none') === 'none' ? 'Choisis un build pour ce perso : le calcul en dépend.' : 'Choisis l\'arme du build en haut, et ton sort principal avec le bouton Packs de la page Gemmes.'}</p></section>`}</div><section><h3>Note de tes pièces</h3><p class="dnote">100 = l'objet parfait du jeu. Le trait = le maximum à ton niveau (${s.charLevel || 1}). <b>Clique sur une pièce pour voir pourquoi.</b></p>${R.map(row).join('')}</section></div>`;
+  return `${s.viewing ? '' : budBar() + mkNote(s) + weapPick(s)}<div class="impr"><div class="icol">${s.viewing ? '' : resCard(s)}${dg || `<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">${s.viewing ? 'Calculé seulement pour le perso en jeu.' : (window.BUILD_CUR || 'none') === 'none' ? 'Choisis un build pour ce perso : le calcul en dépend.' : 'Choisis l\'arme du build en haut, et ton sort principal avec le bouton Packs de la page Gemmes.'}</p></section>`}</div><section><h3>Note de tes pièces</h3><p class="dnote">100 = l'objet parfait du jeu. Le trait = le maximum à ton niveau (${s.charLevel || 1}). <b>Clique sur une pièce pour voir pourquoi.</b></p>${R.map(row).join('')}</section></div>`;
 }
 // ================= FIN TABLEAU DE BORD =================
 let craftForce = false, appJeu = false;
@@ -1646,6 +1661,7 @@ function renderApp(s, lv) {
   if (nav !== appCache.nav) { $('appNav').innerHTML = nav; appCache.nav = nav; }
   const top = `<h2>${appJeu ? 'En jeu' : (APP_PAGES.find(x => x[0] === appPage) || [])[1] || ''}</h2><span>${esc(s.zone || '')}</span>${stageSel(s)}<button class="mswitch ${appJeu ? 'j' : ''}" data-mswitch="1" title="Bascule entre les pages de l'appli et les onglets du jeu"><span>Appli</span><span>Jeu</span><i></i></button>${priceBtn(s)}<span class="${s.pobOn ? 'on' : ''}">${s.pobOn ? '● PoB' : '○ PoB'}</span>`;
   if (top !== appCache.top) { $('appTop').innerHTML = top; appCache.top = top; }
+  if (document.activeElement && document.activeElement.matches('.mkbud [data-budn]')) return;   // montant en cours de frappe
   if (appPage === 'stuff' && tfEl && tfEl.contains(document.activeElement) && $('tsRes')) { const r = tsResults(s); if (r !== appCache.res) { $('tsRes').innerHTML = r; appCache.res = r; } return; }
   if (appPage === 'craft' && $('appMain').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]),select') && !craftForce) return;
   craftForce = false;
@@ -1683,16 +1699,15 @@ function priceBtn(s) {
   const t = p.busy ? 'Mise à jour des prix…' : old ? (p.at ? `⚠ Prix de ${h} : mettre à jour` : '⚠ Prix absents : réessayer') : p.at ? `↻ Prix de ${h}` : 'Prix…';
   return `<button class="prb ${old ? 'old' : ''}" data-prices="1" ${p.busy || wait > 0 ? 'disabled' : ''} title="${wait > 0 && !p.busy ? `poe.ninja : réessaie dans ${wait} min` : 'Actualiser les prix poe.ninja (automatique toutes les 30 min)'}">${t}</button>`;
 }
-document.addEventListener('click', e => { const m = e.target.closest('[data-upmk]'); if (m) window.ov.upgradeMarket && window.ov.upgradeMarket(m.dataset.upmk, profNow()); });
+document.addEventListener('click', e => { const m = e.target.closest('[data-upmk]'); if (m) window.ov.upgradeMarket && window.ov.upgradeMarket(m.dataset.upmk, { ...profNow(), budget }); });
 document.addEventListener('change', e => { const w = e.target.closest('[data-wp]'); if (w) window.ov.setWeap && window.ov.setWeap(w.dataset.wp, w.value); });
 document.addEventListener('click', e => { if (e.target.closest('[data-prices]')) window.ov.refreshPrices && window.ov.refreshPrices(); });
 document.addEventListener('click', e => {
   const fl = e.target.closest('[data-fill]'); if (fl) { e.stopPropagation(); appSel = fl.dataset.fill; if (S0) { renderApp(S0, S0.charLevel || 1); fillFromSlot(appSel, S0); const ts = document.querySelector('.ts'); ts && ts.scrollIntoView({ block: 'start' }); } return; }
   const t2 = e.target.closest('[data-eqt]'); if (t2) { eqTab = t2.dataset.eqt; return S0 && renderApp(S0, S0.charLevel || 1); }
   const bv = e.target.closest('[data-val]'); if (bv) return window.ov.itemValue && window.ov.itemValue(bv.dataset.val);
-  const by = e.target.closest('[data-buy]'); if (by) { const inp = $('budget'); budget = Math.max(1, +(inp && inp.value) || budget); try { localStorage.setItem('budget', budget); } catch (err) {} return window.ov.tradeUpgrades && window.ov.tradeUpgrades({ slot: by.dataset.buy, budget, prof: profNow() }); }
+  const by = e.target.closest('[data-buy]'); if (by) { return window.ov.tradeUpgrades && window.ov.tradeUpgrades({ slot: by.dataset.buy, budget, prof: profNow() }); }
 });
-document.addEventListener('change', e => { if (e.target.id === 'budget') { budget = Math.max(1, +e.target.value || 10); try { localStorage.setItem('budget', budget); } catch (err) {} } });
 document.addEventListener('click', e => { const sl = e.target.closest('[data-sl]'); if (sl) { appSel = sl.dataset.sl; if (tfEl && META && !TV['type_filters.category']) tfEl._draw(); return S0 && renderApp(S0, S0.charLevel || 1); } const bd = e.target.closest('[data-band]'); if (bd) { gemBand = +bd.dataset.band; return S0 && renderApp(S0, S0.charLevel || 1); } });
 document.addEventListener('click', e => { const b = e.target.closest('[data-ap]'); if (!b) return; if (b.dataset.ap === '#exit') return window.ov.appMode && window.ov.appMode(false); appPage = b.dataset.ap; appJeu = false; gemBand = -1; if (S0) renderApp(S0, S0.charLevel || 1); if (appPage === 'gems' && S0) { pobT = 0; pobSync(S0, S0.charLevel || 1); } });
 }
