@@ -266,12 +266,12 @@ function render(s) {
   const ul = s.lastItem;
   if (ul && ul.uncut && Date.now() - ul.at < 60000) GH += uncutCard(s, lv, GL, GD, ul.text);
   const nx = nextGem(GL, GD, lv);
-  GH += nx ? `<div class="gnext ${nx.t}"><small>PROCHAINE GEMME À TAILLER</small><b>${esc(nx.n)}</b>${nx.on ? `<span>sur ${esc(nx.on)}</span>` : ''}<i>${TY[nx.t]}</i></div>` : '<div class="gnext C"><small>À JOUR</small><b>Toutes les gemmes de ton niveau sont taillées</b></div>';
+  GH += nx ? `<div class="gnext ${nx.t}"><small>PROCHAINE GEMME À TAILLER</small><b>${esc(nx.n)}</b>${nx.on ? `<span>${onW(nx)} ${esc(nx.on)}</span>` : ''}<i>${TY[nx.t]}</i></div>` : '<div class="gnext C"><small>À JOUR</small><b>Toutes les gemmes de ton niveau sont taillées</b></div>';
   GH += setupCard(s, lv, GL, GD);
   GH += `<div class="gnote">${esc(G.note)}</div>`;
   GH = swapCard(lv) + GH;
   const shown = GL.filter(g => g.from <= lv + 0 && g.to >= lv || (g.from <= lv && !GD[g.k] && gemUseful(g, lv)));
-  GH += '<div class="gq">' + shown.map(g => `<div class="gr ${g.t} ${GD[g.k] ? 'gd' : ''} ${g === nx ? 'gn' : ''}" data-g="${esc(g.k)}" data-gv="${GD[g.k] ? 0 : 1}"><span class="o">${GD[g.k] ? '✓' : g.i}</span><div><b>${esc(g.n)}</b>${g.on ? `<small>sur ${esc(g.on)}</small>` : ''}</div><span class="ty">${TY[g.t]}</span></div>`).join('') + '</div>';
+  GH += '<div class="gq">' + shown.map(g => `<div class="gr ${g.t} ${GD[g.k] ? 'gd' : ''} ${g === nx ? 'gn' : ''}" data-g="${esc(g.k)}" data-gv="${GD[g.k] ? 0 : 1}"><span class="o">${GD[g.k] ? '✓' : g.i}</span><div><b>${esc(g.n)}</b>${g.on ? `<small>${onW(g)} ${esc(g.on)}</small>` : ''}</div><span class="ty">${TY[g.t]}</span></div>`).join('') + '</div>';
   const nextG = GS[gi2 + 1];
   if (nextG) GH += `<div class="hint">Au niveau ${nextG.from} : ${esc(nextG.g.filter(x => x[2] !== 'S').map(x => x[1]).join(', '))}</div>`;
   $H('p-gemmes').html = GH;
@@ -337,22 +337,30 @@ function expected(lv) {
   } }
   return { sk, sup };
 }
+// une compétence mise dans une autre gemme (Molten Forge dans Summon Squire) : « dans », un support : « sur »
+const onW = g => g.t === 'S' ? 'sur' : 'dans';
+const inGem = (lv, n) => (bandOf(lv).in || {})[n] || '';
+// ce qui va dans les emplacements d'un sort, et à quelle gemme chaque pièce sert
+const slotsOf = (E, lv, key) => {
+  if (!key) return []; const K = Object.entries(bandOf(lv).in || {}).filter(([, h]) => h === key).map(([k]) => k), bare = k => k.split(', dans ')[0];
+  return [...K.map(k => ({ w: bare(k), on: key, sk: true })), ...[...new Set(K.flatMap(k => E.sup[k] || []))].map(w => { const F = K.filter(k => (E.sup[k] || []).includes(w)); return { w, on: F[0], of: F.map(bare).join(' et ') }; }), ...(E.sup[key] || []).map(w => ({ w, on: key }))];
+};
 const matchSkill = (name, list) => list.find(t => name === t || name.startsWith(t) || t.startsWith(name));
 function setupCard(s, lv, GL, GD) {
-  const SU = s.setup || {}, names = [...new Set([...Object.keys(SU), ...[...new Set(GL.filter(g => (g.t === 'C' || g.t === 'E') && GD[g.k] && g.from <= lv).map(g => g.n))]])].filter(n => !(s.hid || []).includes(n));
+  const SU = s.setup || {}, names = [...new Set([...Object.keys(SU), ...[...new Set(GL.filter(g => (g.t === 'C' || g.t === 'E') && GD[g.k] && g.from <= lv).map(g => g.n))]])].filter(n => !(s.hid || []).includes(n) && (SU[n] || !inGem(lv, n)));
   if (!names.length) return '<div class="gsetup"><h4>TON SETUP</h4><div class="hint">Survole un sort + <kbd>1</kbd></div></div>';
   const E = expected(lv), have = n => GL.some(g => g.n === n && GD[g.k]), cut = cutFor(GL, GD);
   let h = '<div class="gsetup"><h4>TON SETUP <small>(niveau ' + lv + ')</small></h4>';
   for (const n of names) {
-    const key = matchSkill(n, Object.keys(E.sup)), want = key ? E.sup[key] : [], nS = SU[n] ? (SU[n].sockets || 0) : want.length;
+    const key = matchSkill(n, Object.keys(E.sup)), want = slotsOf(E, lv, key), nS = SU[n] ? (SU[n].sockets || 0) : want.length;
     const inGuide = !!matchSkill(n, E.sk) || !!key;
     const put = want.slice(0, nS), later = want.slice(nS);
     h += `<div class="gs ${inGuide ? 'ok' : 'todo'}"><div class="gsh"><b>${esc(n)}</b><span>${inGuide ? nS + ' emplacement' + (nS > 1 ? 's' : '') : 'plus utile à ce niveau'}</span>${SU[n] || !inGuide ? `<button data-ds="${esc(n)}">✕</button>` : ''}</div>`;
     if (!inGuide) h += '<div class="gl rm">✗ Retire cette compétence (pas dans le guide à ce niveau)</div>';
     else if (!want.length) h += '<div class="gl mu">Pas de support conseillé pour l\'instant</div>';
-    h += put.map(w => `<div class="gl ad">＋ <b>${esc(w)}</b>${cut(w, n) ? ' <small>(tu l\'as)</small>' : ' <small>(à tailler)</small>'}</div>`).join('');
+    h += put.map(x => `<div class="gl ad">＋ <b>${esc(x.w)}</b>${x.sk ? ' <small>compétence</small>' : x.of ? ` <small>pour ${esc(x.of)}</small>` : ''}${cut(x.w, x.on) ? ' <small>(tu l\'as)</small>' : ' <small>(à tailler)</small>'}</div>`).join('');
     if (put.length) h += '<div class="gl mu">Enlève tout autre support de ce sort.</div>';
-    if (later.length) h += `<div class="gl ch">Prochain emplacement (Jeweller's Orb) : <b>${esc(later[0])}</b></div>`;
+    if (later.length) h += `<div class="gl ch">Prochain emplacement (Jeweller's Orb) : <b>${esc(later[0].w)}</b></div>`;
     h += '</div>';
   }
   const SP = s.pobSup;
@@ -360,7 +368,7 @@ function setupCard(s, lv, GL, GD) {
     const top = SP.list.filter(x => x.dps > 0.5).slice(0, 3);
     h += `<div class="gs ok"><div class="gsh"><b>Meilleurs supports pour ${esc(SP.skill)}</b><span>calcul PoB</span></div>` + (top.length ? top.map(x => `<div class="gl ad">＋ <b>${esc(x.name)}</b> +${x.dps.toFixed(1)} % dégâts${x.replace ? ` <small>(à la place de ${esc(x.replace)})</small>` : ''}${have(x.name) ? ' <small>· tu l\'as</small>' : ' <small>· à tailler</small>'}</div>`).join('') : '<div class="gl mu">Tes supports actuels sont déjà les meilleurs.</div>') + '</div>';
   }
-  const miss = E.sk.filter(k => have(k) && !(s.hid || []).includes(k) && !names.some(n => matchSkill(n, [k])));
+  const miss = E.sk.filter(k => have(k) && !inGem(lv, k) && !(s.hid || []).includes(k) && !names.some(n => matchSkill(n, [k])));
   if (miss.length) h += `<div class="gl ad">＋ Taillées mais pas montrées : <b>${esc(miss.join(', '))}</b> <small>(équipe-les ou montre-les avec 1)</small></div>`;
   return h + '</div>';
 }
@@ -462,7 +470,7 @@ function pobSync(s, lv) {
   const mi = names.indexOf(main);
   if ((tab === 'gemmes' || (s.appMode && appPage === 'gems')) && mi >= 0 && window.ov.pobSupports) {
     const GL = gemList(), GD = gemDone(s, GL);
-    const cands = [...new Set(GL.filter(g => g.t === 'S' && g.from <= lv + 10).map(g => g.n))].slice(0, 12);
+    const cands = [...new Set(GL.filter(g => g.t === 'S' && g.from <= lv + 10 && window.GEMFIT.fits(g.n, main, E.sup[matchSkill(main, Object.keys(E.sup))]) !== false).map(g => g.n))].slice(0, 12);
     window.ov.pobSupports({ build: { ...breq, main, prefs: undefined }, mainIndex: mi + 1, sockets: (s.setup[main] || { sockets: (E.sup[main] || []).length }).sockets || 0, cands, skill: main });
   }
 }
@@ -1306,17 +1314,17 @@ function buyPanel(s, slot) {
 }
 let offOpen = false;
 // support taillé pour CE sort (le même support peut servir à un autre)
-const cutFor = (GL, GD) => (w, n) => GL.some(g => g.n === w && GD[g.k] && targets(g.on).some(t => t === n || matchSkill(n, [t])));
+const cutFor = (GL, GD) => (w, n) => GL.some(g => g.n === w && GD[g.k] && targets(g.on).some(t => t === n || !/, dans /.test(t + n) && matchSkill(n, [t])));
 function appGems(s, lv) {
   const GL = gemList(), GD = gemDone(s, GL), E = expected(lv), cut = cutFor(GL, GD), HD = s.viewing ? [] : s.hid || [];
   const SU = s.setup || {}, SP = s.pobSup, names = [...new Set([...Object.keys(SU), ...[...new Set(GL.filter(g => (g.t === 'C' || g.t === 'E') && GD[g.k] && g.from <= lv).map(g => g.n))]])];
-  const guideOnly = E.sk.filter(k => !names.some(n => matchSkill(n, [k]))); names.push(...guideOnly);
-  const offs = [], rows = names.filter(n => !HD.includes(n)).map(n => {
-    const key = matchSkill(n, Object.keys(E.sup)), want = key ? E.sup[key] : [], real = (SU[n] || {}).sup, isM = s.pob && (s.pob.main === n || s.pob.main === 'Squire : ' + n), isSq = window.ALLY && window.ALLY.st(s).sk.includes(n), nS = SU[n] ? (SU[n].sockets || 0) : want.length;
+  const guideOnly = E.sk.filter(k => !inGem(lv, k) && !names.some(n => matchSkill(n, [k]))); names.push(...guideOnly);
+  const offs = [], rows = names.filter(n => !HD.includes(n) && (SU[n] || !inGem(lv, n))).map(n => {
+    const key = matchSkill(n, Object.keys(E.sup)), want = slotsOf(E, lv, key), real = (SU[n] || {}).sup, isM = s.pob && (s.pob.main === n || s.pob.main === 'Squire : ' + n), isSq = window.ALLY && window.ALLY.st(s).sk.includes(n), nS = SU[n] ? (SU[n].sockets || 0) : want.length;
     const inGuide = !!matchSkill(n, E.sk) || !!key, lvl = gemLevel((s.gems || {})[n] || '') || '?';
     const spirit = GL.some(g => g.n === n && g.t === 'E');
-    const sockets = real ? real.map(w => `<div class="sock have"><i></i><span>${esc(w)}<small>✓ lu</small></span></div>`).join('') + Array.from({ length: Math.max(0, nS - real.length) }, () => '<div class="sock free"><i></i><span>libre<small>ou support pas encore lu</small></span></div>').join('') : Array.from({ length: Math.max(nS, 1) }, (_, i) => { const w = want[i]; if (!nS) return ''; return w ? `<div class="sock ${cut(w, n) ? 'have' : 'cut'}"><i></i><span>${esc(w)}<small>${cut(w, n) ? '✓ taillé' : 'à tailler'}</small></span></div>` : '<div class="sock free"><i></i><span>libre<small>rien de conseillé</small></span></div>'; }).join('');
-    const next = want[nS] ? `<div class="sock next"><i></i><span>${esc(want[nS])}<small>prochain emplacement</small></span></div>` : '';
+    const sockets = real ? real.map(w => `<div class="sock have"><i></i><span>${esc(w)}<small>✓ lu</small></span></div>`).join('') + Array.from({ length: Math.max(0, nS - real.length) }, () => '<div class="sock free"><i></i><span>libre<small>ou support pas encore lu</small></span></div>').join('') : Array.from({ length: Math.max(nS, 1) }, (_, i) => { const w = want[i]; if (!nS) return ''; return w ? `<div class="sock ${cut(w.w, w.on) ? 'have' : 'cut'}"><i></i><span>${esc(w.w)}<small>${w.sk ? 'compétence · ' : w.of ? `pour ${esc(w.of)} · ` : ''}${cut(w.w, w.on) ? '✓ taillé' : 'à tailler'}</small></span></div>` : '<div class="sock free"><i></i><span>libre<small>rien de conseillé</small></span></div>'; }).join('');
+    const next = want[nS] ? `<div class="sock next"><i></i><span>${esc(want[nS].w)}<small>prochain emplacement</small></span></div>` : '';
     const best = SP && SP.skill === n ? (SP.list || []).filter(x => x.dps > 0.5)[0] : null;
     const plus = gemPlus((s.gems || {})[n] || ''), art = `<article class="skill ${inGuide ? '' : 'off'}"><div class="gem ${spirit ? 'sp' : ''}"><i></i><div><b>${esc(n)}</b><small>${guideOnly.includes(n) ? 'pas encore lu' : `niveau ${lvl}${plus ? ` <i class="gp1">+${plus} du stuff</i>` : ''}`}${isSq ? ' · ton Squire' : ''}</small></div>${SU[n] && !spirit ? `<button class="star ${isM ? 'on' : ''}" data-ms="${esc(n)}" title="Mon sort pour les packs">Packs</button><button class="star ${s.pob && (s.pob.boss === n || s.pob.boss === 'Squire : ' + n) ? 'on' : ''}" data-ms="${esc(n)}" data-role="boss" title="Mon sort pour les boss">Boss</button>` : ''}${s.viewing ? '' : `<button class="x" data-ds="${esc(n)}" title="Retirer de la liste">✕</button>`}</div><div class="socks">${sockets}${next}</div>${best ? `<p class="pobtip">Path of Building : <b>${esc(best.name)}</b> ajoute ${best.dps.toFixed(1)} % de dégâts${best.replace ? ` à la place de ${esc(best.replace)}` : ''}.</p>` : ''}</article>`;
     if (inGuide) return art; offs.push(art); return '';
@@ -1331,7 +1339,7 @@ function appGems(s, lv) {
     <section class="cut"><h3>Ordre de taille</h3>${nx ? `<div class="nextgem ${nx.t}"><small>À tailler maintenant</small><b>${esc(nx.n)}</b>${nx.on ? `<span>pour ${esc(nx.on)}</span>` : ''}</div>` : ''}
       <nav class="bands">${bands.map((x, i) => `<button data-band="${i}" class="${i === bi ? 'on' : ''}${i === cb ? ' now' : ''}">${x.from}–${x.to > 90 ? 'maps' : x.to}</button>`).join('')}</nav>
       <p class="bnote">${esc(B.note)}</p>${B.boss ? `<div class="bossc"><h4>Combo boss</h4><ol>${B.boss.map(c => `<li><b>${esc(c[0])}</b>${c[1] ? `<span>${esc(c[1])}</span>` : ''}</li>`).join('')}</ol></div>` : ''}
-      <ol class="cutlist">${list.map(g => `<li class="${g.t} ${GD[g.k] ? 'done' : ''} ${g === nx ? 'now' : ''}" data-g="${esc(g.k)}" data-gv="${GD[g.k] ? 0 : 1}"><i></i><b>${esc(g.n)}</b><span>${g.on ? 'sur ' + esc(g.on) : TY[g.t]}</span></li>`).join('')}</ol>
+      <ol class="cutlist">${list.map(g => `<li class="${g.t} ${GD[g.k] ? 'done' : ''} ${g === nx ? 'now' : ''}" data-g="${esc(g.k)}" data-gv="${GD[g.k] ? 0 : 1}"><i></i><b>${esc(g.n)}</b><span>${g.on ? onW(g) + ' ' + esc(g.on) : TY[g.t]}</span></li>`).join('')}</ol>
       </section></div>`;
 }
 function appTree(s) {
