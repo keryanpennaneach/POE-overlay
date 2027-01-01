@@ -6,7 +6,9 @@ const BASE = global.OV_BASE || __dirname;
 const { LogChars } = require(path.join(BASE, 'logchars.js'));
 const PC = require(path.join(BASE, 'pobcode.js'));
 const TC = require(path.join(BASE, 'tradecheck.js'));
+const MR = require(path.join(BASE, 'marche.js'));
 const BF = require(path.join(BASE, 'buildfile.js'));
+const ECH = require(path.join(BASE, 'app', 'echange.js'));
 const PL = require(path.join(BASE, 'bulle.js'));
 const OV_ROOT = global.OV_ROOT || require('path').join(require('electron').app.getPath('documents'), 'Overlay Deadeye');
 // ---- une seule instance : si un ancien overlay est figé, on le ferme ----
@@ -34,7 +36,14 @@ let cfg = {
   keys: { toggle: 'F6', move: 'F8', tab: 'F9', pin: 'F10', pin2: 'Shift+F10' }, items: {}, gems: {}, baseAttr: null, done: {},
 };
 try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(CFG, 'utf8')), keys: { ...cfg.keys, ...(JSON.parse(fs.readFileSync(CFG, 'utf8')).keys || {}) } }; } catch (e) {}
-function save() { try { fs.mkdirSync(path.dirname(CFG), { recursive: true }); fs.writeFileSync(CFG, JSON.stringify(cfg, null, 2)); } catch (e) {} }
+let savedCfg = '';
+function save() {
+  try {
+    const t = JSON.stringify(cfg, null, 2); if (t === savedCfg) return; fs.mkdirSync(path.dirname(CFG), { recursive: true });
+    try { fs.writeFileSync(CFG + '.tmp', t); fs.renameSync(CFG + '.tmp', CFG); } catch (e) { fs.writeFileSync(CFG, t); }   // fichier tenu par l'antivirus : écriture directe
+    savedCfg = t;
+  } catch (e) {}
+}
 // journal du jeu : bibliothèques Steam déclarées, puis dossiers habituels de chaque disque ; le plus récent gagne
 function findLog() {
   const TAIL = ['logs', 'Client.txt'], G = 'Path of Exile 2', roots = new Set(DEFAULT_LOGS.map(p => p.replace(/\\logs\\Client\.txt$/, '')));
@@ -78,7 +87,7 @@ async function loadPrices() {
   const byName = {}; let chaos = 0, exalted = 0, n = 0;
   for (const t of ex) {
     try {
-      const j = await (await fetch(`https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${L}&type=${t}`, { headers: H })).json();
+      const j = await (await fetch(`https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${L}&type=${t}`, { headers: H, signal: AbortSignal.timeout(NETMAX) })).json();
       if (j.core?.rates) { chaos = j.core.rates.chaos || chaos; exalted = j.core.rates.exalted || exalted; }
       const names = {}; (j.items || []).forEach(i => names[i.id] = i.name);
       (j.lines || []).forEach(l => { if (names[l.id]) { byName[names[l.id].toLowerCase()] = l.primaryValue; n++; } });
@@ -86,7 +95,7 @@ async function loadPrices() {
   }
   for (const t of st) {
     try {
-      const j = await (await fetch(`https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${L}&type=${t}`, { headers: H })).json();
+      const j = await (await fetch(`https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${L}&type=${t}`, { headers: H, signal: AbortSignal.timeout(NETMAX) })).json();
       (j.lines || []).forEach(l => { const k = (l.name || '').toLowerCase(); if (!byName[k] || l.listingCount > 3) byName[k] = l.primaryValue; n++; });
     } catch (e) {}
   }
@@ -97,31 +106,41 @@ const TRADE = 'https://www.pathofexile.com/api/trade2';
 const TH = { 'User-Agent': 'OverlayDeadeye/1.0 (overlay perso, usage manuel)', 'Content-Type': 'application/json', 'Accept': 'application/json' };
 let tradeStats = null, tradeBusyUntil = 0;
 const CUR = { exalted: 'exalted orb', divine: 'divine orb', chaos: 'chaos orb', regal: 'regal orb', alch: 'orb of alchemy', annul: 'orb of annulment', vaal: 'vaal orb', mirror: 'mirror of kalandra', chance: 'orb of chance', transmute: 'orb of transmutation', aug: 'orb of augmentation', 'greater-exalted-orb': 'greater exalted orb', 'perfect-exalted-orb': 'perfect exalted orb' };
-async function tfetch(url, opt) { const f = net && net.fetch ? net.fetch : fetch; const r = await f(url, { ...opt, headers: { ...TH, ...((opt || {}).headers || {}) } }); if (!r.ok) { let b = ''; try { b = (await r.text()).slice(0, 200); } catch (e) {} throw new Error('trade ' + r.status + ' ' + b); } return r.json(); }
+const NETMAX = 20000, late = e => /abort|timeout/i.test(e && (e.name + ' ' + e.message)) ? new Error('le site ne répond pas, réessaie') : e;
+// limites du site : lues à chaque réponse, respectées pour toutes les recherches (limite.js)
+const tradeStop = require(path.join(BASE, 'limite.js'))(path.join(OV_ROOT, 'trade-limite.json'));
+async function tfetch(url, opt) { await tradeStop.before(url); const f = net && net.fetch ? net.fetch : fetch; try { const r = await f(url, { ...opt, signal: AbortSignal.timeout(NETMAX), headers: { ...TH, ...((opt || {}).headers || {}) } }); let b = ''; if (!r.ok) try { b = (await r.text()).slice(0, 200); } catch (e) {} tradeStop.after(url, r.status, r.headers, b); if (!r.ok) { throw new Error('trade ' + r.status + ' ' + b); } return await r.json(); } catch (e) { throw late(e); } }
 async function loadTradeStats() {
   if (tradeStats) return tradeStats;
-  const f = path.join(app.getPath('userData'), 'trade-stats.json');
+  const f = path.join(app.getPath('userData'), 'trade-stats-2.json');
   try { const c = JSON.parse(fs.readFileSync(f, 'utf8')); if (Date.now() - c.at < 7 * 86400000) return (tradeStats = c.map); } catch (e) {}
   const j = await tfetch(TRADE + '/data/stats');
   const map = {};
-  for (const g of j.result || []) for (const e of g.entries || []) { if (!/^(explicit|implicit|rune|desecrated|fractured|pseudo)\./.test(e.id)) continue; const k = g.id + '|' + e.text.toLowerCase().replace(/\+#/g, '#'); if (!map[k]) map[k] = e.id; }
+  for (const g of j.result || []) for (const e of g.entries || []) { if (!/^(explicit|implicit|rune|desecrated|fractured|pseudo|sanctum|enchant)\./.test(e.id)) continue; const k = g.id + '|' + e.text.toLowerCase().replace(/\+#/g, '#'); if (!map[k]) map[k] = e.id; }
   try { fs.writeFileSync(f, JSON.stringify({ at: Date.now(), map })); } catch (e) {}
   return (tradeStats = map);
 }
 const tradeCats = () => { try { const g = (tradeMeta.filters || []).flatMap(x => x.filters || []).find(f => f.id === 'category'); return g.option.options.map(o => o.id).filter(Boolean); } catch (e) { return null; } };
+// recherche pour n'importe quel objet : armes, armures, bijoux, gemmes et uniques d'un côté, tout le reste de l'autre
+async function planFor(text) {
+  const map = await loadTradeStats(); if (TC.known(text)) return TC.build(text, map, tradeCats());
+  await loadMeta(); return MR.build(text, map, tradeMeta.items.filter(x => !x.n).map(x => x.t));
+}
 // prix réel : annonces du site trade qui ressemblent à l'objet (une recherche par appui, jamais au survol)
 async function priceRare(it) {
   if (Date.now() < tradeBusyUntil) return { kind: 'busy' };
   tradeBusyUntil = Date.now() + 6000;
-  const B = TC.build(it.text, await loadTradeStats(), tradeCats());
-  if (B.err) return { kind: B.err };
+  const B = await planFor(it.text);
+  if (B.err) return { kind: B.err, miss: B.miss };
   const ask = q => tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
   let q = B.q, loose = false, s = await ask(q);
   let steps = 0;
-  while ((s.result || []).length < 3 && steps < 2) { const l = TC.loosen(q); if (!l) break; steps++; await new Promise(r => setTimeout(r, 1300)); const n = await ask(l); if (!(n.result || []).length) { q = l; continue; } s = n; q = l; loose = true; }
+  // autres objets : on élargit seulement s'il n'y a aucune annonce, et on dit ce qui a été comparé
+  let ai = 0; while (B.alts && !(s.result || []).length && ai < B.alts.length - 1) { await new Promise(r => setTimeout(r, 1500)); q = B.alts[++ai]; s = await ask(q); }
+  while (!B.alts && (s.result || []).length < 3 && steps < 2) { const l = TC.loosen(q); if (!l) break; steps++; await new Promise(r => setTimeout(r, 1300)); const n = await ask(l); if (!(n.result || []).length) { q = l; continue; } s = n; q = l; loose = true; }
   const forge = B.forge && (q.query.stats.find(x => x.type === 'and') || { filters: [] }).filters.some(f => !f.disabled);
   const url = TC.url(LEAGUE(), q, B.off), ids = (s.result || []).slice(0, 10);
-  const ex = { forge, hadForge: B.forge, rune: B.rune };
+  const ex = { forge, hadForge: B.forge, rune: B.rune, note: B.notes ? B.notes[ai] : undefined, miss: B.miss && B.miss.length ? B.miss : undefined };
   if (!ids.length) return { kind: 'trade', n: 0, total: s.total || 0, used: B.used, url, ...ex };
   const f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + s.id);
   const L = (f.result || []).map(r => r && r.listing && r.listing.price).filter(Boolean).map(p => { const nm = CUR[p.currency] || p.currency; const d = prices.byName[nm]; return { p, ex: p.currency === 'exalted' ? p.amount : d != null ? p.amount * d * prices.exalted : null }; }), vals = L.map(x => x.ex).filter(v => v != null).sort((a, b) => a - b);
@@ -136,14 +155,14 @@ async function priceRare(it) {
 function tradeFor(it) {
   const put = r => { if (lastItem && lastItem.at === it.at) { lastItem = { ...lastItem, trade: r }; send(); } };
   put({ kind: 'wait' });
-  return priceRare(it).then(r => { dbg('trade ' + JSON.stringify({ ...r, url: undefined })); put(r); }).catch(e => { dbg('trade erreur ' + e.message); put({ kind: 'err', err: e.message }); });
+  return priceRare(it).then(r => { dbg('trade ' + JSON.stringify({ ...r, url: undefined })); put(r); }).catch(e => { dbg('trade erreur ' + e.message); put({ kind: 'err', err: e.message, at: Date.now() }); });
 }
 // ouvre le marché dans le navigateur, filtres déjà remplis ; la personne garde la main sur le site
 let openOnUp = false;
 async function openMarket(it) {
-  try { const B = TC.build(it.text, await loadTradeStats(), tradeCats()); if (B.err) { lastItem = { ...lastItem, trade: { kind: B.err } }; return send(); }
+  try { const B = await planFor(it.text); if (B.err && !B.q) { lastItem = { ...lastItem, trade: { kind: B.err } }; return send(); }
     const u = (it.trade && it.trade.url) || TC.url(LEAGUE(), B.q, B.off); dbg('marché ouvert (' + u.length + ' car.)'); shell.openExternal(u); }
-  catch (e) { dbg('marché erreur ' + e.message); lastItem = { ...lastItem, trade: { kind: 'err', err: e.message } }; send(); }
+  catch (e) { dbg('marché erreur ' + e.message); lastItem = { ...lastItem, trade: { kind: 'err', err: e.message, at: Date.now() } }; send(); }
 }
 // Équipement > À améliorer : ouvre le marché avec une recherche portable au niveau du perso et au-dessus de sa pièce.
 // Une recherche anonyme vérifie d'abord qu'il y a des annonces, et élargit un peu sinon.
@@ -155,14 +174,16 @@ function attrFor(slot) {
   for (const [k, p, n] of [['S', 'Str', 'Strength'], ['D', 'Dex', 'Dexterity'], ['I', 'Int', 'Intelligence']]) { let v = b[p] || 0; for (const m of t.matchAll(/^\+(\d+)(?:\([^)]*\))? to (.+?)(?: \((?:implicit|rune|crafted|desecrated|fractured)\))?\s*$/gm)) if (m[2].split(' and ').includes(n) || m[2] === 'all Attributes') v -= +m[1]; o[k] = Math.max(0, v); }
   return o;
 }
+// le perso après l'échange : totaux du moteur moins ce que donne la pièce portée
+const echFor = slot => ECH.plan(slot, cfg.items || {}, state.pob && state.pob.ok !== false && state.pob.base);
 let testAttr = null;   // essais seulement : attributs d'un autre perso
 async function upgradeFor(slot, slim, prof, txt) {
   const t = txt != null ? txt : (cfg.items || {})[slot] || '', a = (cfg.items || {}).arme || '', W = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0), cls = slot === 'arme' ? prof.arme : prof.off;
-  return TC.upgrade(slot, t, { slim, lv: state.charLevel || 1, attr: testAttr || attrFor(slot), ref: /^(arme|carquois)$/.test(slot) && cls ? weaponRef(cls) : 0, prof, hit: W && aps ? W.all / aps : 0 }, await loadTradeStats(), tradeCats());
+  return TC.upgrade(slot, t, { slim, lv: state.charLevel || 1, attr: testAttr || (txt == null && (E => E && { S: E.after.S, D: E.after.D, I: E.after.I })(echFor(slot))) || attrFor(slot), ref: /^(arme|carquois)$/.test(slot) && cls ? weaponRef(cls) : 0, ech: txt == null ? echFor(slot) : null, prof, hit: W && aps ? W.all / aps : 0 }, await loadTradeStats(), tradeCats());
 }
 const upSlim = {};   // taille de recherche acceptée par le site, par famille de pièces
 async function upgradeSearch(slot, prof, txt) {
-  const fam = TC.famOf(slot, prof);
+  const fam = TC.famOf(slot, prof) + (txt == null && ((echFor(slot) || {}).keep || []).length ? '+' : '');
   let U = await upgradeFor(slot, upSlim[fam] || 0, prof, txt); if (U.err) return { kind: 'err', slot, err: { choix: 'choisis d\'abord le type d\'arme, en haut de la page', rien: 'ton arme prend les deux mains' }[U.err] || 'stats non reconnues' };
   let r = null;
   if (Date.now() >= tradeBusyUntil) {
@@ -179,7 +200,7 @@ async function upgradeSearch(slot, prof, txt) {
     catch (e) { dbg('amélioration : recherche non vérifiée, ' + e.message); r = null; }
   }
   const x = r ? r.x : U.qs[0];
-  return { kind: r && !r.n ? 'none' : 'ok', slot, slim: upSlim[fam] || 0, lv: U.lv, n: r ? r.n : null, txt: x.txt, url: TC.url(LEAGUE(), x.q, []) };
+  return { kind: r && !r.n ? 'none' : 'ok', slot, slim: upSlim[fam] || 0, lv: U.lv, keep: U.keep || [], drop: U.drop || [], n: r ? r.n : null, txt: x.txt, url: TC.url(LEAGUE(), x.q, []) };
 }
 // choix d'arme fait à la main : gardé par perso ET par build ; un autre build repart sur « Auto »
 const weapKey = n => n + '|' + ((cfg.charBuild || {})[n] || 'none'), weapOf = n => (cfg.weap || {})[weapKey(n)] || {};
@@ -195,12 +216,14 @@ ipcMain.on('upgrade-market', async (e, slot, pr) => {
 // auto-test : test-amelioration.txt déposé (emplacements séparés par des espaces) → note les recherches, n'ouvre rien
 setInterval(async () => { const f = path.join(OV_ROOT, 'test-amelioration.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; }
   // variante : [{ "slot", "prof", "text" }] en JSON, pour essayer le profil d'un autre build
-  if (/^\s*\[/.test(t)) { try { const map = await loadTradeStats(); dbg('TEST profils : stats inconnues du site : ' + (Object.entries(require(path.join(BASE, 'app', 'profil.js')).STAT).filter(([, v]) => !map[v[0]]).map(([k]) => k).join(' ') || 'aucune')); for (const x of JSON.parse(t)) { testAttr = x.attr || null; const r = await upgradeSearch(x.slot, x.prof, x.text || ''); testAttr = null; dbg('TEST profil ' + x.nom + ' ' + x.slot + ' → ' + JSON.stringify(r)); await new Promise(k => setTimeout(k, 7000)); } } catch (e) { dbg('TEST profils erreur ' + e.message); } return; }
+  if (/^\s*\[/.test(t)) { try { const map = await loadTradeStats(); dbg('TEST profils : stats inconnues du site : ' + (Object.entries(require(path.join(BASE, 'app', 'profil.js')).STAT).filter(([, v]) => !map[v[0]]).map(([k]) => k).join(' ') || 'aucune')); for (const x of JSON.parse(t)) { testAttr = x.attr || null; const r = await upgradeSearch(x.slot, x.prof, x.worn ? undefined : x.text || ''); if (x.worn) { const E = echFor(x.slot); dbg('TEST échange ' + x.slot + ' ' + JSON.stringify(E && { before: E.before, after: E.after, need: E.need, keep: E.keep })); } testAttr = null; dbg('TEST profil ' + x.nom + ' ' + x.slot + ' → ' + JSON.stringify(r)); await new Promise(k => setTimeout(k, 7000)); } } catch (e) { dbg('TEST profils erreur ' + e.message); } return; }
   dbg('TEST amélioration niv ' + state.charLevel + ' attributs ' + JSON.stringify(attrFor('arme')) + ' profil ' + JSON.stringify(lastProf)); ipcMain.emit('diag', {});
   for (const sl of t.trim().split(/\s+/)) { if (!(sl in TCAT)) continue; try { const r = await upgradeSearch(sl, lastProf || {}); dbg('TEST amélioration ' + sl + ' → ' + JSON.stringify(r)); } catch (e) { dbg('TEST amélioration erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
+// auto-test : test-meta.txt déposé → écrit à côté les listes du site (stats, objets, filtres)
+setInterval(async () => { const f = path.join(OV_ROOT, 'test-meta.txt'); if (!fs.existsSync(f)) return; try { fs.unlinkSync(f); await loadMeta(); fs.writeFileSync(path.join(OV_ROOT, 'test-meta.json'), JSON.stringify({ map: await loadTradeStats(), items: tradeMeta.items, filters: tradeMeta.filters })); dbg('TEST meta écrite'); } catch (e) { dbg('TEST meta erreur ' + e.message); } }, 2000);
 // auto-test : test-trade.txt déposé → construit la recherche, la lance et note le résultat
 setInterval(async () => { const f = path.join(OV_ROOT, 'test-trade.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; }
-  for (const x of t.split('=====')) { try { const B = TC.build(x.trim(), await loadTradeStats(), tradeCats()); dbg('TEST marché ' + JSON.stringify(B.q || B)); const r = await priceRare({ text: x.trim() }); dbg('TEST marché → ' + JSON.stringify(r)); } catch (e) { dbg('TEST marché erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
+  for (const x of t.split('=====')) { try { const B = await planFor(x.trim()); dbg('TEST marché ' + JSON.stringify(B.q || B)); const r = await priceRare({ text: x.trim() }); dbg('TEST marché → ' + JSON.stringify(r)); } catch (e) { dbg('TEST marché erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
 // ---- Achat malin : objets du trade qui améliorent un emplacement pour un budget ----
 const TCAT = { arme: '', carquois: '', casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
 const TPOB = { arme: 'Weapon 1', carquois: 'Weapon 2', casque: 'Helmet', torse: 'Body Armour', gants: 'Gloves', bottes: 'Boots', amulette: 'Amulet', anneau1: 'Ring 1', anneau2: 'Ring 2', ceinture: 'Belt' };
@@ -209,12 +232,14 @@ function tradeWeights(map, slot) {
   // le site limite la complexité sans compte connecté : 3 stats pondérées maximum par recherche
   // résistance visée : celle qui est la plus loin du cap (75 %) d'après PoB
   const pb = (state.pob && state.pob.base) || {};
-  const worst = [['fire', 'FireResist'], ['cold', 'ColdResist'], ['lightning', 'LightningResist']].sort((a, b) => (pb[a[1]] || 0) - (pb[b[1]] || 0))[0][0];
+  const E = echFor(slot), worst = [['fire', 'FireResist', 'fire'], ['cold', 'ColdResist', 'cold'], ['lightning', 'LightningResist', 'light']].sort((a, b) => E ? E.after[a[2]] - E.after[b[2]] : (pb[a[1]] || 0) - (pb[b[1]] || 0))[0][0];
+  // la pièce portée donne une autre résistance : on note le total, sinon la recherche ne ramène que la plus basse
+  const mixed = !!E && E.keep.some(x => ECH.EL.includes(x.k) && x.k !== E.low);
   const P0 = lastProf || {}, cl = slot === 'arme' ? P0.arme : slot === 'carquois' ? P0.off : '', R = 'pseudo|#% total to ' + worst + ' resistance';
   const martial = /^weapon/.test(TC.catOf(slot, P0) || '') && !/^(Wands|Staves|Sceptres)$/.test(cl), a = (cfg.items || {}).arme || '', D = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0);
   const K = TC.pick(slot, (cfg.items || {})[slot] || '', { prof: P0, hit: D && aps ? D.all / aps : 0 }, map, slot === 'bottes' ? 2 : 3), ST = require(path.join(BASE, 'app', 'profil.js')).STAT;
   const P = martial ? [['explicit|adds # to # physical damage', 2.5], ['explicit|#% increased physical damage', 1], ['explicit|#% increased attack speed (local)', 3]]
-    : [...(slot === 'bottes' ? [['pseudo|#% increased movement speed', 4]] : []), ...K.L.map(k => [k === 'res' && map[R] ? R : ST[k][0], Math.round(K.w(k) * 10) / 10])];
+    : [...(slot === 'bottes' ? [['pseudo|#% increased movement speed', 4]] : []), ...K.L.map(k => [k === 'res' && map[R] && !mixed ? R : ST[k][0], Math.round(K.w(k) * 10) / 10])];
   return P.map(([k, w]) => map[k] ? { id: map[k], value: { weight: w } } : null).filter(Boolean);
 }
 function tradeJsonToText(it) {
@@ -234,8 +259,9 @@ async function evalCands(results, slot) {
   const cands = (results || []).filter(Boolean).map(r => { const it = r.item, p = r.listing.price || {}; const d = prices.byName[CUR[p.currency] || p.currency]; if (it.icon && it.rarity !== 'Unique' && !/Unique/.test(it.frameType || '')) iconCache[(it.baseType || '').toLowerCase()] = it.icon; return { text: tradeJsonToText(it), name: it.name || it.typeLine, base: it.baseType, rarity: it.rarity, icon: it.icon, price: p, ex: d != null ? p.amount * d * prices.exalted : null, whisper: r.listing.whisper, seller: r.listing.account && r.listing.account.name, sec: (r.listing.price || {}).type === '~b/o' || !!r.listing.fee }; });
   // chaque candidat passe dans Path of Building : vrai gain de dégâts et de survie
   const pct = (a, c) => c ? ((a || 0) / c - 1) * 100 : 0;
-  if (slot) await Promise.all(cands.map(c => new Promise(res => { const to = setTimeout(res, 6000); pobCall({ cmd: 'compare', slot: TPOB[slot], text: c.text }, r => { clearTimeout(to); if (r.ok) { c.dps = pct(r.new.CombinedDPS, r.base.CombinedDPS); c.ehp = pct(r.new.TotalEHP, r.base.TotalEHP); c.life = (r.new.Life || 0) - (r.base.Life || 0); c.res = ['FireResist', 'ColdResist', 'LightningResist', 'ChaosResist'].reduce((a, k) => a + (Math.min(75, r.new[k] || 0) - Math.min(75, r.base[k] || 0)), 0); } res(); }); })));
-  cands.forEach(c => c.score = (c.dps || 0) + (c.ehp || 0) * 0.8 + (c.res || 0) * 0.3);
+  if (slot) await Promise.all(cands.map(c => new Promise(res => { const to = setTimeout(res, 6000); pobCall({ cmd: 'compare', slot: TPOB[slot], text: c.text }, r => { clearTimeout(to); if (r.ok) { c.dps = pct(r.new.CombinedDPS, r.base.CombinedDPS); c.ehp = pct(r.new.TotalEHP, r.base.TotalEHP); c.life = (r.new.Life || 0) - (r.base.Life || 0); c.res = ['FireResist', 'ColdResist', 'LightningResist', 'ChaosResist'].reduce((a, k) => a + (Math.min(75, r.new[k] || 0) - Math.min(75, r.base[k] || 0)), 0); c.ech = ECH.diff(r.base, r.new); } res(); }); })));
+  // une pièce qui fait tomber une résistance descend ; celle qui empêche de porter le reste ne sort pas
+  cands.forEach(c => { c.score = (c.dps || 0) + (c.ehp || 0) * 0.8 + (c.res || 0) * 0.3; for (const x of c.ech || []) if (x.bad) c.score -= ECH.isAttr(x.k) ? 1e4 : ECH.isRes(x.k) ? (x.from - x.to) * (x.to < 0 ? 1.5 : 0.8) : 15; });
   cands.sort((a, b) => b.score - a.score);
   return cands;
 }
@@ -359,7 +385,7 @@ ipcMain.on('trade-search', async (e, F) => {
   dbg('recherche demandée');
   if (tradeBusy && Date.now() - tradeBusyAt < 90000) { dbg('recherche refusée : une autre recherche tourne'); state.tsearch = { err: 'une recherche est déjà en cours, réessaie dans quelques secondes' }; send(); return; }
   tradeBusy = true; tradeBusyAt = Date.now(); state.tsearch = { busy: true }; send();
-  try { if (F.query) dbg('recherche ' + JSON.stringify(F.query).slice(0, 600)); state.tsearch = F.query ? await tradeRaw(F.query, F.slot) : await tradeSearch(F); dbg('recherche → ' + (state.tsearch.total || 0) + ' en vente, ' + (state.tsearch.list || []).length + ' affichés'); } catch (err) { dbg('recherche erreur ' + err.message); state.tsearch = { err: /complex/i.test(err.message) ? 'trop de filtres pour le site (retire une stat ou un filtre)' : err.message }; dbg('recherche erreur ' + err.message); }
+  try { if (F.query) dbg('recherche ' + JSON.stringify(F.query).slice(0, 600)); state.tsearch = F.query ? await tradeRaw(F.query, F.slot) : await tradeSearch(F); dbg('recherche → ' + (state.tsearch.total || 0) + ' en vente, ' + (state.tsearch.list || []).length + ' affichés'); } catch (err) { dbg('recherche erreur ' + err.message); state.tsearch = { err: /complex/i.test(err.message) ? 'trop de filtres pour le site (retire une stat ou un filtre)' : /429/.test(err.message) ? 'limite du site atteinte, reprise à ' + new Date(Math.max(tradeStop.stop, Date.now() + 1000 * (+(/wait (\d+) second/i.exec(err.message) || [])[1] || 60))).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : err.message }; dbg('recherche erreur ' + err.message); }
   tradeBusy = false; send();
 });
 let tradeMeta = null;
@@ -375,17 +401,20 @@ setInterval(async () => {
   catch (e) { dbg('TEST erreur ' + e.message); }
   try { if (!tradeMeta) { const fi = await tfetch(TRADE + '/data/filters'); dbg('TEST meta filtres ' + (fi.result || []).length); } else dbg('TEST meta déjà chargée'); } catch (e) { dbg('TEST meta erreur ' + e.message); }
 }, 3000);
+async function loadMeta() {
+  if (!tradeMeta) {
+    const fcache = path.join(app.getPath('userData'), 'trade-meta.json');
+    try { const c = JSON.parse(fs.readFileSync(fcache, 'utf8')); if (Date.now() - c.at < 3 * 86400000) tradeMeta = c.m; } catch (err) {}
+    if (!tradeMeta) {
+      const [fi, it, st] = [await tfetch(TRADE + '/data/filters'), await tfetch(TRADE + '/data/items'), await tfetch(TRADE + '/data/stats')];
+      tradeMeta = { filters: fi.result, items: (it.result || []).flatMap(g => (g.entries || []).map(x => ({ n: x.name || '', t: x.type, x: x.text || '', g: g.id }))), stats: (st.result || []).filter(g => g.id !== 'sanctum').map(g => ({ id: g.id, label: g.label, e: (g.entries || []).map(x => [x.id, x.text, x.option ? x.option.options.map(o => [o.id, o.text]) : null]) })) };
+      try { fs.writeFileSync(fcache, JSON.stringify({ at: Date.now(), m: tradeMeta })); } catch (err) {}
+    }
+  }
+}
 ipcMain.on('trade-meta', async e => {
   try {
-    if (!tradeMeta) {
-      const fcache = path.join(app.getPath('userData'), 'trade-meta.json');
-      try { const c = JSON.parse(fs.readFileSync(fcache, 'utf8')); if (Date.now() - c.at < 3 * 86400000) tradeMeta = c.m; } catch (err) {}
-      if (!tradeMeta) {
-        const [fi, it, st] = [await tfetch(TRADE + '/data/filters'), await tfetch(TRADE + '/data/items'), await tfetch(TRADE + '/data/stats')];
-        tradeMeta = { filters: fi.result, items: (it.result || []).flatMap(g => (g.entries || []).map(x => ({ n: x.name || '', t: x.type, x: x.text || '', g: g.id }))), stats: (st.result || []).filter(g => g.id !== 'sanctum').map(g => ({ id: g.id, label: g.label, e: (g.entries || []).map(x => [x.id, x.text, x.option ? x.option.options.map(o => [o.id, o.text]) : null]) })) };
-        try { fs.writeFileSync(fcache, JSON.stringify({ at: Date.now(), m: tradeMeta })); } catch (err) {}
-      }
-    }
+    await loadMeta();
     e.sender.send('trade-meta', tradeMeta);
   } catch (err) { dbg('meta erreur ' + err.message); e.sender.send('trade-meta', { err: err.message }); }
 });
@@ -409,10 +438,10 @@ ipcMain.on('trade-upgrades', async (e, req) => { profOf(req.prof);
 ipcMain.on('item-value', async (e, slot) => {
   const t = (cfg.items || {})[slot]; if (!t) return;
   state.itemVal = { ...(state.itemVal || {}), [slot]: { kind: 'wait' } }; send();
-  try { const r = await priceRare({ text: t }); state.itemVal[slot] = r; } catch (err) { state.itemVal[slot] = { kind: 'err', err: err.message }; }
+  try { const r = await priceRare({ text: t }); state.itemVal[slot] = r; } catch (err) { state.itemVal[slot] = { kind: 'err', err: err.message, at: Date.now() }; }
   send();
 });
-require(path.join(BASE, 'curimg.js'))({ ipcMain, dir: path.join(app.getPath('userData'), 'currency'), get: u => (net && net.fetch ? net.fetch : fetch)(u), dbg });   // images des currencies
+require(path.join(BASE, 'curimg.js'))({ ipcMain, dir: path.join(app.getPath('userData'), 'currency'), get: u => (net && net.fetch ? net.fetch : fetch)(u, { signal: AbortSignal.timeout(NETMAX) }), dbg });   // images des currencies
 ipcMain.on('want-icon', (e, b) => iconFor(b.base, b.unique, b.name));
 function priceOf(text) {
   if (!prices.ok) return null;
@@ -430,7 +459,11 @@ const CURLIST = ['Orb of Transmutation', 'Orb of Augmentation', 'Regal Orb', 'Or
 function curPrices() { if (!prices.ok) return null; const o = {}; for (const n of CURLIST) { const d = prices.byName[n.toLowerCase()]; if (d != null) o[n] = d * prices.exalted; } return o; }
 let craftCur = null, craftCurAt = 0;
 function getCraftCur() { if (!prices.ok) return null; if (craftCurAt === prices.at && craftCur) return craftCur; const o = {}; for (const [k, v] of Object.entries(prices.byName)) if (/orb|essence|omen|scrap|whetstone|etcher|alloy|jawbone|collarbone| rib$| iron$| hide$| gold$|sanguar|bloodvial|verisium|catalyst|infuser|rune|soul core|idol|hinekora|prism$|mirror of|shard$|scroll of/.test(k)) o[k] = v * prices.exalted; craftCur = o; craftCurAt = prices.at; return o; }
-function send() { const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: weapOf(cfg.curChar), craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null }; if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
+let sigA = '', sigB = '', sigAt = 0, sends = 0;
+function send(quiet) { const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: weapOf(cfg.curChar), craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null };
+  const B = JSON.stringify(P), A = JSON.stringify({ ...P, maps: P.maps.map(({ last, ...r }) => r), chars: P.chars && P.chars.map(({ last, ms, actMs, ...r }) => r) });
+  if (quiet === 'log' && A === sigA && (B === sigB || Date.now() - sigAt < 10000)) return; sigA = A; sigB = B; sigAt = Date.now(); sends++;
+  if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
 // Presse-papiers : on ne garde que les textes d'objet PoE (Ctrl+C sur un objet en jeu)
 const DBG = path.join(OV_ROOT, 'debug.txt');
 function dbg(m) { try { fs.appendFileSync(DBG, new Date().toISOString().slice(11, 19) + ' ' + m + '\n'); } catch (e) {} }
@@ -440,7 +473,7 @@ function craftGo() {
   lastItem = { ...lastItem, craft: true }; send(); if (win) { reveal(); win.webContents.send('show-tab', '#craft'); }
   if (/^Rarity: (Rare|Magic)/m.test(lastItem.text) && !/^(wait|trade)$/.test((lastItem.trade || {}).kind)) { const it = lastItem; it.trade = { kind: 'wait' }; send();
     const end = r => { if (!lastItem || lastItem.at !== it.at) return; lastItem = { ...lastItem, trade: r }; send(); };
-    priceRare(it).then(end).catch(e => end({ kind: 'err', err: e.message })); }
+    priceRare(it).then(end).catch(e => end({ kind: 'err', err: e.message, at: Date.now() })); }
 }
 function pollClip() {
   let t = '';
@@ -461,7 +494,7 @@ function pollClip() {
     if (/Uncut (?:Skill|Spirit|Support) Gem/.test(t) && !(po || nm === 'price')) { lastItem = { ...lastItem, uncut: true }; send(); if (win) { reveal(); win.webContents.send('show-tab', 'gemmes'); } return; }
     if (po || nm === 'price') {
       addLoot(t, lastItem.price); send();
-      if (lastItem.price && lastItem.price.kind === 'none' && lastItem.price.rar === 'Rare') {
+      if (!lastItem.price || lastItem.price.kind !== 'ok' && (lastItem.price.rar === 'Rare' || !TC.known(t) || lastItem.price.kind === 'unknown')) {
         tradeFor(lastItem);
       }
     }
@@ -585,18 +618,33 @@ function pobInstall() {
     dbg('PoB installé'); return fs.existsSync(path.join(POB_DIR, 'luajit.exe'));
   } catch (e) { dbg('PoB install erreur ' + e.message); return false; }
 }
+let pobIdle = 0, pobMiss = 0;
+// un moteur arrêté ne répondra plus : chaque calcul en attente reçoit une erreur au lieu d'attendre sans fin
+function pobDown(p, why) {
+  if (pob !== p) return; pob = null; pobBuf = ''; pobReady = false; state.pobOn = false; pobBuilt = false; if (closing) return;
+  const W = Object.values(pobQ); pobQ = {}; pobSupReq = ''; if (W.length) dbg('PoB : ' + W.length + ' calcul(s) abandonné(s), ' + why);
+  for (const w of W) try { w.cb({ ok: false, err: 'moteur relancé' }); } catch (e) { dbg('PoB, erreur : ' + e.message); }
+  send(); setTimeout(pobStart, Math.min(300000, 5000 * 2 ** pobMiss++));   // s'il n'arrive pas à démarrer, on réessaie de moins en moins souvent
+}
+// ni prêt ni réponse depuis trop longtemps : on le relance (compté en tours, une mise en veille du PC ne compte pas)
+setInterval(() => {
+  const W = Object.values(pobQ); if (!pob || closing || pobReady && !W.length) { pobIdle = 0; return; }
+  if (++pobIdle * 5 < (W.some(w => w.cmd === 'supports') ? 240 : 90)) return;
+  pobIdle = 0; dbg('PoB ne répond plus : relancé'); const p = pob; try { p.kill('SIGKILL'); } catch (e) {} pobDown(p, 'sans réponse');
+}, 5000);
 function pobStart() {
-  if (pob || !pobInstall()) return;
+  if (closing || pob || !pobInstall()) return;
   try {
-    pob = require('child_process').spawn(path.join(POB_DIR, 'luajit.exe'), ['pobserver.lua'], { cwd: path.join(POB_DIR, 'src'), windowsHide: true, env: { ...process.env, LUA_PATH: '../runtime/lua/?.lua;../runtime/lua/?/init.lua;./?.lua;;' } });
-    pob.stdout.on('data', d => { pobBuf += d.toString(); let i; while ((i = pobBuf.indexOf('\n')) >= 0) { const l = pobBuf.slice(0, i); pobBuf = pobBuf.slice(i + 1); let r; try { r = JSON.parse(l); } catch (e) { continue; } if (r.ready) { dbg('PoB prêt'); pobReady = true; state.pobOn = true; send(); pobLastBuild = ''; continue; } const cb = pobQ[r.id]; delete pobQ[r.id]; if (cb) cb(r); } });
+    const me = pob = require('child_process').spawn(path.join(POB_DIR, 'luajit.exe'), ['pobserver.lua'], { cwd: path.join(POB_DIR, 'src'), windowsHide: true, env: { ...process.env, LUA_PATH: '../runtime/lua/?.lua;../runtime/lua/?/init.lua;./?.lua;;' } });
+    pobIdle = 0; pob.stdout.setEncoding('utf8');
+    pob.stdout.on('data', d => { if (pob !== me) return; pobIdle = 0; pobBuf += d; let i; while ((i = pobBuf.indexOf('\n')) >= 0) { const l = pobBuf.slice(0, i); pobBuf = pobBuf.slice(i + 1); let r; try { r = JSON.parse(l); } catch (e) { continue; } if (r.ready) { dbg('PoB prêt'); pobMiss = 0; pobReady = true; state.pobOn = true; send(); pobLastBuild = ''; continue; } const w = pobQ[r.id]; delete pobQ[r.id]; if (w) w.cb(r); } });
     pob.stderr.on('data', d => dbg('PoB: ' + String(d).slice(0, 300)));
-    pob.on('exit', c => { dbg('PoB arrêté ' + c); pob = null; pobReady = false; state.pobOn = false; pobBuilt = false; if (!closing) setTimeout(pobStart, 5000); });
-    pob.on('error', e => { dbg('PoB erreur ' + e.message); pob = null; pobReady = false; state.pobOn = false; });
+    pob.on('exit', c => { dbg('PoB arrêté ' + c); pobDown(me, 'moteur arrêté'); });
+    pob.on('error', e => { dbg('PoB erreur ' + e.message); pobDown(me, 'erreur'); });
     pob.stdin.on('error', e => dbg('PoB écriture impossible ' + e.message));   // moteur arrêté pendant un calcul
   } catch (e) { dbg('PoB lancement erreur ' + e.message); pob = null; }
 }
-function pobCall(req, cb) { if (!pob || !pobReady) return cb && cb({ ok: false, err: 'PoB pas prêt' }); req.id = ++pobId; pobQ[req.id] = cb || (() => {}); pob.stdin.write(JSON.stringify(req) + '\n'); }
+function pobCall(req, cb) { if (!pob || !pobReady) return cb && cb({ ok: false, err: 'PoB pas prêt' }); req.id = ++pobId; if (!Object.keys(pobQ).length) pobIdle = 0; pobQ[req.id] = { cb: cb || (() => {}), cmd: req.cmd }; pob.stdin.write(JSON.stringify(req) + '\n'); }
 const POBSLOT = { 'Bows': ['Weapon 1'], 'Crossbows': ['Weapon 1'], 'Quivers': ['Weapon 2'], 'Helmets': ['Helmet'], 'Body Armours': ['Body Armour'], 'Gloves': ['Gloves'], 'Boots': ['Boots'], 'Rings': ['Ring 1', 'Ring 2'], 'Amulets': ['Amulet'], 'Belts': ['Belt'] };
 
 for (const c of ['Wands','Sceptres','Staves','Quarterstaves','Spears','Flails','Talismans','Daggers','Claws','One Hand Maces','Two Hand Maces','One Hand Swords','Two Hand Swords','One Hand Axes','Two Hand Axes']) POBSLOT[c] = ['Weapon 1'];
@@ -683,7 +731,7 @@ ipcMain.on('pob-supports', (e, req) => {
 ipcMain.on('pob-build', (e, req) => {
   req.cmd = 'build'; req.level = state.charLevel || 1; req.passives = state.passives || [];
   req.class = state.charClass && state.charClass !== 'Ranger' ? state.charClass : ((state.passives || []).some(p => /^Ascendancy/i.test(p)) ? 'Deadeye' : 'Ranger');
-  const key = JSON.stringify(req); if (key === pobLastBuild && pobBuilt) return;
+  const key = JSON.stringify(req); if (key === pobLastBuild && (pobBuilt || !pobReady && state.pob && !state.pob.ok || Object.values(pobQ).some(w => w.cmd === 'build'))) return;   // moteur pas prêt : on le redemande quand il l'est
   pobLastBuild = key; pobAll = Array.isArray(req.cmp) ? req.cmp : true; const who = cfg.curChar;
   dbg('calcul demandé · préférés : ' + (req.prefs || []).join(', ') + ' · pièces : ' + Object.keys(req.items || {}).join(', ') + ' · sorts : ' + (req.skills || []).map(g => g.replace(/\s+1(?=\n|$)/g, '').replace(/\n/g, ' + ')).join(' | ') + ' · lus : ' + Object.entries(cfg.gems || {}).map(([n, t]) => n + ' [' + ((String(t).match(/^Level: .*$/m) || [])[0] || '?') + ']').join(', '));
   pobCall(req, r => { dbg('PoB build ' + (r.ok ? 'ok ' + (r.main || 'sans sort') + ' DPS=' + Math.round((r.base || {}).CombinedDPS || 0) + ' vie=' + (r.base || {}).Life + ' nœuds manquants=' + (r.missing || []).length : 'ERREUR ' + r.err)); pobBuilt = !!r.ok; if (r.ok && who === cfg.curChar) snapPob(r.base, r.main && (req.sk || []).some(x => x.n === r.main && x.est) ? r.main + ' (supposé)' : r.main); if (who !== cfg.curChar) return; state.pob = { ok: r.ok, base: r.base, err: r.err, main: r.main, boss: req.boss || '', all: r.all || [], sk: req.sk || [], at: Date.now(), missing: (r.missing || []).length }; send(); if (lastItem && lastItem.compare) pobCompare(); if (r.ok) pobCall({ cmd: 'nodes', guide: pobGuide }, n => { state.pobNodes = n.ok ? n : null; send(); }); });
@@ -824,7 +872,7 @@ function syncFrom(text, manual) {
   const who = cfg.curChar; syncWait = null; cfg.lastCode = h; save(); say({ kind: 'busy' });
   pobBuilt = false; pobLastBuild = '';
   pobCall({ cmd: 'import', xml }, r => {
-    pobBuilt = false; pobLastBuild = ''; setTimeout(send, 1700);      // le moteur reprend ton perso
+    pobBuilt = false; pobLastBuild = ''; setTimeout(() => send(), 1700);      // le moteur reprend ton perso
     if (who !== cfg.curChar) return say({ kind: 'err', err: 'Tu as changé de perso pendant la lecture : recommence.' });
     if (!r.ok) { dbg('code PoB illisible'); return say({ kind: 'err', err: 'Ce code n\'est pas lisible.' }); }
     if (!Object.keys(r.items || {}).length && !(r.skills || []).length) return say({ kind: 'err', err: 'Ce code ne contient ni stuff ni sorts.' });
@@ -927,7 +975,7 @@ function readLog(initial) {
       parse(text); if (initial) LC.load(text); else for (const l of text.split(/\r?\n/)) LC.line(l);
       syncChar();
       if (initial) dbg('journal relu : ' + (state.charName || '?') + ' niv ' + state.charLevel + ', ' + state.alloc + ' points, derniers : ' + (state.passives || []).slice(-4).join(', '));
-      send();
+      send(initial ? '' : 'log');
     }
   } catch (e) { if (state.logOk) { state.logOk = false; send(); } state.logOk = false; }
 }
@@ -1010,16 +1058,16 @@ ipcMain.on('place', (e, c) => {
 const fkeyFallback = {};
 
 // ---- fenêtre active : les raccourcis ne marchent que dans Path of Exile (ou dans l'overlay) ----
-let fgName = null, fgProc = null;
+let fgName = null, fgProc = null, fgMiss = 0;
 function fgWatch() {
   if (closing || process.platform !== 'win32') return;
-  const ps = 'Add-Type -TypeDefinition \'using System;using System.Runtime.InteropServices;public class FG{[DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();[DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);}\';$last="";while($true){$p=0;[void][FG]::GetWindowThreadProcessId([FG]::GetForegroundWindow(),[ref]$p);$n="";try{$n=(Get-Process -Id $p -ErrorAction Stop).ProcessName}catch{};if($n -ne $last){[Console]::Out.WriteLine($n);[Console]::Out.Flush();$last=$n};Start-Sleep -Milliseconds 400}';
+  const ps = 'Add-Type -TypeDefinition \'using System;using System.Runtime.InteropServices;public class FG{[DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();[DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);}\';try{$par=[Diagnostics.Process]::GetProcessById(' + process.pid + ')}catch{exit};$last="";$lp=-1;while($true){if($par.HasExited){exit};$p=0;[void][FG]::GetWindowThreadProcessId([FG]::GetForegroundWindow(),[ref]$p);if($p -ne $lp){$n="";try{$n=(Get-Process -Id $p -ErrorAction Stop).ProcessName;$lp=$p}catch{};if($n -ne $last){[Console]::Out.WriteLine($n);[Console]::Out.Flush();$last=$n}};Start-Sleep -Milliseconds 400}';
   try {
     const cp = fgProc = require('child_process').spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
     cp.on('error', e => { fgName = null; dbg('fenêtre active indisponible : ' + e.message); });
     let buf = '';
-    cp.stdout.on('data', d => { buf += d.toString(); let i; while ((i = buf.indexOf('\n')) >= 0) { const n = buf.slice(0, i).trim(); buf = buf.slice(i + 1); const lvl = () => poeFront() ? 2 : hotOk() ? 1 : 0, was = lvl(); fgName = n; const now = lvl(); if (was !== now) registerKeys(now < 2); } });
-    cp.on('exit', () => { fgName = null; if (!closing) setTimeout(fgWatch, 5000); });
+    cp.stdout.on('data', d => { fgMiss = 0; buf += d.toString(); let i; while ((i = buf.indexOf('\n')) >= 0) { const n = buf.slice(0, i).trim(); buf = buf.slice(i + 1); const lvl = () => poeFront() ? 2 : hotOk() ? 1 : 0, was = lvl(); fgName = n; const now = lvl(); if (was !== now) registerKeys(now < 2); } });
+    cp.on('exit', () => { fgName = null; if (!closing) setTimeout(fgWatch, Math.min(300000, 5000 * 2 ** fgMiss++)); });
     dbg('surveillance de la fenêtre active lancée');
   } catch (e) { dbg('fenêtre active indisponible : ' + e.message); }
 }
@@ -1203,6 +1251,7 @@ ipcMain.on('drop-skill', (e, n) => { if (cfg.setup) delete cfg.setup[n]; save();
 ipcMain.on('set-base', (e, b) => { cfg.baseAttr = b; save(); send(); });
 // ---- fermeture : même sortie pour les boutons, Alt+F4 et le redémarrage après une mise à jour ----
 let closing = false;
+for (const m of [1, 10]) setTimeout(() => { if (closing) return; const M = app.getAppMetrics(); dbg('santé à ' + m + ' min : ' + M.length + ' processus, ' + Math.round(M.reduce((a, x) => a + x.memory.workingSetSize, 0) / 1024) + ' Mo, ' + M.reduce((a, x) => a + (x.cpu.cumulativeCPUUsage || 0), 0).toFixed(1) + ' s de processeur, calculs en attente ' + Object.keys(pobQ).length + ', envois ' + sends); }, m * 60000);
 function shutdown(why) {
   if (closing) return; keepApp(true); closing = true;
   save(); dbg('fermeture : ' + why);

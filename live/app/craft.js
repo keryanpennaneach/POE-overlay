@@ -43,9 +43,15 @@
   function diff(a, b) { const L = t => readItem(t).mods.map(m => m.s + '|' + m.txt), A = L(a), B = L(b); return { plus: B.filter(x => !A.includes(x)).map(x => x.slice(2)), minus: A.filter(x => !B.includes(x)).map(x => x.slice(2)) }; }
   // nombre de lignes inutiles à partir duquel on s'arrête : fixé au départ, sinon il grandirait après chaque mauvais tirage
   const setLimit = s => { CUR.limit = 0; const R = window.CRAFTP.plan(CUR.text, opt(s)); CUR.limit = (R && R.limit) || 2; };
-  function fill(s) { const R = CUR.auto && window.CRAFTP.targets(CUR.base, CUR.ilvl, { lv: s.charLevel || 1, res: (s.pob || {}).base, text: CUR.text }); if (R) { CUR.want = R.want; CUR.guide = R.guide; } }
+  function fill(s) { const R = CUR.auto && window.CRAFTP.targets(CUR.base, CUR.ilvl, { lv: s.charLevel || 1, res: resFor(s), text: CUR.text }); if (R) { CUR.want = R.want; CUR.guide = R.guide; } }
   const slotFor = s => window.CP_SLOT && window.CP_SLOT(s, { text: CUR.text, pob: s.lastItem && s.lastItem.at === CUR.at ? s.lastItem.pob : null });
-  const opt = s => { const sl = slotFor(s); return { ...(window.CP_OPT ? window.CP_OPT(s, sl) : { lv: s.charLevel || 1 }), want: CUR.want, manual: !CUR.auto, limit: CUR.limit }; };
+  // résistances du perso une fois la pièce portée enlevée ; avec = true : on ajoute ce que donne déjà l'objet en cours
+  function resFor(s, avec) {
+    const base = (s.pob || {}).base, sl = slotFor(s), P = sl && window.ECH && window.ECH.plan(sl, s.items, base); if (!P) return base;
+    const g = avec ? window.ECH.gives(CUR.text) : {}, v = k => P.after[k] + (g[k] || 0);
+    return { ...base, FireResist: v('fire'), ColdResist: v('cold'), LightningResist: v('light') };
+  }
+  const opt = s => { const sl = slotFor(s); return { ...(window.CP_OPT ? window.CP_OPT(s, sl) : { lv: s.charLevel || 1 }), res: resFor(s, true), want: CUR.want, manual: !CUR.auto, limit: CUR.limit }; };
   const srcTxt = () => !CUR.auto ? 'Stats choisies par toi.' : CUR.guide ? 'Stats conseillées par ton guide.' : 'Ton guide ne dit rien pour cette pièce : stats proposées d\'après la note des objets.';
 
   function readItem(text) {

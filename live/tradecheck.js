@@ -1,5 +1,6 @@
 // Recherche de prix : du texte copié d'un objet à une recherche du site trade officiel (aucun appel réseau ici)
 const PF = require(require('path').join(__dirname, 'app', 'profil.js'));
+const ECH = require(require('path').join(__dirname, 'app', 'echange.js'));
 const CAT = { Talismans: 'weapon.talisman', Bows: 'weapon.bow', Crossbows: 'weapon.crossbow', Spears: 'weapon.spear', Flails: 'weapon.flail', Quarterstaves: 'weapon.warstaff', Staves: 'weapon.staff', Wands: 'weapon.wand', Sceptres: 'weapon.sceptre', Claws: 'weapon.claw', Daggers: 'weapon.dagger',
   'One Hand Swords': 'weapon.onesword', 'Two Hand Swords': 'weapon.twosword', 'One Hand Axes': 'weapon.oneaxe', 'Two Hand Axes': 'weapon.twoaxe', 'One Hand Maces': 'weapon.onemace', 'Two Hand Maces': 'weapon.twomace',
   Quivers: 'armour.quiver', Shields: 'armour.shield', Bucklers: 'armour.buckler', Foci: 'armour.focus', Helmets: 'armour.helmet', 'Body Armours': 'armour.chest', Gloves: 'armour.gloves', Boots: 'armour.boots', Amulets: 'accessory.amulet', Rings: 'accessory.ring', Belts: 'accessory.belt', Jewels: 'jewel' };
@@ -122,7 +123,10 @@ const famOf = (slot, P) => { const c = catOf(slot, P) || ''; return slot === 'bo
 // C : { lv, attr (valeurs du perso, ou null), ref (bonne arme portable, dégâts/s), prof (profil du build), hit (dégâts moyens d'un coup d'arme) }
 // → plusieurs recherches, de la plus exigeante à la plus large ; toutes portables et au-dessus de la pièce portée
 // C.slim : 0 à 2, recherche de plus en plus courte quand le site la trouve trop complexe (limite sans compte)
+// C.ech (echange.js) : ce que la pièce portée donne et que la nouvelle doit garder
+const KMAX = [5, 4, 3];
 function upgrade(slot, text, C, map, cats) {
+  const E = C.ech, K = E ? E.keep.filter(x => map[ECH.SITE[x.k]]) : [], min = (id, v) => ({ id, value: { min: Math.ceil(v) } });
   const slim = C.slim || 0;
   const P = C.prof || {}, cls = slot === 'arme' ? P.arme : slot === 'carquois' ? P.off : '', SLC = catOf(slot, P); if (!SLC) return { err: cls === 'none' ? 'rien' : 'choix' };
   const weap = /^weapon/.test(SLC), cast = weap && PF.CASTER.test(cls), lv = Math.max(1, C.lv || 1), EX = text ? extras(text) : null, req = { lvl: { max: lv } };
@@ -135,16 +139,36 @@ function upgrade(slot, text, C, map, cats) {
   if (weap && !cast) {
     const have = EX && EX.dps ? EX.dps.all : 0, a = Math.ceil(Math.max(have * 1.1, (C.ref || 0) * 0.6)), b = Math.ceil(have * 1.03);
     const V = [...new Set([a, Math.ceil((a + b) / 2), b])].filter(v => v > 0);
-    return { lv, have, qs: (V.length ? V : [0]).map(v => ({ q: mk(v ? { dps: { min: v } } : {}, none), txt: v ? 'dès ' + v + ' dégâts/s' : '' })) };
+    const kept = K.slice(0, [3, 2, 1][slim]), st = kept.length ? [{ type: 'and', filters: kept.map(x => min(map[ECH.SITE[x.k]], x.min)) }] : none;
+    return { lv, have, keep: kept, drop: K.slice(kept.length), qs: (V.length ? V : [0]).map(v => ({ q: mk(v ? { dps: { min: v } } : {}, st), txt: v ? 'dès ' + v + ' dégâts/s' : '' })) };
   }
   const { W, w, L } = pick(slot, text, C, map, armour || slim > 1 ? 2 : 3); if (!L.length) return { err: 'nostat' };
   const have = L.reduce((a, k) => a + (W[k] || 0) * w(k), 0), base = (lv + 0.8 * (8 + 0.4 * lv)) * 0.9, V = [Math.max(have * 1.15, base), Math.max(have * 1.08, base * 0.6), have * 1.03 || 1];
   const def = {}; if (EX && armour && slim > 1) { const d = Object.entries(EX.noRune.def).sort((a, b) => b[1] - a[1])[0]; if (d) def[d[0]] = { min: Math.floor(d[1] * 0.7) }; }
+  // la pièce portée donne une résistance, un attribut ou du Spirit dont le perso a besoin : des minimums, pour ne rien faire tomber,
+  // plus la résistance la plus basse APRÈS l'échange (ou le total si elles se valent)
+  const lag = E && E.low && Math.min(...ECH.EL.filter(k => k !== E.low).map(k => E.after[k])) - E.after[E.low] >= 10;
+  if (K.length || (lag && !weap && !/^(carquois|amulette)$/.test(slot))) {
+    const ms = slot === 'bottes' && map['pseudo|#% increased movement speed'], n = KMAX[slim] - (ms ? 1 : 0), dk = L.find(k => W[k] && !['life', 'res', 'chaos', 'spirit', 'mana'].includes(k));
+    const kept = K.slice(0, Math.max(1, n - 1 - (dk && n > 3 ? 1 : 0))), of = k => (kept.find(x => x.k === k) || { min: 0 }).min, sum = ECH.EL.reduce((a, k) => a + Math.max(0, E.G[k]), 0);
+    const lo = E.low, two = lag, up = 8 + 0.3 * lv, lk = map[STAT.life[0]], tot = map[STAT.res[0]], lid = lo && map[ECH.SITE[lo]];
+    const ask = (f, one) => { const M = {}, N = n + (ms ? 1 : 0), put = (id, v) => { if (id && (M[id] != null || Object.keys(M).length < N)) M[id] = Math.max(M[id] || 0, v); };
+      if (ms) put(ms, W.ms || 10); for (const x of kept) put(map[ECH.SITE[x.k]], x.min);
+      // ce qui rend la pièce meilleure : la résistance qui manque, sinon de la vie ; puis la vie et la ligne de dégâts qu'elle avait
+      if (lo) one && lid ? put(lid, of(lo) + up * f) : put(tot, sum + up * f); else put(lk, Math.max((W.life || 0) + 1, f * lv * 0.5));
+      if (slot === 'amulette' && !dk && f >= 1 && /^(proj|melee|slvl|mlvl)$/.test(L[0])) put(map[STAT[L[0]][0]], 1);
+      if (dk) put(map[STAT[dk][0]], W[dk] * (f >= 1 ? 1 : 0.7)); if (W.life) put(lk, W.life * (f >= 1 ? 1 : 0.8));
+      return Object.entries(M).map(([id, v]) => min(id, v)); };
+    return { lv, have, keep: kept, drop: K.slice(kept.length), qs: [[1, two], [0.4, two], [0.1, false]].map(([f, one]) => ({ q: mk({}, [{ type: 'and', filters: ask(f, one) }]), txt: lo ? 'avec plus de ' + (one ? 'résistance ' + ECH.FR[lo].toLowerCase() : 'résistances') : 'avec plus de vie' })) };
+  }
   // bottes : jamais plus lentes que les tiennes, avec plus de vie et de résistances (des minimums simples, moins chers pour le site)
   if (slot === 'bottes') {
     const ids = { ms: map['pseudo|#% increased movement speed'], life: map[STAT.life[0]], res: map[STAT.res[0]] }, M = [{ ms: W.ms || 10, life: Math.max((W.life || 0) * 1.1, lv * 0.5), res: Math.max((W.res || 0) * 1.1, 8 + lv * 0.3) }, { ms: W.ms || 10, life: (W.life || 0) + 1, res: (W.res || 0) + 1 }];
     return { lv, have, qs: M.map(m => ({ q: mk({}, [{ type: 'and', filters: Object.keys(m).filter(k => ids[k]).map(k => ({ id: ids[k], value: { min: Math.ceil(m[k]) } })) }]), txt: '' })) };
   }
-  return { lv, have, qs: V.map((v, i) => ({ q: mk(i ? {} : def, [{ type: 'weight', filters: L.map(k => ({ id: map[STAT[k][0]], value: { weight: Math.round(w(k) * 10) / 10 } })), value: { min: Math.ceil(v) } }]), txt: 'avec ' + L.map(k => STAT[k][2].toLowerCase()).join(', ') })) };
+  const rid = E && E.low && ECH.EL.some(k => E.after[k] >= ECH.CAP) && map[ECH.SITE[E.low]];
+  return { lv, have, keep: [], drop: [], qs: V.map((v, i) => ({ q: mk(i ? {} : def, [{ type: 'weight', filters: L.map(k => ({ id: k === 'res' && rid || map[STAT[k][0]], value: { weight: Math.round(w(k) * 10) / 10 } })), value: { min: Math.ceil(v) } }]), txt: 'avec ' + L.map(k => STAT[k][2].toLowerCase()).join(', ') })) };
 }
-module.exports = { extras, bare, build, loosen, url, weaponDps, upgrade, pick, catOf, famOf };
+// objets dont s'occupe ce fichier ; tous les autres passent par marche.js
+const known = text => { const c = ((/^Item Class: (.+)$/m.exec(text) || [])[1] || '').trim(), r = (/^Rarity: (\w+)/m.exec(text) || [])[1] || ''; return r === 'Unique' || !!CAT[c] || /Gems?$/.test(c) && !/Uncut/.test(text); };
+module.exports = { known, extras, bare, build, loosen, url, weaponDps, upgrade, pick, catOf, famOf };
