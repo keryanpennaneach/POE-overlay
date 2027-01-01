@@ -15,6 +15,7 @@
   const WK = { Wands: 'S', Staves: 'S', Sceptres: 'M', Bows: 'Ap', Crossbows: 'Ap', Spears: 'Ap' };
   const seen = new WeakMap();
   function codeOf(s) {
+    if (s && s.noteCode) return s.noteCode; const AL = s && window.ALLY && window.ALLY.st(s); if (AL && AL.on) return 'MQ' + (AL.sturdy ? 'T' : '');
     const B = (window.BUILDS || {})[window.BUILD_CUR], g = B && B.data && B.data.gems; let n = '';
     if (B && B.note && B.note.main) n = B.note.main;
     else if (g && g.length) { const b = g[g.length - 1]; n = b.main || Object.keys(b.w || {})[0] || ''; }
@@ -24,13 +25,13 @@
     if (s && window.PROFIL) { let M = seen.get(s); if (!M || M.b !== window.BUILD_CUR) { let P = null; try { P = window.PROFIL.profil(s); } catch (e) {} M = { b: window.BUILD_CUR, c: P && P.kind ? P.kind.toUpperCase() + (P.melee ? 'm' : '') + (P.proj ? 'p' : '') + String(P.el || '').toUpperCase() : '' }; seen.set(s, M); } if (M.c) return M.c; }
     const c = ((((s && s.items) || {}).arme || '').match(/^Item Class: (.+)$/m) || [])[1]; return c ? WK[c.trim()] || 'Am' : 'A';
   }
-  function profile(s) { const z = codeOf(s || (typeof S0 !== 'undefined' && S0) || null); return { code: z, A: z[0] === 'A', S: z[0] === 'S', M: z[0] === 'M', melee: /m/.test(z), proj: /p/.test(z), el: z.replace(/[^FCLPX]/g, '') }; }
+  function profile(s) { const z = codeOf(s || (typeof S0 !== 'undefined' && S0) || null); return { code: z, A: z[0] === 'A', S: z[0] === 'S', M: z[0] === 'M', sq: /^MQ/.test(z), sturdy: /^MQT/.test(z), melee: /m/.test(z), proj: /p/.test(z), el: z.replace(/[^FCLPX]/g, '') }; }
 
   // ---- poids de chaque ligne (0 = inutile, 10 = la meilleure ; 14 pour la vitesse des bottes) ----
   const EL = { fire: 'F', cold: 'C', lightning: 'L', physical: 'P', chaos: 'X' }, FREL = { fire: 'feu', cold: 'froid', lightning: 'foudre', physical: 'physiques', chaos: 'chaos', elemental: 'élémentaires', armour: 'Armure', evasion: 'Évasion', 'energy shield': 'Bouclier' };
   const W = [   // [ligne, nom court, poids(profil, emplacement, étape, élément)]
     [/^allies in your presence/, 'Bonus aux alliés', p => p.M ? 6 : 0.3],
-    [/level of all minion/, 'Niveaux de sbires', p => p.M ? 10 : 0],
+    [/level of all minion/, 'Niveaux de sbires', p => p.sq ? 2 : p.M ? 10 : 0],
     [/^minions.*(attack and cast speed)/, 'Vitesse des sbires', p => p.M ? 7 : 0], [/^minions deal/, 'Dégâts des sbires', p => p.M ? 8 : 0], [/^minions.*maximum life/, 'Vie des sbires', p => p.M ? 5 : 0], [/^minions.*critical/, 'Critique des sbires', p => p.M ? 5 : 0], [/^(minions|offering)/, 'Bonus aux sbires', p => p.M ? 3 : 0],
     [/level of all projectile/, 'Niveaux de projectiles', (p, s) => p.proj && !p.M ? s === 'arme' ? 8 : 10 : 0], [/level of all melee/, 'Niveaux de mêlée', (p, s) => p.A && p.melee ? s === 'arme' ? 8 : 10 : 0], [/level of all attack/, 'Niveaux d\'attaque', p => p.A ? 9 : 0],
     [/level of all (fire|cold|lightning|physical|chaos) spell/, 'Niveaux des sorts $', (p, s, t, e) => p.S && p.el.includes(EL[e]) ? 10 : 0], [/level of all spell/, 'Niveaux de sorts', p => p.S ? 10 : 0], [/level of all mark/, 'Niveaux de marque', p => p.proj ? 1.5 : 0], [/level of all|trap/, 'Bonus de piège', () => 0],
@@ -49,7 +50,7 @@
     [/to spirit/, 'Spirit', (p, s, t) => p.M ? 10 : t === 'camp' ? 6 : 9], [/increased spirit/, 'Spirit %', p => p.M ? 10 : 1],
     [/life per enemy hit/, 'Vie par ennemi touché', p => p.A ? 2 : 0], [/per enemy killed/, 'Vie ou mana par mort', () => 1], [/leech/, 'Vol de vie ou de mana', p => p.A ? 3 : 0], [/recouped/, 'Dégâts récupérés', () => 2],
     [/rarity of items/, 'Rareté', (p, s, t) => ({ camp: 1.5, maps: 4, end: 6 })[t]],
-    [/all attributes/, 'Tous les attributs', () => 4], [/to strength/, 'Force', p => p.A && p.melee ? 3 : 1.5], [/to dexterity/, 'Dextérité', p => p.A && p.proj ? 3 : 1.5], [/to intelligence/, 'Intelligence', p => p.S || p.M ? 3 : 1.5], [/attribute requirements/, 'Exigences réduites', () => 0.5],
+    [/all attributes/, 'Tous les attributs', () => 4], [/to strength/, 'Force', p => p.sturdy ? 9 : p.A && p.melee ? 3 : 1.5], [/to dexterity/, 'Dextérité', p => p.A && p.proj ? 3 : 1.5], [/to intelligence/, 'Intelligence', p => p.S || p.M ? 3 : 1.5], [/attribute requirements/, 'Exigences réduites', () => 0.5],
     [/also applies to elemental/, 'Armure contre les éléments', () => 4], [/deflection/, 'Déviation', () => 4], [/physical damage reduction/, 'Réduction physique', () => 3], [/taken as/, 'Dégâts physiques convertis', () => 3],
     [/stun threshold/, 'Seuil d\'étourdissement', () => 1], [/energy shield recharge/, 'Recharge du bouclier', () => 2], [/armour, evasion and energy shield/, 'Toutes les défenses %', () => 5], [/increased (?:global |maximum )?(armour|evasion|energy shield)/, '$ %', (p, s) => /^(casque|torse|gants|bottes|carquois)$/.test(s) ? 5 : 3], [/to (?:maximum )?(armour|evasion|energy shield)/, '$', (p, s) => /^(casque|torse|gants|bottes|carquois)$/.test(s) ? 4 : 3], [/block/, 'Blocage', () => 3],
     [/freeze buildup/, 'Accumulation de gel', p => p.el.includes('C') ? 3 : 0.3], [/chance to shock/, 'Chance d\'électrocuter', p => p.el.includes('L') ? 3 : 0.3], [/flammability|ignite magnitude/, 'Embrasement', p => p.el.includes('F') ? 3 : 0.3],

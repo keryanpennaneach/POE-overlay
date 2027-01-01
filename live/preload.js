@@ -14,6 +14,7 @@ contextBridge.exposeInMainWorld('ov', {
   setStage: st => ipcRenderer.send('set-stage', st), diag: p => ipcRenderer.send('diag', p), tradeMore: () => ipcRenderer.send('trade-more'), tradeOpen: o => ipcRenderer.send('trade-open', o), tradeSearch: f => ipcRenderer.send('trade-search', f),
   statsList: () => ipcRenderer.send('stats-list'),
   onStatsList: fn => ipcRenderer.on('stats-list', (e, l) => fn(l)),
+  squire: (a, v) => ipcRenderer.send('squire', a, v),
   tradeUpgrades: r => ipcRenderer.send('trade-upgrades', r),
   upgradeMarket: (sl, p) => ipcRenderer.send('upgrade-market', sl, p), setWeap: (k, c) => ipcRenderer.send('set-weap', k, c),
   itemValue: sl => ipcRenderer.send('item-value', sl),
