@@ -238,7 +238,7 @@ local function doCompareAlly(req)
 	local two = function(i) return i and i.base and i.base.tags and (i.base.tags.twohand or i.base.type == "Quarterstaff" or i.base.type == "Staff") end
 	local other = req.slot == "Weapon 1" and set["Weapon 2"] or req.slot == "Weapon 2" and set["Weapon 1"] or nil; local oOld = other and other.selItemId
 	local function put(i) IT:AddItem(i, true); s.selItemId = i.id
-		if other then other.selItemId = oOld; local w1 = req.slot == "Weapon 1" and i or IT.items[oOld]; if w1 and two(w1) then set["Weapon 2"].selItemId = 0 end; if req.slot == "Weapon 2" and two(w1) then s.selItemId = 0 end end
+		if other then other.selItemId = oOld; local w1 = req.slot == "Weapon 1" and i or IT.items[oOld]; if req.slot == "Weapon 1" and two(w1) then other.selItemId = 0 end; if req.slot == "Weapon 2" and two(w1) then other.selItemId = 0 end end
 	end
 	local function out(i) IT.items[i.id] = nil; for k = #IT.itemOrderList, 1, -1 do if IT.itemOrderList[k] == i.id then table.remove(IT.itemOrderList, k) end end end
 	local function run() allyLevels(); local f = calculator(); local o, by = f({}, true), {}

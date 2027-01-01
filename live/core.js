@@ -198,7 +198,9 @@ const sqEch = sl => { const A = ((state.pob || {}).squire || {}).attr; if (!A) r
 const TWOH = /^(Two Hand|Quarterstaves|Staves|Bows|Crossbows)/;   // prend les deux mains
 ipcMain.on('squire', (e, a, v) => {
   const Q = cfg.squire = cfg.squire || {}; Q.items = Q.items || {}; Q.sk = Q.sk || {};
-  if (a === 'wear' || a === 'wear2') { const t = lastItem && lastItem.text, c = ((t && t.match(/^Item Class: (.+)$/m) || [])[1] || '').trim(); if (!c || !SQCLS.test(c)) return; const two = a === 'wear2' && SLOT[c] === 'arme' && !/^(Two Hand|Quarterstaves)/.test(c), sl = two ? 'carquois' : SLOT[c]; Q.items[sl] = t; if (sl === 'arme' && TWOH.test(c)) delete Q.items.carquois; if (sl === 'carquois' && TWOH.test(((/^Item Class: (.+)$/m.exec(Q.items.arme || '') || [])[1] || '').trim())) delete Q.items.arme; lastItem = { ...lastItem, pinned: true, slot: 'sq_' + sl }; }
+  // « wear » = la main où la comparaison annonce le gain ; « wear1 » et « wear2 » = main choisie sur la page Squire
+  if (a === 'wear') { const g = x => x.base.CombinedDPS ? x.new.CombinedDPS / x.base.CombinedDPS : 1, B = ((lastItem && lastItem.pob) || []).filter(x => /^SQ /.test(x.slot)).sort((x, y) => g(y) - g(x))[0]; a = B && B.slot === 'SQ Weapon 2' ? 'wear2' : 'wear1'; }
+  if (a === 'wear1' || a === 'wear2') { const t = lastItem && lastItem.text, c = ((t && t.match(/^Item Class: (.+)$/m) || [])[1] || '').trim(); if (!c || !SQCLS.test(c)) return; const two = a === 'wear2' && SLOT[c] === 'arme' && !/^(Two Hand|Quarterstaves)/.test(c), sl = two ? 'carquois' : SLOT[c]; Q.items[sl] = t; if (sl === 'arme' && TWOH.test(c)) delete Q.items.carquois; if (sl === 'carquois' && TWOH.test(((/^Item Class: (.+)$/m.exec(Q.items.arme || '') || [])[1] || '').trim())) delete Q.items.arme; lastItem = { ...lastItem, pinned: true, slot: 'sq_' + sl }; }
   else if (a === 'drop' && SQSL.includes(sqOf(v))) delete Q.items[sqOf(v)];
   else if (a === 'sk') { const n = String(v || '').slice(0, 60); if (Q.sk[n]) delete Q.sk[n]; else Q.sk[n] = 1; }
   else if (a === 'mode') Q.mode = ['perso', 'squire'].includes(v) ? v : '';
