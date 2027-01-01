@@ -18,6 +18,7 @@ const OLDK = window.OLDKEY || {}, isOn = (D, k) => !!(D[k] !== undefined ? D[k] 
 // ligne 'b' ou 'i' de court.js : sa coche, et si elle est faite (la coche peut être celle d'une récompense)
 const lineKey = (z, c, ci) => (c[3] && c[3].k) || 'gl|' + z.z + '|' + ci;
 function lineOn(s, k) { const m = /^(\d)\|(.+)\|(\d+)$/.exec(k), a = m && ACTS.find(x => x.n === +m[1]), zi = a ? a.zones.findIndex(x => x.z === m[2]) : -1; return zi >= 0 ? ['done', 'auto'].includes(rstatus(s, a, zi, a.zones[zi], +m[3])) : isOn(s.done || {}, k); }
+const lineOk = (s, z, c, ci) => lineOn(s, lineKey(z, c, ci)) || !!(c[3] && c[3].par && (s.done || {})[lineKey(z, c, ci)] === undefined && lineOn(s, c[3].par));   // par : récompense impossible sans cette ligne
 // statut d'une récompense : fait (coché), raté (zone dépassée sans cocher), ici, à venir
 const bossKey = b => (String(b || '').replace(/\(.*\)/, '').trim().split(/[ ,]+/).find(w => w.length > 3 && !/^(the|of)$/i.test(w)) || '').toLowerCase();
 function bossSeen(s, z) { const k = bossKey(z.b); return !!k && (s.speakers?.[z.z] || []).some(n => n.toLowerCase().includes(k)); }
@@ -51,7 +52,7 @@ function rstatus(s, act, zi, z, j) {
 
 // ---- feuille de route speedrun ----
 let runActN = 1;
-const RUNK = (n, i) => `run|${n}|${i}`;
+const RUNK = (n, i) => `run|${n}|${i}`, runId = (st, i) => st[7] ?? i;   // runId : n° de la coche, gardé si l'étape a changé de place
 function runState(s, info) {
   const RUN = window.CAMPAIGN.RUN || {}; if (info?.act) runActN = info.act.n;
   const n = runActN, R = RUN[n]; if (!R) return null;
@@ -85,7 +86,7 @@ function glanceRows(s, info) {
       return { t: 'r', k: rkey(info.act, z, x[1]), ok: st === 'done' || st === 'auto', b: asc ? 'Ascendance' : x[3] || short(r), s: asc ? (na ? na.n : '') : x[2] || '' };
     }
     if (x[0] === 'x') return { t: 'x', ok: false, b: x[1], s: '' };
-    return { t: x[0], k: gk, ok: lineOn(s, gk), b: x[1], s: x[2] || '' };
+    return { t: x[0], k: gk, ok: lineOk(s, z, x, i), b: x[1], s: x[2] || '' };
   });
   const now = rows.findIndex(r => !r.ok);
   rows.forEach((r, i) => { r.now = i === now; });
@@ -130,11 +131,11 @@ function rmRows(s, info, n) {
     const Z = rmZones(act, st), todo = [], keys = [], gain = [], names = []; let forget = false; // forget : il y a autre chose qu'un boss obligatoire à faire ici
     for (const { z, zi } of Z) {
       (z.r || []).forEach((r, j) => { const ok = ['done', 'auto'].includes(rstatus(s, act, zi, z, j)); todo.push(ok); keys.push(rkey(act, z, j)); forget = true; const v = r[0] === 'asc' ? 'Ascendance' : short(r); if (/^\+\d|^Asc/.test(v) && !gain.includes(v)) gain.push(v); });
-      courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') { if (c[0] === 'i' || n === 4 || n === 6) forget = true; const lk = lineKey(z, c, ci), fin = (c[3] || {}).fin; todo.push(lineOn(s, lk) || (fin != null && far >= fin)); keys.push(lk); if (!names.includes(c[1])) names.push(c[1]); } else if (c[0] === 'r' && c[3] && !/^\+/.test(c[3])) names.push(c[3]); });
+      courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') { if (c[0] === 'i' || n === 4 || n === 6) forget = true; const lk = lineKey(z, c, ci), fin = (c[3] || {}).fin; todo.push(lineOk(s, z, c, ci) || (fin != null && far >= fin)); keys.push(lk); if (!names.includes(c[1])) names.push(c[1]); } else if (c[0] === 'r' && c[3] && !/^\+/.test(c[3])) names.push(c[3]); });
     }
     if (st[6]) { const k = n + '|' + st[6]; todo.push(lineOn(s, k)); keys.push(k); forget = true; }   // étape qui valide la récompense d'une autre zone
     const past = i < far && !(i < fr && far < fr), off = keys.some((k, x) => !todo[x] && D[k] === 0);   // off : une ligne a été décochée exprès
-    rows.push({ t: 'z', i, k: RUNK(n, i), b: st[0], d: names.join(' · ') || (Z.length ? '' : st[1]), g: gain.join(' · '), ok: (!!D[RUNK(n, i)] && !off) || (todo.length > 0 && todo.every(Boolean)) || (past && !forget), cur: !!S && S.hi === i, past });
+    rows.push({ t: 'z', i, k: RUNK(n, runId(st, i)), b: st[0], d: names.join(' · ') || (Z.length ? '' : st[1]), g: gain.join(' · '), ok: (!!D[RUNK(n, runId(st, i))] && !off) || (todo.length > 0 && todo.every(Boolean)) || (past && !forget), cur: !!S && S.hi === i, past });
   });
   return rows;
 }
@@ -154,9 +155,9 @@ function roadmap(s, info) {
 // cocher une étape coche aussi ses récompenses et ses actions (carte de gauche, Campagne), et inversement
 function rmSet(n, k, on) {
   const v = on ? Date.now() : 0; window.ov.toggleDone(k, v);
-  const m = k.match(/^run\|\d+\|(\d+)$/), R = (window.CAMPAIGN.RUN || {})[n], act = ACTS.find(a => a.n === n); if (!m || !R || !act) return;
-  if (R.s[+m[1]][6]) window.ov.toggleDone(n + '|' + R.s[+m[1]][6], v);
-  for (const { z } of rmZones(act, R.s[+m[1]])) { (z.r || []).forEach((r, j) => window.ov.toggleDone(rkey(act, z, j), v)); courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') window.ov.toggleDone(lineKey(z, c, ci), v); }); }
+  const m = k.match(/^run\|\d+\|(\d+)$/), R = (window.CAMPAIGN.RUN || {})[n], act = ACTS.find(a => a.n === n); const st = m && R && R.s.find((x, i) => runId(x, i) === +m[1]); if (!st || !act) return;
+  if (st[6]) window.ov.toggleDone(n + '|' + st[6], v);
+  for (const { z } of rmZones(act, st)) { (z.r || []).forEach((r, j) => window.ov.toggleDone(rkey(act, z, j), v)); courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') window.ov.toggleDone(lineKey(z, c, ci), v); }); }
 }
 document.addEventListener('click', e => {
   const q = x => e.target.closest('[data-' + x + ']'); let b; if (!S0) return;
