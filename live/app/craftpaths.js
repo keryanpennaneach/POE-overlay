@@ -1,0 +1,237 @@
+// Plusieurs façons de crafter un objet précis (surtout un drop bleu) : étapes, coût, chances, risque, quand s'arrêter.
+// Les poids des lignes viennent de note.js (window.NOTE) : rien n'est recopié ici.
+// Le jeu ne publie pas la fréquence des lignes : toutes celles que la base accepte ont ici la même chance. C'est une estimation, affichée comme telle.
+// Règles 1.0 : essences Lesser / normale / Greater = objet magique → rare ; 1 ligne d'essence et 1 ligne désacralisée par objet ;
+// forgemark = objet rare sans ligne forgée, une seule reforge par objet, on choisit la ligne retirée, pas celle qui arrive.
+(function () {
+  const DB = window.CRAFT, U = window.CRAFTUI; if (!DB || !U) return;
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const nf = v => v >= 10 ? Math.round(v).toLocaleString('fr-FR') : v >= 1 ? String(Math.round(v * 10) / 10).replace('.', ',') : v >= 0.1 ? v.toFixed(1).replace('.', ',') : 'moins de 0,1';
+  const ESSC = { 'Tower Shield': 'TowerShield', 'Crest Shield': 'CrestShield', Quarterstaff: 'Warstaff', Trap: 'TrapTool' };
+  const baseBy = {}; for (const b of DB.bases) baseBy[b.n.toLowerCase()] = b;
+  const strip = l => l.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '').replace(/\s*\((?:implicit|rune|enchant|crafted|desecrated|fractured|augmented)\)$/i, '').trim();
+  const shape = t => String(t).replace(/(-?[\d.]+)\((-?[\d.]+)-(-?[\d.]+)\)/g, '#').replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '#').replace(/\s*\((?:crafted|desecrated|fractured)\)/gi, '').replace(/-?\d+(?:\.\d+)?/g, '#').replace(/\s+/g, ' ').trim().toLowerCase().replace(/^\+/, '');
+  function findBase(text) {
+    const L = String(text).replace(/\r/g, '').split('\n').slice(2, 5).map(l => l.trim().toLowerCase().replace(/^superior /, ''));
+    for (const l of L) if (baseBy[l]) return baseBy[l];
+    let best = null; for (const l of L) for (const n in baseBy) if ((' ' + l + ' ').includes(' ' + n + ' ') && (!best || n.length > best.length)) best = n;
+    return best ? baseBy[best] : null;
+  }
+  const boneOf = c => /Ring|Amulet|Belt/.test(c) ? 'Collarbone' : /Bow|Quiver|Sword|Axe|Mace|Dagger|Claw|Spear|Flail|Wand|Staff|Sceptre|Quarterstaff|Talisman|Trap/.test(c) ? 'Jawbone' : 'Rib';
+  const markOf = c => /Ring|Amulet/.test(c) ? 'Vermilion Gold' : /Bow|Quiver|Sword|Axe|Mace|Dagger|Claw|Spear|Flail|Wand|Staff|Sceptre|Quarterstaff|Talisman|Trap/.test(c) ? 'Crimson Iron' : 'Scarlet Hide';
+  // prix de secours en exalts, seulement si poe.ninja n'a rien ; marqués « ~ » à l'écran
+  const DEF = [[/^Orb of (Trans|Aug)/, 0.05], [/^Regal/, 0.25], [/^Orb of Alch/, 1], [/^Exalted/, 1], [/^Greater (Regal)/, 2], [/^Greater Exalted/, 8], [/^Lesser Essence/, 0.5], [/^Essence/, 1], [/^Greater Essence/, 4], [/^Gnawed Jaw/, 6], [/^Gnawed/, 11], [/^Preserved Coll/, 20], [/^Preserved/, 3], [/^Omen of (Sin|Dex)/, 10], [/^(Crimson|Scarlet|Vermilion)/, 5]];
+  const priceIn = P => n => { const v = P && P[n.toLowerCase()]; if (v != null) return { v, ok: true }; const d = DEF.find(x => x[0].test(n)); return { v: d ? d[1] : 1, ok: false }; };
+  // budget raisonnable (en exalts) pour une pièce, selon le niveau : en campagne elle sera vite remplacée
+  const budgetOf = lv => lv < 30 ? 3 : lv < 50 ? 8 : lv < 65 ? 20 : lv < 80 ? 60 : 150;
+  const isAtk = t => /^Attacks per Second/m.test(t) && /^(?:Physical|Fire|Cold|Lightning|Elemental|Chaos) Damage: /m.test(t);
+
+  // hasard toujours identique pour un même objet : les chiffres ne bougent pas à chaque affichage
+  function rng(seed) { let a = 2166136261; for (const c of seed) a = Math.imul(a ^ c.charCodeAt(0), 16777619); return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+
+  // tout ce qu'il faut savoir de la base : groupes de lignes, poids, tiers accessibles
+  function baseInfo(b, ilvl) {
+    const T = window.NOTE && window.NOTE.table(b.n); if (!T) return null;
+    const G = [], by = {};
+    for (const s of ['P', 'S']) for (const e of T[s]) { const L = e.L.filter(m => m.l <= ilvl); const o = { s, g: e.g, w: e.w, fr: e.fr, all: e.L, L }; by[s + e.g] = o; if (L.length) G.push(o); }
+    for (const o of G) o.L.forEach((m, i) => { m.__top = null; });
+    return { G, by };
+  }
+  // une ligne est utile si le build la veut et que son tier n'est pas dans le bas de ce que l'objet permet
+  const WMIN = 4;
+  const good = (o, m) => o.w >= WMIN && (o.L.length < 3 || o.L.findIndex(x => x.l <= m.l) < Math.ceil(o.L.length * 0.67));
+  const rollTxt = (x, r) => x.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, (_, lo, hi) => { const d = /\./.test(lo + hi) ? 1 : 0; return (+lo + r * (hi - lo)).toFixed(d); });
+
+  function readLines(text, I) {
+    const out = [], A = U.affixes(text), raw = String(text).replace(/\r/g, '').split('\n').map(l => l.trim());
+    for (const a of A) {
+      const head = raw.slice(0, a.end).reverse().find(l => /^\{/.test(l)) || '', sh = shape(a.lines.join(' / ')); let hit = null;
+      for (const o of Object.values(I.by)) if (o.s === a.s) { const c = o.all.filter(m => shape(m.x) === sh); if (c.length) { hit = { o, m: c.find(m => m.a === a.a) || c[c.length - 1] }; if (c.some(m => m.a === a.a)) break; } }
+      const txt = a.lines.map(strip).join(' / ');
+      out.push({ s: a.s, o: hit && hit.o, m: hit && hit.m, r: 0.5, txt, fixed: true, frac: /Fractured/i.test(head) || a.lines.some(l => /\(fractured\)$/i.test(l)), ess: /Crafted/i.test(head) || a.lines.some(l => /\(crafted\)$/i.test(l)), des: /Desecrated/i.test(head) || a.lines.some(l => /\(desecrated\)$/i.test(l)), good: !!hit && good(hit.o, hit.m), a });
+    }
+    return out;
+  }
+  // valeur d'un objet : vrais dégâts pour une arme d'attaque, points de la note pour le reste
+  function valuer(text) {
+    if (!isAtk(text)) return L => L.reduce((a, l) => a + (l.o ? l.o.w * window.NOTE.q(l.o.all, l.m.tier, l.r) : 0), 0);
+    const g = re => +((re.exec(text) || [])[1] || 0), d = /^Physical Damage: (\d+)-(\d+)/m.exec(text), q = g(/^Quality: \+?(\d+)/m), runes = String(text).split('\n').filter(l => /\(rune\)\s*$/i.test(l.trim())).map(l => strip(l.trim())), mods = U.affixes(text).flatMap(a => a.lines.map(strip));
+    const sum = Z => { const o = { inc: 0, flat: 0, ele: 0, as: 0, cc: 0, cb: 0, lv: 0 }; for (const x of Z) { let m;
+      if ((m = /^([\d.]+)% increased Physical Damage$/.exec(x))) o.inc += +m[1]; else if ((m = /^Adds ([\d.]+) to ([\d.]+) (\w+) Damage$/.exec(x))) o[m[3] === 'Physical' ? 'flat' : 'ele'] += (+m[1] + +m[2]) / 2;
+      else if ((m = /^([\d.]+)% increased Attack Speed$/.exec(x))) o.as += +m[1]; else if ((m = /^([\d.]+)% increased Critical Hit Chance$/.exec(x))) o.cc += +m[1]; else if ((m = /^\+?([\d.]+)% (?:to|increased) Critical Damage Bonus$/.exec(x))) o.cb += +m[1]; else if ((m = /^\+([\d.]+) to Level of all .*Skills$/.exec(x))) o.lv += +m[1]; } return o; };
+    const M0 = sum(mods), R = sum(runes), aps0 = g(/^Attacks per Second: ([\d.]+)/m) / (1 + (M0.as + R.as) / 100), cc0 = (g(/^Critical Hit Chance: ([\d.]+)/m) || 5) / (1 + (M0.cc + R.cc) / 100);
+    const phys0 = d ? Math.max(0, (+d[1] + +d[2]) / 2 / (1 + (M0.inc + R.inc + q) / 100) - M0.flat - R.flat) : 0;
+    let eleBase = 0; for (const m of text.matchAll(/^(?:Fire|Cold|Lightning|Elemental|Chaos) Damage: (.+)$/gm)) for (const z of m[1].matchAll(/(\d+)-(\d+)/g)) eleBase += (+z[1] + +z[2]) / 2; eleBase = Math.max(0, eleBase - M0.ele - R.ele);
+    return L => { const S = sum(L.flatMap(l => (l.fixed ? l.txt : rollTxt(l.m.x, l.r)).split(' / ')));
+      return ((phys0 + S.flat + R.flat) * (1 + (S.inc + R.inc + q) / 100) + eleBase + S.ele + R.ele) * aps0 * (1 + (S.as + R.as) / 100) * (1 + cc0 / 100 * (1 + (S.cc + R.cc) / 100) * (1 + (S.cb + R.cb) / 100)) * (1 + 0.08 * S.lv); };
+  }
+  function essFor(b, ilvl, I) {
+    const cls = ESSC[b.c] || b.c, out = [];
+    for (const e of DB.ess) { if (/^Perfect|Hysteria|Delirium|Horror|Insanity|Abyss|Breach/.test(e.n)) continue; const m0 = DB.mods[e.m[cls]]; if (!m0 || m0.l > ilvl) continue; const o = I.by[m0.t + m0.g]; const m = o && o.all.find(x => x.x === m0.x); if (m && o.w >= WMIN) out.push({ n: e.n, o, m }); }
+    return out;
+  }
+
+  const cache = new Map();
+  function plan(text, o) {
+    o = o || {}; const P = o.prices || null, key = [text, o.worn || '', o.lv, o.slot, window.OV_STAGE, window.BUILD_CUR, (o.pk || ''), o.market || '', o.soon || ''].join('\u0001');
+    if (cache.has(key)) return cache.get(key);
+    let r = null; try { r = compute(text, o, P); } catch (e) { if (window.__cpDebug) throw e; }
+    if (cache.size > 40) cache.clear(); cache.set(key, r); return r;
+  }
+  function compute(text, o, P) {
+    const rar = (/^Rarity: (\w+)/m.exec(text) || [])[1], b = findBase(text); if (!b || !/^(Normal|Magic|Rare)$/.test(rar) || !window.NOTE) return null;
+    if (/^Unidentified/m.test(text)) return { no: 1, title: 'Identifie-le d\'abord', why: '', paths: [], lines: [] };
+    if (/^(Corrupted|Mirrored)$/m.test(text)) return { no: 1, title: 'Plus rien à crafter', why: 'Un objet corrompu ou copié au miroir ne se modifie plus.', paths: [], lines: [] };
+    const lv = o.lv || 1, ilvl = +((/^Item Level: (\d+)/m.exec(text) || [])[1] || 1), I = baseInfo(b, ilvl); if (!I || !I.G.length) return null;
+    const start = readLines(text, I); if (rar !== 'Normal' && !start.length) return { no: 1, title: 'Copie l\'objet avec les touches de l\'overlay', why: 'Il manque le détail préfixe / suffixe.', paths: [], lines: [] };
+    const val = valuer(text), atk = isAtk(text), price = priceIn(P), bud = budgetOf(lv) / (o.soon ? 3 : 1), rnd = rng(text);
+    // ce qu'il faut battre
+    let goal = 0; const worn = o.worn && !/^Rarity: Unique/m.test(o.worn) && o.worn !== text ? o.worn : null;
+    if (worn) { const wb = findBase(worn), wi = wb && baseInfo(wb, 100); if (wi && isAtk(worn) === atk) goal = valuer(worn)(readLines(worn, wi)) * 1.03; }
+    // s'il fait déjà mieux (ou si c'est la pièce portée), on vise un vrai gain de 25 %
+    const v0 = val(start), mine = o.worn === text, ahead = mine || (goal > 0 && v0 >= goal); if (ahead) goal = v0 * 1.25;
+
+    // ---- simulation ----
+    const cap = S => S.rar === 'Magic' ? 1 : 3, cnt = (S, s) => S.L.filter(l => l.s === s).length;
+    const has = (S, x) => S.L.some(l => l.o && l.o.g === x.g && l.s === x.s);
+    function pick(S, sides, floor) { const Z = []; for (const g of I.G) if (sides.includes(g.s) && !has(S, g)) for (const m of g.L) if (m.l >= floor) Z.push([g, m]); if (!Z.length) return null; const [g, m] = Z[rnd() * Z.length | 0]; return { s: g.s, o: g, m, r: rnd(), good: good(g, m) }; }
+    const open = (S, side) => ['P', 'S'].filter(s => cnt(S, s) < cap(S) && (!side || s === side));
+    const add = (S, side, floor) => { let z = open(S, side); if (!z.length) z = open(S); const l = z.length && pick(S, z, floor || 0); if (l) S.L.push(l); };
+    const bad = S => S.L.filter(l => !l.good).length;
+    const DO = {
+      trans: S => { S.rar = 'Magic'; add(S); }, aug: S => { if (S.L.length < 2) add(S); }, regal: (S, t) => { S.rar = 'Rare'; add(S, null, t.floor); },
+      ess: (S, t) => { S.rar = 'Rare'; const c = S.L.findIndex(l => l.o === t.e.o); if (c >= 0 || cnt(S, t.e.o.s) >= 3) return; S.L.push({ s: t.e.o.s, o: t.e.o, m: t.e.m, r: rnd(), good: true, ess: true }); },
+      alch: S => { S.L = []; S.rar = 'Rare'; for (let i = 0; i < 4; i++) add(S); },
+      exalt: (S, t) => add(S, t.side, t.floor),
+      bone: (S, t) => { const z = open(S, t.side); const sd = z.length ? [z[rnd() * z.length | 0]] : []; if (!sd.length) return; const C = [0, 1, 2].map(() => pick(S, sd, t.floor)).filter(Boolean); if (!C.length) return; const l = C.map(c => [val([...S.L, c]) + (c.good ? 1e-6 : 0), c]).sort((a, c) => c[0] - a[0])[0][1]; S.L.push({ ...l, des: true }); },
+      forge: S => { for (const l of S.L.filter(l => !l.good && !l.des && !l.ess)) { S.L.splice(S.L.indexOf(l), 1); const n = pick(S, [l.s], 0); S.L.push(n ? { ...n, frac: true } : l); } },
+    };
+    const N = 500;
+    function run(T) {
+      let win = 0, cost = 0, g = 0; const fin = [], use = T.map(() => 0);
+      for (let i = 0; i < N; i++) {
+        const S = { rar, L: start.slice() };
+        for (let k = 0; k < T.length; k++) {
+          const t = T[k]; if (t.stop && t.stop(S)) { if (t.hard) break; continue; }
+          const q = t.k === 'forge' ? S.L.filter(l => !l.good && !l.des && !l.ess).length : t.k === 'exalt' && !open(S).length ? 0 : 1; if (!q) continue;
+          use[k] += q; cost += q * t.cost; DO[t.k](S, t);
+        }
+        const v = val(S.L), n = S.L.filter(l => l.good).length; g += n; if (goal ? v >= goal : n >= 3) win++; fin.push([v, S.L]);
+      }
+      return { win: win / N, cost: cost / N, good: g / N, use: use.map(u => u / N), fin };
+    }
+
+    // ---- étapes ----
+    const unk = new Set(), C = n => { const p = price(n); if (!p.ok) unk.add(n); return p.v; };
+    const st = (k, name, why, x) => ({ k, c: name, why, cost: C(name) + (x && x.omen ? C(x.omen) : 0), ...(x || {}) });
+    const sname = s => s === 'P' ? 'préfixe' : 'suffixe';
+    const shareOf = (S, sides, floor) => { let a = 0, n = 0; for (const g of I.G) if (sides.includes(g.s) && !has(S, g)) for (const m of g.L) if (m.l >= (floor || 0)) { n++; if (good(g, m)) a++; } return n ? [a / n, a, n] : [0, 0, 0]; };
+    const S0 = { rar: 'Rare', L: start }, k0 = start.length, g0 = start.filter(l => l.good).length, b0 = k0 - g0;
+    const tooBad = n => S => bad(S) >= n;
+    const limit = Math.max(2, b0 + 1);
+    const EX = (n, x) => Array.from({ length: n }, () => st('exalt', 'Exalted Orb', 'ajoute une ligne au hasard', { stop: tooBad(limit), hard: 1, ...x }));
+    const opening = () => rar === 'Normal' ? [st('trans', 'Orb of Transmutation', 'une première ligne'), st('aug', 'Orb of Augmentation', 'une deuxième ligne')] : rar === 'Magic' && k0 < 2 ? [st('aug', 'Orb of Augmentation', `remplit le ${sname(start[0].s === 'P' ? 'S' : 'P')} libre`)] : [];
+    // meilleure essence : gain réel sur l'objet contre son prix
+    const E = rar === 'Rare' || start.some(l => l.ess) ? [] : essFor(b, ilvl, I).filter(e => !has(S0, e.o)).map(e => { const nv = val([...start, { s: e.o.s, o: e.o, m: e.m, r: 0.5, good: true }]); return { ...e, gain: (nv - v0) / Math.max(goal, nv, 1e-9), p: C(e.n) }; }).filter(e => e.gain > 0).sort((a, c) => (c.gain - 0.25 * c.p / bud) - (a.gain - 0.25 * a.p / bud));
+    unk.clear();
+    const best = E[0], paths = [], free = 6 - k0;
+    const push = (id, name, steps, risk, keep) => { if (steps.length) paths.push({ id, name, steps, risk, keep }); };
+    const loseNone = 'Tes lignes actuelles restent. Tu ne risques que les orbes.';
+    const stopTxt = `Arrête dès que l'objet a ${limit} lignes inutiles.`;
+    const sideBest = ['P', 'S'].filter(s => cnt(S0, s) < 3).sort((a, c) => shareOf(S0, [c])[0] - shareOf(S0, [a])[0])[0];
+    const hi = ilvl >= 45, gEx = hi ? { floor: 35 } : {}, exN = hi ? 'Greater Exalted Orb' : 'Exalted Orb';
+    const exS = s => st('exalt', exN, `ajoute un ${sname(s)}${hi ? ', jamais un petit tier (niveau 35 minimum)' : ''}`, { omen: `Omen of ${s === 'P' ? 'Sinistral' : 'Dextral'} Exaltation`, side: s, ...gEx, stop: tooBad(limit), hard: 1 });
+    const bone = [...(ilvl <= 64 ? ['Gnawed'] : []), 'Preserved'].map(x => `${x} ${boneOf(b.c)}`).sort((x, y) => price(x).v - price(y).v)[0];
+    const mark = markOf(b.c), canForge = !start.some(l => l.frac), canBone = !start.some(l => l.des) && lv >= 25;
+    const bn = () => st('bone', bone, 'au Puits des âmes (acte 2), tu choisis 1 ligne parmi 3', { floor: 0, stop: S => bad(S) >= limit + 1 });
+    const fg = () => st('forge', mark, 'une marque par ligne inutile, puis reforge chez Varric (acte 1) : chacune devient une autre ligne au hasard, fixée pour toujours', { stop: S => !S.L.some(l => !l.good && !l.des && !l.ess) });
+    if (rar === 'Magic' || rar === 'Normal') {
+      push('eco', 'Pas cher', [...opening(), st('regal', 'Regal Orb', 'passe en rare, +1 ligne'), ...EX(1)], loseNone, 'Arrête après la Regal Orb si moins de 2 lignes sur 3 sont utiles.');
+      if (best) push('sur', 'Ligne garantie', [...opening(), st('ess', best.n, `passe en rare avec « ${best.o.fr.toLowerCase()} » à coup sûr`, { e: best }), ...EX(3)], loseNone, stopTxt);
+      const amb = [...opening(), best ? st('ess', best.n, `passe en rare avec « ${best.o.fr.toLowerCase()} » à coup sûr`, { e: best }) : st('regal', hi ? 'Greater Regal Orb' : 'Regal Orb', 'passe en rare, +1 ligne', gEx), ...(canBone ? [bn()] : []), ...(sideBest && (hi || lv >= 60) ? [exS(sideBest)] : EX(1)), ...EX(1, { stop: tooBad(limit) }), ...(canForge ? [fg()] : [])];
+      push('amb', 'Ambitieux', amb, canForge ? 'La reforge ne marche qu\'une fois par objet, et tu ne choisis pas ce qui arrive.' : loseNone, `${stopTxt}${canForge ? ' Ne reforge que s\'il reste 1 ou 2 lignes à changer.' : ''}`);
+      if (g0 === 0) push('zero', 'Repartir de zéro', [st('alch', 'Orb of Alchemy', 'passe en rare avec 4 lignes neuves'), ...EX(1)], rar === 'Magic' ? 'Les lignes actuelles sont perdues. Ici ce n\'est pas grave.' : loseNone, 'Arrête si moins de 2 lignes sur 4 sont utiles.');
+    } else {
+      if (free) push('eco', 'Pas cher', EX(1, { stop: null }), loseNone, 'Une seule orbe, puis compare avant de continuer.');
+      if (free > 1) push('plein', 'Le remplir', EX(free), loseNone, stopTxt);
+      if (b0 && canForge) push('forge', 'Changer les mauvaises lignes', [fg(), ...(free ? EX(Math.min(free, 2)) : [])], 'Une seule reforge par objet, et la ligne qui arrive peut être aussi mauvaise.', 'Marque seulement les lignes inutiles, jamais une bonne.');
+      if (free && canBone) push('os', 'Choisir parmi 3', [bn(), ...(free > 1 ? EX(1) : [])], loseNone, 'Une seule ligne désacralisée par objet.');
+    }
+    for (const p of paths) {
+      const r = run(p.steps); Object.assign(p, r); p.approx = p.steps.some((t, i) => r.use[i] > 0 && (unk.has(t.c) || unk.has(t.omen) || !price(t.c).ok));
+      // regroupe les étapes identiques
+      const M = []; p.steps.forEach((t, i) => { const q = M[M.length - 1]; if (q && q.c === t.c && q.omen === t.omen) { q.max++; q.avg += r.use[i]; } else M.push({ ...t, max: 1, avg: r.use[i] }); }); p.show = M.filter(t => t.avg > 0.02);
+      p.util = p.win + 0.3 * p.good / 6 - 0.3 * p.cost / bud;
+    }
+    const seen = new Set(), good1 = paths.filter(p => { const k = p.show.map(t => t.c + t.max).join(); if (seen.has(k)) return false; seen.add(k); return true; });
+    const rec = good1.slice().sort((a, c) => c.util - a.util)[0];
+    // ---- verdict ----
+    const bw = worn && atk ? U.baseDps(worn) : 0, bn0 = atk ? U.baseDps(text) : 0, weak = bw && bn0 && bn0 < bw * 0.9 ? Math.round((1 - bn0 / bw) * 100) : 0;
+    const mk = o.market || 0, per = rec ? rec.cost / Math.max(rec.win, 0.02) : 0, allBad = rar === 'Magic' && g0 === 0;
+    let no = 0, title, why;
+    if (!rec) { no = 1; title = 'Rien à faire de rentable'; why = 'Toutes ses lignes sont prises et aucune n\'est vraiment mauvaise.'; }
+    else if (mine && o.soon) { no = 1; title = 'Garde tes orbes'; why = `Ton guide change d'arme au niveau ${o.soon}.`; }
+    else if (weak && rec.win < 0.35) { no = 1; title = 'Ne le craft pas'; why = `Sa base fait ${weak} % de dégâts en moins que celle de ton arme.`; }
+    else if (rec.win < 0.15 && ahead) { no = 1; title = mine ? 'Garde-le comme ça' : 'Porte-le comme ça'; why = 'Le crafter apporterait rarement un vrai gain.'; }
+    else if (rec.win < 0.15) { no = 1; title = 'Ne le craft pas'; why = allBad ? 'Aucune de ses lignes n\'aide ton build.' : 'Même bien crafté, il passe rarement devant ta pièce.'; }
+    else if (mk && per > mk * 1.3) { no = 1; title = 'Achète plutôt'; why = `Il faut en moyenne ${nf(per)} ex pour réussir, et le marché propose mieux dès ${nf(mk)} ex.`; }
+    else if (rec.cost > bud * 1.5) { no = 1; title = 'Trop cher pour ton niveau'; why = `Compte ${nf(rec.cost)} ex pour une pièce que tu vas vite remplacer${o.soon ? ` (ton guide change d'arme au niveau ${o.soon})` : ''}.`; }
+    else if (rec.win >= 0.45 || (ahead && !mine)) { title = ahead && !mine ? 'Il bat déjà ta pièce, et il peut monter' : 'Il vaut le coup'; why = `${g0 ? `${g0} ligne${g0 > 1 ? 's' : ''} utile${g0 > 1 ? 's' : ''} sur ${k0}` : 'Bonne base'}. Chemin conseillé : ${rec.name.toLowerCase()}.`; }
+    else { title = 'Pari possible'; why = `Chemin conseillé : ${rec.name.toLowerCase()}. Ne dépasse pas ${nf(Math.max(1, rec.cost * 1.5))} ex.`; }
+    const sh = shareOf(S0, ['P', 'S'].filter(s => cnt(S0, s) < 3));
+    return { no, title, why, rar, ilvl, lines: start, g0, k0, paths: good1.map(p => ({ ...p, rec: p === rec })), rec, share: sh, goal: goal > 0, ahead, per, market: mk, sell: atk && rar === 'Magic' && ilvl >= 75 && start.some(l => l.m && l.m.tier === 1 && /increased Physical Damage$/.test(l.txt)), base: b };
+  }
+
+  const odds = p => p >= 0.9 ? 'presque toujours' : p >= 0.6 ? `environ ${Math.round(p * 10)} fois sur 10` : p >= 0.42 ? 'environ 1 fois sur 2' : p >= 0.28 ? 'environ 1 fois sur 3' : p >= 0.17 ? 'environ 1 fois sur 5' : p >= 0.07 ? 'environ 1 fois sur 10' : 'presque jamais';
+  const oddsOf = (R, p) => (R.ahead ? 'Gagne 25 % ou plus ' : R.goal ? 'Mieux que ta pièce ' : 'Au moins 3 lignes utiles ') + odds(p.win) + ` · ${String(Math.round(p.good * 10) / 10).replace('.', ',')} lignes utiles en moyenne`;
+  const costOf = p => `${p.approx ? '~ ' : '≈ '}${nf(p.cost)} ex`;
+  function pathHtml(R, p, open) {
+    return `<details class="cpath${p.rec && !R.no ? ' best' : ''}" ${open ? 'open' : ''}><summary><b>${esc(p.name)}</b>${p.rec && !R.no ? '<em>conseillé</em>' : ''}<i>${costOf(p)}</i><span>${oddsOf(R, p)}</span></summary>
+      <ol>${p.show.map(t => `<li><b>${t.max > 1 ? `${t.k === 'exalt' ? '1 à ' : ''}${t.max} × ` : ''}${esc(t.c)}</b>${t.omen ? `<u>+ ${esc(t.omen)}</u>` : ''}<p>${esc(t.why)}</p></li>`).join('')}</ol>
+      <p class="cstop"><b>Quand arrêter</b>${esc(p.keep)}</p><p class="crisk"><b>Risque</b>${esc(p.risk)}</p></details>`;
+  }
+  const linesHtml = R => R.lines.length ? `<ul class="cplines">${R.lines.map(l => `<li class="${l.good ? 'ok' : 'ko'}"><i>${l.s === 'P' ? 'Préfixe' : 'Suffixe'}</i><span>${esc(l.txt)}</span><em>${l.good ? 'utile' : l.o && l.o.w >= WMIN ? 'trop petit' : 'inutile'}</em></li>`).join('')}</ul>` : '';
+  // mode : 'full' (page Craft, Améliorer) ou 'short' (sous le conseil de la comparaison)
+  function html(R, mode) {
+    if (!R) return '';
+    const P = R.paths || [], short = mode === 'short', list = P.map(p => pathHtml(R, p, !short && p.rec && !R.no)).join('');
+    const foot = P.length ? `<p class="cfoot">${R.share && R.share[2] ? `${R.share[1]} tirages utiles sur ${R.share[2]} possibles pour la prochaine ligne. ` : ''}Le jeu ne publie pas les vraies chances : ici chaque ligne possible a la même, donc les meilleures sont en réalité plus rares.${P.some(p => p.approx) ? ' « ~ » : un prix manque, valeur approchée.' : ''}</p>` : '';
+    const head = short ? '' : `<div class="adv2 ${R.no ? 'no' : R.rec && R.rec.win >= 0.45 ? 'go' : 'mid'}"><small>CRAFT</small><b>${esc(R.title)}</b>${R.why ? `<p>${esc(R.why)}</p>` : ''}${R.sell ? '<p>Une arme bleue avec ce préfixe au meilleur tier se vend parfois plus cher telle quelle : regarde son prix avant.</p>' : ''}</div>${linesHtml(R)}`;
+    if (!P.length) return `<div class="cpaths">${head}</div>`;
+    return `<div class="cpaths">${head}${short || R.no ? `<details class="cpmore"><summary>${R.no ? 'Voir les façons de le crafter quand même' : `Voir ${P.length > 1 ? `les ${P.length} façons` : 'la façon'} de le crafter`}</summary>${list}${foot}</details>` : list + foot}</div>`;
+  }
+  // même forme que CRAFTUI.potential : versions complétées selon le chemin conseillé, à faire calculer par Path of Building
+  function potential(text, o, n) {
+    const R = plan(text, o); if (!R || !R.rec || R.rec.steps.some(t => t.k === 'forge' || t.k === 'alch')) return null;
+    const A = U.affixes(text), at = A.length ? A[A.length - 1].end : 0, texts = R.rec.fin.slice(0, n).map(([, L]) => {
+      const add = L.filter(l => !l.fixed).flatMap(l => [`{ ${l.s === 'P' ? 'Prefix' : 'Suffix'} Modifier "${l.m.a}" (Tier: ${l.m.tier}) }`, ...rollTxt(l.m.x, l.r).split(' / ')]), Z = String(text).replace(/\r/g, '').split('\n');
+      if (at) Z.splice(at, 0, ...add); else { while (Z.length && !Z[Z.length - 1].trim()) Z.pop(); Z.push('--------', ...add); } return Z.join('\n'); });
+    return { have: R.k0, target: Math.round(R.rec.fin.reduce((a, x) => a + x[1].length, 0) / R.rec.fin.length), steps: R.rec.show.map(t => [t.c, t.max]), texts, cost: R.rec.cost, approx: R.rec.approx, name: R.rec.name };
+  }
+  // ---- Craft en cours : les lignes à viser, sans rien demander ----
+  const SLOTB = c => ({ Quiver: 'carquois', Shield: 'carquois', 'Tower Shield': 'carquois', 'Crest Shield': 'carquois', Buckler: 'carquois', Focus: 'carquois', Helmet: 'casque', 'Body Armour': 'torse', Gloves: 'gants', Boots: 'bottes', Belt: 'ceinture', Ring: 'anneau1', Amulet: 'amulette' }[c] || 'arme');
+  const CLSN = { arme: 'Bows', carquois: 'Quivers', casque: 'Helmets', torse: 'Body Armours', gants: 'Gloves', bottes: 'Boots', ceinture: 'Belts', anneau1: 'Rings', amulette: 'Amulets' };
+  // rang donné par le guide à une ligne : on la pose sur un objet vide et on regarde quelle case du guide se coche
+  function guideRank(slot, lv) {
+    const B = (window.BUILDS || {})[window.BUILD_CUR], I = window.ITEMS; if (!I || !B || window.BUILD_CUR === 'none' || (B.own && !(B.data.piece && B.data.piece(slot, window.OV_STAGE || 'camp', lv)))) return null;
+    const f = (I.SLOTS.find(x => x[0] === slot) || [])[2]; if (!f) return null;
+    const blank = x => I.parseItem(`Item Class: ${CLSN[slot]}\nRarity: Rare\nX\nY\n--------\nItem Level: 1\n--------\n${x}`), none = f(blank(''), lv).map(c => c[1]);
+    return x => { const C = f(blank(rollTxt(x, 1).split(' / ').join('\n')), lv), i = C.findIndex((c, k) => c[1] && !none[k]); return i < 0 ? null : i + (C[i][2] ? 10 : 0); };
+  }
+  // o : { lv, text (objet en cours, facultatif), res (résistances du perso) } ; rend { want: { 'P|groupe': tier }, guide }
+  function targets(baseName, ilvl, o) {
+    const b = baseBy[String(baseName || '').toLowerCase()], I = b && window.NOTE && baseInfo(b, ilvl); if (!I) return null;
+    const slot = SLOTB(b.c), lv = o.lv || 1, gr = guideRank(slot, lv), have = o.text ? readLines(o.text, I) : [], want = {}; let guide = false;
+    const RK = { FireResistance: 'FireResist', ColdResistance: 'ColdResist', LightningResistance: 'LightningResist' };
+    for (const s of ['P', 'S']) {
+      const mine = have.filter(l => l.s === s && l.good), junk = have.filter(l => l.s === s && !l.good).length, seen = new Set(have.filter(l => l.s === s && l.o).map(l => l.o.g));
+      for (const l of mine) want[s + '|' + l.o.g] = l.m.tier;
+      const R = I.G.filter(g => g.s === s && !seen.has(g.g)).map(g => { const k = gr && gr(g.L[0].x), need = o.res && RK[g.g] != null ? Math.max(0, 75 - (o.res[RK[g.g]] || 0)) / 1000 : 0; return { g, k: k == null ? null : k, v: g.w + need }; }).filter(x => x.k != null || x.g.w >= WMIN).sort((a, c) => (a.k == null ? 99 : a.k) - (c.k == null ? 99 : c.k) || c.v - a.v);
+      // d'abord une ligne par case du guide, puis les autres lignes de la même case, puis les bonus, puis le barème
+      const nth = {}; for (const x of R) { x.n = nth[x.k] = (nth[x.k] || 0) + 1; x.c = x.k == null ? 2 : x.k >= 10 ? 1 : 0; } R.sort((a, c) => a.c - c.c || a.n - c.n || a.k - c.k || c.v - a.v);
+      for (const x of R.slice(0, Math.max(0, 3 - junk - mine.length))) { if (x.k != null) guide = true; const L = x.g.L; want[s + '|' + x.g.g] = L[Math.min(L.length - 1, Math.floor(L.length / 2))].tier; }
+    }
+    return { want, guide };
+  }
+  window.CRAFTP = { plan, html, potential, targets, findBase };
+})();

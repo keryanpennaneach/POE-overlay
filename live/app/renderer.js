@@ -202,7 +202,7 @@ function showTab(t) {
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + t));
 }
 function render(s) {
-  window.OV_STAGE = s.stage || 'camp'; window.OV_LEVEL = s.charLevel || 1;
+  profNow(s); window.OV_STAGE = s.stage || 'camp'; window.OV_LEVEL = s.charLevel || 1;
   const wasApp = !!(S0 && S0.appMode);
   if (!alphaSet && s.alpha) { alphaSet = true; $('opBg').value = s.alpha.bg; $('opTx').value = s.alpha.tx; } applyAlpha(s.alpha); applyZoom(s.zoom);
   const changedZone = s.zone !== S0.zone;
@@ -279,7 +279,7 @@ function render(s) {
   renderStats(s);
   pobSync(s, lv);
   document.body.classList.toggle('appmode', !!s.appMode);
-  if (document.body.classList.toggle('maxed', !!s.appMax) !== ($('wMax').title === 'Rétablir')) { $('wMax').title = s.appMax ? 'Rétablir' : 'Agrandir'; $('wMax').setAttribute('aria-label', $('wMax').title); }
+  if (document.body.classList.toggle('maxed', !!s.appMax) !== ($('wMax').title === 'Passer en fenêtré')) { $('wMax').title = s.appMax ? 'Passer en fenêtré' : 'Passer en plein écran'; $('wMax').setAttribute('aria-label', $('wMax').title); }
   if (s.appMode) renderApp(s, lv); else if (wasApp) showTab(tab);
   const K = s.keys || {};
   $('keys').innerHTML = `<span><kbd>0</kbd> appli</span><span><kbd>1</kbd> équiper</span><span><kbd>2</kbd> comparer</span><span><kbd>3</kbd> prix</span><span><kbd>7</kbd> fait</span><span><kbd>5</kbd> onglet</span><span><kbd>6</kbd> masquer</span>`;
@@ -499,15 +499,18 @@ function mapCard(s) {
 // chaînes de recherche du jeu (vendeurs, coffre) : clic = copié, puis Ctrl+V dans la barre de recherche
 const SEARCH = [
   ['Bottes vitesse', '"\\d+% increased mov"'],
-  ['Dégâts plats attaques', '"adds.*attacks"'],
-  ['+niveau projectiles', '"level of all proj"'],
-  ['Arcs', '"bow"'],
-  ['Carquois', '"quiver"'],
   ['Résistances', '"(fire|cold|light).*res"'],
   ['Vie', '"maximum life"'],
   ['Évasion', '"evasion"'],
 ];
-function searchBox() { return '<div class="srch" title="Clic = copié, puis Ctrl+V dans la recherche du vendeur ou du coffre"><b>🔍 Recherche vendeur</b><div>' + SEARCH.map(([n, q]) => `<button data-q="${esc(q)}">${esc(n)}</button>`).join('') + '</div></div>'; }
+// en tête, ce que le build cherche : son arme, sa main secondaire, ses niveaux de sorts
+const WSEA = { Bows: 'bow', Quivers: 'quiver', Crossbows: 'crossbow', Spears: 'spear', Flails: 'flail', Quarterstaves: 'quarterstaff', Staves: 'staff', Wands: 'wand', Sceptres: 'sceptre', Claws: 'claw', Daggers: 'dagger', Talismans: 'talisman', Shields: 'shield', Bucklers: 'buckler', Foci: 'focus' };
+function searchList(s) {
+  const P = profNow(s), w = c => WSEA[c] || (/Sword/.test(c) ? 'sword' : /Axe/.test(c) ? 'axe' : /Mace/.test(c) ? 'mace' : ''), F = window.PROFIL.FR;
+  return [SEARCH[0], ...(P.kind === 'a' ? [['Dégâts plats attaques', '"adds.*attacks"']] : P.kind === 's' ? [['Dégâts des sorts', '"spell damage"']] : []), ...(P.proj && P.kind === 'a' ? [['+niveau projectiles', '"level of all proj"']] : P.melee ? [['+niveau mêlée', '"level of all melee"']] : P.kind === 's' ? [['+niveau sorts', '"level of all.*spell"']] : P.kind === 'm' ? [['+niveau sbires', '"level of all minion"']] : []),
+    ...[...new Set([P.arme, P.off])].filter(c => c && c !== 'none').map(c => [F[c], '"' + w(c) + '"']), ...SEARCH.slice(1)];
+}
+function searchBox() { return '<div class="srch" title="Clic = copié, puis Ctrl+V dans la recherche du vendeur ou du coffre"><b>🔍 Recherche vendeur</b><div>' + searchList(S0).map(([n, q]) => `<button data-q="${esc(q)}">${esc(n)}</button>`).join('') + '</div></div>'; }
 function nodeCard(s) {
   const N = s.pobNodes; if (!N) return '';
   const f = x => `${x.dps > 0.05 ? `<b class="p">+${x.dps.toFixed(1)} % dégâts</b>` : ''}${x.ehp > 0.05 ? ` <b class="p">+${x.ehp.toFixed(1)} % survie</b>` : ''}`;
@@ -648,11 +651,11 @@ function compareCard(s, lv, items, li, resAll, base) {
   for (const k in d.res) rows += row(RN[k], d.res[k], ' %', `→ ${t.res[k]} %${t.res[k] >= 75 ? ' (max)' : ''}`);
   for (const k of 'SDI') rows += row({ S: 'Force', D: 'Dextérité', I: 'Intelligence' }[k], d.attr[k], '');
   if (!rows) rows = '<div class="cr"><span>Aucune stat suivie ne change</span></div>';
-  const noW = !items.arme ? '<small class="hint">arc manquant</small>' : '';
+  const noW = !items.arme ? '<small class="hint">arme manquante</small>' : '';
   const note = s.pobOn ? '<small class="hint">PoB…</small>' : '<small class="hint">estimation</small>';
   return note + `<div class="ch2 ${v[0]}"><b>${v[1]}</b><span>vs ${SLOTN[best.slot]}${had ? ' équipé' : ''}</span></div><div class="cn">${esc(nw.name)}</div>${rows}${best.warn.map(w => `<div class="cw">⚠ ${esc(w)}</div>`).join('')}${noW}`;
 }
-document.addEventListener('click', e => { const sg = e.target.closest('[data-stage]'); if (sg) { window.ov.setStage && window.ov.setStage(sg.dataset.stage); diagAsked = 0; return; } if (e.target.closest('[data-mswitch]')) { appJeu = !appJeu; if (S0) renderApp(S0, S0.charLevel || 1); return; } if (e.target.closest('[data-diag]')) { window.ov.diag && window.ov.diag(); return; } const df = e.target.closest('[data-dfill]'); if (df) { appSel = df.dataset.dfill; appPage = 'stuff'; if (S0) renderApp(S0, S0.charLevel || 1); setTimeout(() => { if (S0) fillFromSlot(appSel, S0); }, 300); return; } if (e.target.closest('[data-tmore]')) { window.ov.tradeMore && window.ov.tradeMore(); return; } const ho = e.target.closest('[data-open]'); if (ho) { try { window.ov.tradeOpen && window.ov.tradeOpen(JSON.parse(ho.dataset.open)); } catch (er) {} ho.textContent = '↗ ouvert'; return; } const q = e.target.closest('[data-q]'); if (q) { window.ov.copyText && window.ov.copyText(q.dataset.q); q.textContent = '✓ copié'; return; } const ms = e.target.closest('[data-ms]'); if (ms) return window.ov.mainSkill && window.ov.mainSkill(ms.dataset.ms, ms.dataset.role || 'main'); const d = e.target.closest('[data-ds]'); if (d) return window.ov.hideSkill(d.dataset.ds, true); const rs = e.target.closest('[data-rs]'); if (rs) return window.ov.hideSkill(rs.dataset.rs, false); if (e.target.closest('[data-offs]')) { offOpen = !offOpen; if (S0) renderApp(S0, S0.charLevel || 1); return; } const g = e.target.closest('[data-g]'); if (g) return window.ov.toggleDone(g.dataset.g, g.dataset.gv === '1' ? Date.now() : 0); const el = e.target.closest('[data-k]'); if (el && window.ov.toggleDone) { const k = el.dataset.k; if (/^\d\|/.test(k)) window.ov.toggleDone(k, isOn(S0.done || {}, k) ? 0 : Date.now()); else window.ov.toggleDone(k); } });
+document.addEventListener('click', e => { const sg = e.target.closest('[data-stage]'); if (sg) { window.ov.setStage && window.ov.setStage(sg.dataset.stage); diagAsked = 0; return; } if (e.target.closest('[data-mswitch]')) { appJeu = !appJeu; if (S0) renderApp(S0, S0.charLevel || 1); return; } if (e.target.closest('[data-diag]')) { window.ov.diag && window.ov.diag(profNow()); return; } const df = e.target.closest('[data-dfill]'); if (df) { appSel = df.dataset.dfill; appPage = 'stuff'; if (S0) renderApp(S0, S0.charLevel || 1); setTimeout(() => { if (S0) fillFromSlot(appSel, S0); }, 300); return; } if (e.target.closest('[data-tmore]')) { window.ov.tradeMore && window.ov.tradeMore(); return; } const ho = e.target.closest('[data-open]'); if (ho) { try { window.ov.tradeOpen && window.ov.tradeOpen(JSON.parse(ho.dataset.open)); } catch (er) {} ho.textContent = '↗ ouvert'; return; } const q = e.target.closest('[data-q]'); if (q) { window.ov.copyText && window.ov.copyText(q.dataset.q); q.textContent = '✓ copié'; return; } const ms = e.target.closest('[data-ms]'); if (ms) return window.ov.mainSkill && window.ov.mainSkill(ms.dataset.ms, ms.dataset.role || 'main'); const d = e.target.closest('[data-ds]'); if (d) return window.ov.hideSkill(d.dataset.ds, true); const rs = e.target.closest('[data-rs]'); if (rs) return window.ov.hideSkill(rs.dataset.rs, false); if (e.target.closest('[data-offs]')) { offOpen = !offOpen; if (S0) renderApp(S0, S0.charLevel || 1); return; } const g = e.target.closest('[data-g]'); if (g) return window.ov.toggleDone(g.dataset.g, g.dataset.gv === '1' ? Date.now() : 0); const el = e.target.closest('[data-k]'); if (el && window.ov.toggleDone) { const k = el.dataset.k; if (/^\d\|/.test(k)) window.ov.toggleDone(k, isOn(S0.done || {}, k) ? 0 : Date.now()); else window.ov.toggleDone(k); } });
 
 // ---- fiche instantanée (fenêtre bulle à côté de la souris, touche Alt en jeu) ----
 const PEEK = /peek=1/.test(location.search);
@@ -667,7 +670,7 @@ const WN = { Bows: ['arc', 'ton'], Crossbows: ['arbalète', 'ton'], Wands: ['bag
 function nameSlots(s, t) {
   for (const k of ['arme', 'carquois']) {
     const c = x => ((x || '').match(/^Item Class: (.+)$/m) || [])[1], n = (SLOTC[(c(t) || '').trim()] || [])[0] === k ? t : '', cls = (c((s.items || {})[k]) || c(n) || '').trim();
-    const w = WN[cls] || (/Mace/.test(cls) ? ['masse', 'ta'] : /Sword/.test(cls) ? ['épée', 'ton'] : /Axe/.test(cls) ? ['hache', 'ta'] : k === 'arme' ? ['arme', 'ton'] : ['carquois', 'ton']);
+    const w = WN[cls] || (/Mace/.test(cls) ? ['masse', 'ta'] : /Sword/.test(cls) ? ['épée', 'ton'] : /Axe/.test(cls) ? ['hache', 'ta'] : k === 'arme' ? ['arme', 'ton'] : profNow(s).off === 'Quivers' ? ['carquois', 'ton'] : ['main secondaire', 'ta']);
     SLOTN[k] = w[0]; SLW[k] = w[1] + ' ' + w[0];
   }
 }
@@ -725,7 +728,7 @@ function renderPeek(s) {
 }
 document.addEventListener('click', e => { const b = e.target.closest('[data-pk]'); if (!b) return; e.stopPropagation(); window.ov.peekAct(b.dataset.pk, b.dataset.arg); }, true);
 window.BUILDUI && window.BUILDUI.onNew(() => { window.__bId = null; if (!S0 || !S0.keys) return; applyBuild(S0.build, S0.charLevel); if (!PEEK) render(S0); });
-window.ov.onState(st => { applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st); });
+window.ov.onState(st => { window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st); });
 setInterval(() => { if (S0 && S0.keys) render(S0); }, 5000);
 // touche 7 : coche la prochaine récompense non faite de la zone actuelle
 let cmpJump = 0;
@@ -813,16 +816,10 @@ function weaponDps(t) {
   for (const m of String(t || '').matchAll(/^(?:Physical|Fire|Cold|Lightning|Elemental|Chaos) Damage: (.+)$/gm)) for (const q of m[1].matchAll(/(\d+)-(\d+)/g)) d += (+q[1] + +q[2]) / 2;
   return d * a;
 }
-// note /100 ; pour une arme, surtout ses dégâts par rapport à une bonne arme de ton niveau
-function scoreOf(t, s) {
-  s = s || S0;
-  try {
-    const r = window.CRAFTUI && t ? window.CRAFTUI.score(t, (s && s.charLevel) || 1) : null, ref = ((s && s.wref) || {})[((t || '').match(/^Item Class: (.+)$/m) || [])[1]]; if (!r || !ref) return r;
-    return { ...r, v: Math.round(85 * Math.min(1, weaponDps(t) / ref) + 0.15 * r.v) };
-  } catch (e) { return null; }
-}
+// note /100 : qualité des lignes de l'objet (note.js), la même quel que soit ton niveau
+function scoreOf(t, s) { s = s || S0; try { return window.NOTE && t ? window.NOTE.rate(t, { lv: (s && s.charLevel) || 1, s }) : null; } catch (e) { console.error('note', e); return null; } }
 const mixTxt = x => x.dps > x.ehp ? 'Plus de dégâts, moins solide' : 'Plus solide, moins de dégâts';
-function ring(sc) { const v = sc ? sc.v : null; const c = v == null ? '#3a3a40' : v >= 70 ? '#3fd68c' : v >= 45 ? '#e7c27d' : '#ff6767'; return `<div class="ring" style="--v:${v || 0};--c:${c}"><b>${v == null ? '—' : v}</b><small>/100</small></div>`; }
+function ring(sc) { const v = sc ? sc.v : null; const c = v == null ? '#3a3a40' : { g: '#3fd68c', m: '#e7c27d', b: '#ff6767' }[sc.col]; return `<div class="ring" style="--v:${v || 0};--c:${c}"><b>${v == null ? '—' : v}</b><small>/100</small></div>`; }
 // ---- lignes perdues / gagnées et conseil ----
 const SLW = { arme: 'ton arme', carquois: 'ton carquois', casque: 'ton casque', torse: 'ton torse', gants: 'tes gants', bottes: 'tes bottes', amulette: 'ton amulette', anneau1: 'ton anneau', anneau2: 'ton anneau', ceinture: 'ta ceinture' };
 // déjà visibles ailleurs dans la fenêtre : stats du perso, ou dégâts de l'arme
@@ -876,11 +873,15 @@ function diffHtml(nw, cur) {
   return `<ul class="ldiff">${D.slice(0, 5).map(x => `<li class="${x.up ? 'p' : 'm'}"><i>${x.up ? '+' : '−'}</i>${esc(x.t.replace(/^\+/, ''))}</li>`).join('')}</ul>${multi ? `<p class="ln">Calculé sur une seule cible : contre les packs, ${multi.up ? 'le nouveau' : 'le tien'} fait un peu mieux.</p>` : ''}`;
 }
 let simAsked = '';
+// façons de crafter (craftpaths.js) : mêmes prix, même pièce portée partout
+const cpOpt = (s, slot, worn) => ({ worn, slot, soon: slot === 'arme' ? (n => n && n - (s.charLevel || 1) <= 4 ? n : 0)(nextWeapon(s.charLevel || 1)) : 0, lv: s.charLevel || 1, prices: s.craftCur, pk: (s.priceInfo || {}).at || 0 });
+const potOf = (s, text, worn, slot, n) => { const C = window.CRAFTP, R = C && C.plan(text, cpOpt(s, slot, worn)); return R ? C.potential(text, cpOpt(s, slot, worn), n) : window.CRAFTUI.potential(text, worn, n); };
+const pathsHtml = (s, text, slot, worn, mode) => { const C = window.CRAFTP; return C && text && !/^Rarity: (Unique|Gem|Currency)/m.test(text) ? C.html(C.plan(text, cpOpt(s, slot, worn)), mode) : ''; };
 // la fenêtre principale prépare les versions complétées, le moteur les calcule
 function askSim(s) {
   const li = s.lastItem; if (PEEK || !li || !li.compare || !li.pob || !li.pob.length || li.sim || li.pinned || !window.CRAFTUI || !window.ov.craftSim) return;
   const x = bestSlot(li), slot = SLOTN2[x.slot], worn = (s.items || {})[slot], k = li.at + '|' + x.slot; if (!worn || simAsked === k) return;
-  const P = window.CRAFTUI.potential(li.text, worn, 24); simAsked = k; if (P) window.ov.craftSim({ at: li.at, k, slot: x.slot, texts: P.texts });
+  const P = potOf(s, li.text, worn, slot, 24); simAsked = k; if (P) window.ov.craftSim({ at: li.at, k, slot: x.slot, texts: P.texts });
 }
 function bestSlot(li) { const pct = (a, b) => b ? (a / b - 1) * 100 : 0; return li.pob.map(x => { const dps = dmgOf(x).dps, ehp = pct(x.new.TotalEHP || 0, x.base.TotalEHP || 0); return { ...x, dps, ehp, sc: dps + ehp }; }).sort((a, c) => c.sc - a.sc)[0]; }
 const odds = p => p >= 0.9 ? 'presque toujours' : p >= 0.6 ? `environ ${Math.round(p * 10)} fois sur 10` : p >= 0.42 ? 'environ 1 fois sur 2' : p >= 0.28 ? 'environ 1 fois sur 3' : p >= 0.12 ? 'environ 1 fois sur 5' : 'très rarement';
@@ -888,9 +889,9 @@ function adviceHtml(s, li, x, v) {
   const slot = SLOTN2[x.slot], worn = (s.items || {})[slot], mine = SLW[slot] || 'ta pièce', U = window.CRAFTUI; if (!U || li.pinned) return '';
   const card = (c, t, d) => `<div class="adv2 ${c}"><small>CONSEIL</small><b>${t}</b>${d ? `<p>${d}</p>` : ''}</div>`;
   if (!worn) return card('go', 'Équipe-le', 'Cet emplacement est vide.');
-  const f = U.freeOf(li.text), w = U.freeOf(worn), P = U.potential(li.text, worn, 0), S = li.sim, C = s.cur || {};
+  const f = U.freeOf(li.text), w = U.freeOf(worn), P = potOf(s, li.text, worn, slot, 0), S = li.sim, C = s.cur || {};
   const pl = n => `${n} ligne${n > 1 ? 's' : ''} libre${n > 1 ? 's' : ''}`, bn = U.baseDps(li.text), bw = U.baseDps(worn), weak = bn && bw && bn < bw * 0.9 ? Math.round((1 - bn / bw) * 100) : 0;
-  const steps = P ? P.steps.map(([n, q]) => (q > 1 ? q + ' × ' : '') + n).join(', puis ') : '', cost = P && P.steps.every(([n]) => C[n] != null) ? P.steps.reduce((a, [n, q]) => a + C[n] * q, 0) : null;
+  const steps = P ? P.steps.map(([n, q]) => (q > 1 ? q + ' × ' : '') + n).join(', puis ') : '', cost = P && P.cost != null ? P.cost : P && P.steps.every(([n]) => C[n] != null) ? P.steps.reduce((a, [n, q]) => a + C[n] * q, 0) : null;
   // arme bientôt remplacée d'après la feuille de route : pas de grosses orbes dessus
   const nx = slot === 'arme' ? nextWeapon(s.charLevel || 1) : 0, soon = nx && nx - (s.charLevel || 1) <= 4 ? nx : 0;
   const keep = soon ? `Ton guide change d'arme au niveau ${soon} : garde tes Exalted Orb pour celle-là.` : '';
@@ -948,9 +949,10 @@ function appCompare(s, items, li, lv) {
   const SLL = { arme: SLOTN.arme, carquois: SLOTN.carquois, casque: 'casque', torse: 'torse', gants: 'gants', bottes: 'bottes', amulette: 'amulette', anneau1: 'anneau 1', anneau2: 'anneau 2', ceinture: 'ceinture' };
   return `<div class="cmp3"><div class="verdict ${verdict[0]}"><b>${verdict[1]}</b>${slot ? `<span>remplace ${SLW[slot] || slot}</span>` : ''}</div>
     <div class="vsrow">${card(curT, cur, sC, 'Porté')}<div class="vs">VS</div>${card(li.text, nw, sN, 'Nouveau')}</div>
-    ${bars ? `<div class="dbars${bossOf(s, x) ? ' two' : ''}">${bars}</div>${skillLine(s, x, lv)}` : ''}${(z => z ? `<div class="dchips">${z}</div>` : '')((x && slot === 'arme' && curT ? weaponChips(li.text, curT) : '') + chips)}${x ? extrasHtml(s, x, slot) : ''}${x && curT ? diffHtml(li.text, curT) : ''}${x ? adviceHtml(s, li, x, verdict[0]) : ''}
+    ${sN && sC && (verdict[0] === 'up' && sN.v < sC.v - 2 || verdict[0] === 'down' && sN.v > sC.v + 2) ? `<p class="ndiff">${verdict[0] === 'up' ? 'Sa note est plus basse, mais il te donne plus tout de suite' : 'Sa note est plus haute, mais il te donne moins tout de suite'} : la note juge ses lignes, le verdict calcule tes dégâts et ta survie.</p>` : ''}
+    ${bars ? `<div class="dbars${bossOf(s, x) ? ' two' : ''}">${bars}</div>${skillLine(s, x, lv)}` : ''}${(z => z ? `<div class="dchips">${z}</div>` : '')((x && slot === 'arme' && curT ? weaponChips(li.text, curT) : '') + chips)}${x ? extrasHtml(s, x, slot) : ''}${x && curT ? diffHtml(li.text, curT) : ''}${x ? adviceHtml(s, li, x, verdict[0]) : ''}${x && !un ? pathsHtml(s, li.text, slot, curT, 'short') : ''}
     ${warn.map(w => `<p class="cw">⚠ ${esc(w)}</p>`).join('')}
-    <details class="seeit"><summary>Voir le nouvel objet</summary>${itemTooltip(li.text)}</details></div>`;
+    ${sN ? `<details class="seeit"><summary>Pourquoi ${sN.v}/100 ?</summary>${window.NOTE.why(sN, li.text)}</details>` : ''}<details class="seeit"><summary>Voir le nouvel objet</summary>${itemTooltip(li.text)}</details></div>`;
 }
 const EQV = () => `<nav class="eqview">${[['mine', 'Mon stuff'], ['diag', 'À améliorer'], ['rec', 'Conseillé']].map(([k, n]) => `<button data-eqv="${k}" class="${eqView === k ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
 function appStuff(s, lv) { return EQV() + (eqView === 'diag' ? appDiag(s) : appStuffMine(s, lv, eqView === 'rec')); }
@@ -986,7 +988,7 @@ function appStuffMine(s, lv, rec) {
   const val = (s.itemVal || {})[sel];
   const valLine = !st ? '' : !val ? `<button class="ghost" data-val="${sel}" title="Prix d'objets semblables sur le trade">💰 Valeur</button>` : val.kind === 'wait' ? '<p class="wait">Recherche d\'objets semblables…</p>' : val.kind === 'trade' ? (val.n ? `<p class="val">Prix du marché <b>${esc(val.mk.lbl)}</b> <span>(${[mktNote(val), mktIso(val)].filter(Boolean).join(' · ')})</span></p>` : '<p class="val">Aucun objet semblable en vente : peu de valeur à la revente.</p>') : `<p class="wait">${val.kind === 'busy' ? 'Attends quelques secondes (limite du site)' : val.kind === 'nostat' ? 'Stats non reconnues par le trade' : 'Trade injoignable'}</p>`;
   let pane = '';
-  if (eqTab === 'fiche') pane = st ? `${checks}${itemTooltip(st)}${valLine}<button class="ghost" data-u="${sel}">✕ Retirer</button>` : `<p class="empty-note">Vide · survole ton objet en jeu + 1</p>`;
+  if (eqTab === 'fiche') pane = st ? `${checks}${(n => n ? `<button class="nbtn ${n.col}" data-whygo="${sel}">Note ${n.v}<small>/100</small> pourquoi ?</button>` : '')(isUnid(st) ? null : scoreOf(st, s))}${itemTooltip(st)}${valLine}<button class="ghost" data-u="${sel}">✕ Retirer</button>` : `<p class="empty-note">Vide · survole ton objet en jeu + 1</p>`;
   else if (eqTab === 'craft') pane = st ? craftAdvice(s, sel, st, lv) + valLine : '<p class="empty-note">Vide</p>';
   else pane = '';
   const detail = rec ? recPane(s, sel, lv) : tabs + pane;
@@ -998,7 +1000,11 @@ function appStuffMine(s, lv, rec) {
     <section class="ts"><h3>Trade</h3><div id="tsHost"></div><div id="tsRes">${tsResults(s)}</div></section>`}</div>`;
 }
 // ---- recherche trade : même formulaire que le site officiel, construit à partir de ses propres listes ----
-const SCAT = { arme: 'weapon.bow', carquois: 'armour.quiver', casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
+// profil du build : type d'arme, main secondaire, nature des dégâts (profil.js)
+const profNow = s => { s = s || S0; const P = window.OV_PROF = window.PROFIL.profil(s, s.charLevel || 1), o = window.ITEMS.SLOTS.find(x => x[0] === 'carquois'); o[1] = P.off && P.off !== 'none' ? window.PROFIL.FR[P.off] : 'Main secondaire'; return P; };
+const WCAT = { Bows: 'bow', Crossbows: 'crossbow', Spears: 'spear', Flails: 'flail', Quarterstaves: 'warstaff', Staves: 'staff', Wands: 'wand', Sceptres: 'sceptre', Claws: 'claw', Daggers: 'dagger', Talismans: 'talisman', 'One Hand Swords': 'onesword', 'Two Hand Swords': 'twosword', 'One Hand Axes': 'oneaxe', 'Two Hand Axes': 'twoaxe', 'One Hand Maces': 'onemace', 'Two Hand Maces': 'twomace' }, OCAT = { Quivers: 'quiver', Shields: 'shield', Bucklers: 'buckler', Foci: 'focus' };
+const wcat = c => WCAT[c] ? 'weapon.' + WCAT[c] : OCAT[c] ? 'armour.' + OCAT[c] : '';
+const SCAT = { get arme() { return wcat(profNow().arme); }, get carquois() { return wcat(profNow().off); }, casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
 const FR = { 'Type Filters': 'Type', 'Equipment Filters': 'Équipement', 'Requirements': 'Exigences', 'Endgame Filters': 'Endgame', 'Miscellaneous': 'Divers', 'Trade Filters': 'Vente' };
 let tfEl = null, META = null, statByText = null, itemByText = null, TV = { open: { type_filters: 1, equipment_filters: 1, req_filters: 1, trade_filters: 1 } };
 function buildTf(s) {
@@ -1046,8 +1052,7 @@ function tfQuery() {
 }
 // remplir le filtre avec les stats principales de l'emplacement (valeurs actuelles = minimum à battre)
 const FILL = {
-  arme: [['eq', 'equipment_filters.pdps']], carquois: [['level of all projectile skills', 'proj'], ['total elemental resistance', 'res', 'pseudo']],
-  gants: [['total maximum life', 'life', 'pseudo'], ['total elemental resistance', 'res', 'pseudo'], ['cold damage to attacks', 'flat']],
+  arme: [['eq', 'equipment_filters.pdps']], carquois: [], gants: [['total maximum life', 'life', 'pseudo'], ['total elemental resistance', 'res', 'pseudo'], ['cold damage to attacks', 'flat']],
   casque: [['total maximum life', 'life', 'pseudo'], ['total elemental resistance', 'res', 'pseudo']], torse: [['total maximum life', 'life', 'pseudo'], ['total elemental resistance', 'res', 'pseudo']],
   bottes: [['increased movement speed', 'ms', 'pseudo'], ['total maximum life', 'life', 'pseudo'], ['total elemental resistance', 'res', 'pseudo']],
   amulette: [['level of all projectile skills', 'proj'], ['total maximum life', 'life', 'pseudo'], ['total elemental resistance', 'res', 'pseudo']],
@@ -1077,10 +1082,12 @@ function fillFromSlot(slot, s) {
   const { parseItem } = window.ITEMS; const t = (s.items || {})[slot], it = t ? parseItem(t) : null;
   const cur = it ? { life: it.life, res: it.res.fire + it.res.cold + it.res.light, ms: it.ms, proj: it.projLv, flat: Math.round(it.flat || 0), pdps: it.wdmg && it.aps ? Math.round(it.wdmg * it.aps) : 0 } : {};
   TV = { open: TV.open, resAsk: null, status: TV.status || 'securable', 'type_filters.category': { option: SCAT[slot] || '' }, 'req_filters.lvl': { max: s.charLevel || '' }, ...(TV['trade_filters.price'] ? { 'trade_filters.price': TV['trade_filters.price'] } : {}) };
-  const rows = [];
-  for (const [txt, k, grp] of FILL[slot] || []) {
+  const rows = [], PR = profNow(s), ST = window.PROFIL.STAT;
+  // vitesse des bottes et stats de l'arme portée : comme avant ; le reste suit le build
+  const WL = slot === 'arme' ? (t ? [] : window.PROFIL.want(slot, PR)) : window.PROFIL.want(slot, PR), FL = [...(slot === 'bottes' ? [FILL.bottes[0]] : slot === 'arme' && t ? FILL.arme : []), ...WL.slice(0, 3).map(k => { const [g, x] = ST[k][0].split('|'); return [x, k, g]; })];
+  for (const [txt, k, grp] of FL) {
     if (txt === 'eq') {
-      // arc : rien à gauche, seulement les stats de l'arc actuel (valeur actuelle = minimum)
+      // arme : rien à gauche, seulement les stats de l'arme actuelle (valeur actuelle = minimum)
       const lines = (t || '').replace(/\r/g, '').split('\n').map(l => l.replace(/\s*\((?:implicit|rune|enchant|crafted|desecrated|fractured)\)$/i, '').trim());
       const seen = new Set();
       for (const l of lines) {
@@ -1092,13 +1099,12 @@ function fillFromSlot(slot, s) {
         const v = nums.length > 1 && /^adds/i.test(l) ? Math.round((+nums[0] + +nums[1]) / 2) : +nums[0];
         rows.push({ ...hit, min: v });
       }
-      if (!rows.length) { const f = findStat('level of all projectile skills'); if (f) rows.push({ ...f, min: '' }); }
       continue;
     }
     if (k === 'res') { TV.resAsk = { item: it ? it.res : { fire: 0, cold: 0, light: 0, chaos: 0 }, picked: {} }; continue; }
-    const f = findStat(txt, grp); if (f) rows.push({ ...f, min: cur[k] ? cur[k] + 1 : '' });
+    const f = findStat(txt, grp) || findStat(txt), v = cur[k] || ((t || '').replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '').split(/\r?\n/).map(l => ST[k] && ST[k][5].exec(l.trim())).filter(Boolean).reduce((a, m) => a + (m[2] && /^a/.test(k) ? (+m[1] + +m[2]) / 2 : +m[1]), 0)); if (f) rows.push({ ...f, min: v ? Math.floor(v) + 1 : '' });
   }
-  const stg = window.OV_STAGE || 'camp', EX = { amulette: [['level of all projectile skills', 'proj'], ['to spirit', 'spirit']], casque: stg === 'end' ? [['to maximum energy shield', 'es', 'pseudo']] : [], ceinture: stg !== 'camp' ? [['to strength', 'str']] : [] }[slot] || [];
+  const stg = window.OV_STAGE || 'camp', EX = { amulette: [['to spirit', 'spirit']], casque: stg === 'end' ? [['to maximum energy shield', 'es', 'pseudo']] : [], ceinture: stg !== 'camp' ? [['to strength', 'str']] : [] }[slot] || [];
   for (const [txt, k, grp] of EX) { if (rows.length >= 3) break; const f = findStat(txt, grp); if (f && !rows.some(r => r.id === f.id)) rows.push({ ...f, min: it && k === 'spirit' && it.spirit ? it.spirit + 1 : it && k === 'str' && it.attr.S ? it.attr.S + 1 : '' }); }
   TV.sg = [{ type: 'and', rows }];
   if (tfEl) tfEl._draw();
@@ -1133,7 +1139,7 @@ function wireTf(el) {
     const srm = t.closest('[data-srm]'); if (srm) { const [gi, ri] = srm.dataset.srm.split('.').map(Number); TV.sg[gi].rows.splice(ri, 1); return redraw(); }
     if (t.classList.contains('clr')) { TV = { open: TV.open }; return redraw(); }
     if (t.classList.contains('go')) return window.ov.tradeSearch && window.ov.tradeSearch({ query: tfQuery(), slot: appSel });
-    if (t.classList.contains('auto')) { const pm = (TV['trade_filters.price'] || {}).max; return window.ov.tradeUpgrades && window.ov.tradeUpgrades({ slot: appSel, budget: +pm || budget }); }
+    if (t.classList.contains('auto')) { const pm = (TV['trade_filters.price'] || {}).max; return window.ov.tradeUpgrades && window.ov.tradeUpgrades({ slot: appSel, budget: +pm || budget, prof: profNow() }); }
   });
 }
 function offerRow(c) {
@@ -1182,7 +1188,9 @@ function craftAdvice(s, slot, text, lv) {
   const adv = affix.length > 0 || rar === 'Normal';
   const nP = affix.filter(a => a.k === 'P').length, nS = affix.filter(a => a.k === 'S').length;
   const stg = window.OV_STAGE || 'camp', EXTRA = { maps: { amulette: [['+niveaux projectiles', '?', /Level of all Projectile/i], ['Spirit', 'S', /to Spirit/i]], casque: [['Évasion', 'P', /Evasion/i]], ceinture: [['Force', 'S', /Strength/i]] }, end: { amulette: [['+niveaux projectiles', '?', /Level of all Projectile/i], ['Spirit', 'S', /to Spirit/i], ['Critique', 'S', /Critical/i]], casque: [['Bouclier (ES)', 'P', /Energy Shield/i]], ceinture: [['Force', 'S', /Strength/i]] } };
-  const W = [...((EXTRA[stg] || {})[slot] || []), ...(WANT[slot] || [])].filter((w, i, a) => a.findIndex(x => x[0] === w[0]) === i), has = W.map(w => [w, affix.some(a => w[2].test(a.line)) || (!adv && w[2].test(text))]);
+  const PR = profNow(s), ST = window.PROFIL.STAT, wp = slot === 'arme' && PR.arme && !window.PROFIL.CASTER.test(PR.arme), bow = PR.arme === 'Bows' && PR.kind === 'a';
+  const byP = bow ? null : wp ? WANT.arme.filter(w => w[0] !== '+niveaux projectiles') : [...(slot === 'bottes' ? [WANT.bottes[0]] : []), ...window.PROFIL.want(slot, PR).slice(0, 5).map(k => [ST[k][2], ST[k][4], k === 'res' ? /Resistance/i : k === 'life' ? /maximum Life/i : ST[k][5]])];
+  const W = [...(bow ? (EXTRA[stg] || {})[slot] || [] : []), ...(byP || WANT[slot] || [])].filter((w, i, a) => a.findIndex(x => x[0] === w[0]) === i), has = W.map(w => [w, affix.some(a => w[2].test(a.line)) || (!adv && w[2].test(text))]);
   const missing = has.filter(x => !x[1]).map(x => x[0]);
   const C = s.cur || {}, cost = n => C[n] != null ? `<em>${nf(C[n])} ex</em>` : '';
   const steps = [];
@@ -1203,11 +1211,21 @@ function craftAdvice(s, slot, text, lv) {
   }
   if (rar !== 'Unique' && q < 20) steps.push([slot === 'arme' ? "Blacksmith's Whetstone" : "Armourer's Scrap", `qualité ${q} → 20 %`]);
   if (rar === 'Rare') steps.push(['Vaal Orb', 'corrompt · en dernier']);
-  const affList = affix.length ? `<ul class="aff">${affix.map(a => `<li class="${a.k}"><i>${a.k === 'P' ? 'Préfixe' : 'Suffixe'}</i><span>${esc(a.line)}</span>${a.roll != null ? `<b class="${a.roll > 0.8 ? 'hi' : a.roll < 0.4 ? 'lo' : ''}">${Math.round(a.roll * 100)} %</b>` : ''}</li>`).join('')}${Array.from({ length: Math.max(0, maxA - nP) }, () => '<li class="P free"><i>Préfixe</i><span>libre</span></li>').join('')}${Array.from({ length: Math.max(0, maxA - nS) }, () => '<li class="S free"><i>Suffixe</i><span>libre</span></li>').join('')}</ul>` : (rar === 'Normal' ? '' : '');
+  const ways = pathsHtml(s, text, slot, text, 'full');
+  const affList = ways ? '' : affix.length ? `<ul class="aff">${affix.map(a => `<li class="${a.k}"><i>${a.k === 'P' ? 'Préfixe' : 'Suffixe'}</i><span>${esc(a.line)}</span>${a.roll != null ? `<b class="${a.roll > 0.8 ? 'hi' : a.roll < 0.4 ? 'lo' : ''}">${Math.round(a.roll * 100)} %</b>` : ''}</li>`).join('')}${Array.from({ length: Math.max(0, maxA - nP) }, () => '<li class="P free"><i>Préfixe</i><span>libre</span></li>').join('')}${Array.from({ length: Math.max(0, maxA - nS) }, () => '<li class="S free"><i>Suffixe</i><span>libre</span></li>').join('')}</ul>` : (rar === 'Normal' ? '' : '');
   return `<div class="craft"><p class="meta">${rar === 'Normal' ? 'Objet normal' : rar === 'Magic' ? 'Objet magique' : rar === 'Rare' ? 'Objet rare' : 'Objet unique'} · ilvl ${ilvl || '?'}${ilvl && ilvl < lv ? ' <span class="warnc">⚠ bas</span>' : ''}</p>
     <h4>Le build veut</h4><div class="checks">${has.map(([w, ok]) => `<span class="${ok ? 'y' : 'n'}">${ok ? '✓' : '✗'} ${esc(w[0])}${w[1] !== '?' ? ` <small>${w[1] === 'P' ? 'préfixe' : 'suffixe'}</small>` : ''}</span>`).join('')}</div>
     ${affList}
-    <h4>${rar === 'Unique' ? 'Unique' : 'Monnaies'}</h4><ol class="steps">${steps.map(([n, d]) => `<li><b>${esc(n)}</b>${cost(n)}<p>${esc(d)}</p></li>`).join('') || '<li>Rien à faire de rentable sur cet objet.</li>'}</ol></div>`;
+    ${ways || `<h4>${rar === 'Unique' ? 'Unique' : 'Monnaies'}</h4>`}<ol class="steps">${(ways ? steps.filter(([n]) => /Divine|Scrap|Whetstone/.test(n)) : steps).map(([n, d]) => `<li><b>${esc(n)}</b>${cost(n)}<p>${esc(d)}</p></li>`).join('') || (ways ? '' : '<li>Rien à faire de rentable sur cet objet.</li>')}</ol></div>`;
+}
+// pour « Craft en cours » (craft.js) : à quelle pièce portée comparer, et le chemin conseillé
+window.CP_SLOT = (s, li) => { const c = ((/^Item Class: (.+)$/m.exec(li.text || '') || [])[1] || '').trim(), x = li.pob && li.pob.length ? bestSlot(li) : null; return x ? SLOTN2[x.slot] : (SLOTC[c] || [])[0]; };
+window.CP_PLAN = (s, text, slot) => window.CRAFTP.plan(text, cpOpt(s, slot, (s.items || {})[slot]));
+// page Craft : le dernier objet lu en jeu (bleu surtout), et comment l'améliorer
+function dropCraft(s) {
+  const li = s.lastItem, t = li && !li.pinned && /^Rarity: (Normal|Magic|Rare)/m.test(li.text || '') ? li.text : '', cls = (/^Item Class: (.+)$/m.exec(t) || [])[1], slot0 = (SLOTC[(cls || '').trim()] || [])[0], I = s.items || {};
+  const x = li && li.pob && li.pob.length ? bestSlot(li) : null, slot = x ? SLOTN2[x.slot] : slot0, h = slot ? pathsHtml(s, t, slot, I[slot], 'full') : '', n = h ? window.ITEMS.parseItem(t) : null;
+  return `<section class="cdrop"><h3>Améliorer un drop</h3>${h ? `<p class="cdn"><b class="${RAR[(/^Rarity: (\w+)/m.exec(t) || [])[1]] || ''}">${esc(n.name)}</b>${I[slot] ? `comparé à ${SLW[slot] || 'ta pièce'}` : 'emplacement vide'}</p>${h}` : '<p class="cnote">En jeu, survole un objet bleu et appuie sur <kbd>2</kbd> : tu verras ici s\'il vaut le coup et comment le crafter.</p>'}</section>`;
 }
 function buyPanel(s, slot) {
   const T = s.trade || {}, R = (T.res || {})[slot];
@@ -1270,24 +1288,35 @@ function appCamp(s) {
 const DSL = { arme: 'Arme', carquois: 'Carquois', gants: 'Gants', anneau1: 'Anneau', amulette: 'Amulette' };
 let diagAsked = 0;
 // « Aller au marché » : recherche officielle déjà remplie (niveau du perso, mieux que la pièce portée)
-function mkBtn(s, id, cls) { const M = s.mk && s.mk.slot === id ? s.mk : null; return `<button class="${cls}" data-upmk="${id}" title="Ouvre le site officiel, filtres déjà remplis">${M && M.kind === 'wait' ? 'Recherche…' : cls === 'smk' ? '🔍 Marché' : '🔍 Aller au marché'}</button>`; }
+const frArm = (s, id) => { const P = profNow(s), c = id === 'arme' ? P.arme : P.off; return c && c !== 'none' ? window.PROFIL.FR[c] : id === 'arme' ? 'Arme' : 'Main secondaire'; };
+const slotName = (s, id) => id === 'arme' || id === 'carquois' ? frArm(s, id) : DSL[id] || { casque: 'Casque', torse: 'Torse', bottes: 'Bottes', ceinture: 'Ceinture' }[id] || id;
+// type d'arme recherché : celui du build, sinon celui de l'objet porté ; la personne peut le changer, et le choisit quand rien ne le dit
+function weapPick(s) {
+  const P = profNow(s), F = window.PROFIL.FR, M = s.weap || {}, A = profAuto(s), opt = (L, m, a) => `<option value="">${a ? 'Auto : ' + esc(F[a]) : 'À choisir'}</option>` + L.map(c => `<option value="${c}" ${m === c ? 'selected' : ''}>${esc(F[c])}</option>`).join('');
+  const offs = P.arme === 'Bows' ? ['Quivers', 'none'] : ['Shields', 'Bucklers', 'Foci', ...(P.arme && !window.PROFIL.TWO.test(P.arme) ? [P.arme] : []), 'none'];
+  return `<div class="wpick"><label class="${P.arme ? '' : 'ask'}">${P.arme ? 'Arme du build' : 'Quelle arme pour ce build ?'} <select data-wp="arme">${opt(P.opts, M.arme, A.arme)}</select></label><label class="${P.off ? '' : 'ask'}">${P.off ? 'Main secondaire' : 'Et dans l\'autre main ?'} <select data-wp="off">${opt([...new Set(M.off ? [...offs, M.off] : offs)], M.off, A.off)}</select></label></div>`;
+}
+const profAuto = s => window.PROFIL.profil({ ...s, weap: {} }, s.charLevel || 1);
+function mkBtn(s, id, cls) { const q = id === 'arme' || id === 'carquois' ? profNow(s)[id === 'arme' ? 'arme' : 'off'] : 'ok'; if (q === 'none') return ''; if (!q) return `<button class="${cls}" disabled title="Choisis d'abord le type, en haut de la page">À choisir</button>`; const M = s.mk && s.mk.slot === id ? s.mk : null; return `<button class="${cls}" data-upmk="${id}" title="Ouvre le site officiel, filtres déjà remplis">${M && M.kind === 'wait' ? 'Recherche…' : cls === 'smk' ? '🔍 Marché' : '🔍 Aller au marché'}</button>`; }
 function mkNote(s) {
-  const M = s.mk; if (!M || M.kind === 'wait' || Date.now() - M.at > 120000) return ''; const n = { ...DSL, anneau1: 'Anneau 1', anneau2: 'Anneau 2', casque: 'Casque', torse: 'Torse', bottes: 'Bottes', ceinture: 'Ceinture' }[M.slot];
-  return `<p class="mknote ${M.kind}">${M.kind === 'ok' ? `<b>${n}</b> : marché ouvert dans ton navigateur. Niveau ${M.lv} maximum${M.txt ? ', ' + esc(M.txt) : ', mieux que ta pièce'}${M.n != null ? `, ${M.n >= 10000 ? 'plus de 10 000' : nf(M.n)} annonces` : ''}.` : M.kind === 'none' ? `<b>${n}</b> : rien de mieux en vente que tu puisses porter au niveau ${M.lv}.` : `<b>${n}</b> : ${esc(M.err)}.`}</p>`;
+  const M = s.mk; if (!M || M.kind === 'wait' || Date.now() - M.at > 120000) return ''; const n = M.slot === 'anneau1' ? 'Anneau 1' : M.slot === 'anneau2' ? 'Anneau 2' : slotName(s, M.slot);
+  return `<p class="mknote ${M.kind}">${M.kind === 'ok' ? `<b>${n}</b> : marché ouvert dans ton navigateur. Niveau ${M.lv} maximum${M.txt && !/^avec/.test(M.txt) ? '' : ', mieux que ta pièce'}${M.txt ? ', ' + esc(M.txt) : ''}${M.n != null ? `, ${M.n >= 10000 ? 'plus de 10 000' : nf(M.n)} annonces` : ''}.` : M.kind === 'none' ? `<b>${n}</b> : rien de mieux en vente que tu puisses porter au niveau ${M.lv}.` : `<b>${n}</b> : ${esc(M.err)}.`}</p>`;
 }
 function diagCard(s) {
-  if (!(((window.BUILDS || {})[window.BUILD_CUR] || {}).data || {}).diag) return '';
+  const PR = profNow(s);
+  if (PR.kind === 'm') return '<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">Pas calculé pour un build de sbires : leurs dégâts ne se mesurent pas pièce par pièce. Les notes et le marché suivent bien ton build.</p></section>';
+  if (!PR.kind || !PR.arme || (!PR.main && !(((window.BUILDS || {})[window.BUILD_CUR] || {}).data || {}).diag)) return '';
   const D = s.diag;
-  const lv0 = s.charLevel || 1, key0 = lv0 + '|' + Object.entries(s.items || {}).map(([k, t]) => k + String(t).length + String(t).slice(0, 60)).sort().join('|');
-  if (s.pobOn && diagAsked !== key0 && !(D && D.busy)) { const wait = diagAsked && D ? 3000 : 50; diagAsked = key0; setTimeout(() => window.ov.diag && window.ov.diag(), wait); }
+  const lv0 = s.charLevel || 1, key0 = lv0 + '|' + PR.arme + PR.off + PR.kind + PR.el + '|' + Object.entries(s.items || {}).map(([k, t]) => k + String(t).length + String(t).slice(0, 60)).sort().join('|');
+  if (s.pobOn && diagAsked !== key0 && !(D && D.busy)) { const wait = diagAsked && D ? 3000 : 50; diagAsked = key0; setTimeout(() => window.ov.diag && window.ov.diag(PR), wait); }
   const head = `<h3>Où gagner des dégâts</h3><p class="dnote">Comparé à un bon objet que tu peux porter au niveau ${lv0}.</p>`;
   if (!D) return `<section class="diag">${head}<button class="dgo" data-diag="1">Analyser mes dégâts</button></section>`;
   if (D.busy) return `<section class="diag">${head}<p class="wait">Calcul PoB en cours…</p></section>`;
   if (D.err) return `<section class="diag">${head}<p class="miss">${esc(D.err)}</p><button class="dgo" data-diag="1">Réessayer</button></section>`;
   const L = (D.list || []).filter(x => x.dps >= 1);   // sans gain : la pièce portée est déjà meilleure
-  const row = (x, i) => { const lvl = x.dps >= 40 ? 'hi' : x.dps >= 15 ? 'mid' : 'lo'; return `<li class="${lvl}"><div class="dl1"><b>${i + 1}. ${esc(DSL[x.slot] || x.slot)}</b><em>${x.dps > 0 ? '+' : ''}${x.dps.toFixed(0)} % dégâts</em></div><div class="dbar2"><i style="width:${Math.max(2, Math.min(100, x.dps))}%"></i></div><small>Exemple : ${esc(x.base)} avec ${esc(x.mods.join(' · '))}</small>${x.dps >= 8 ? mkBtn(s, x.slot, 'dfix') : ''}</li>`; };
+  const row = (x, i) => { const lvl = x.dps >= 40 ? 'hi' : x.dps >= 15 ? 'mid' : 'lo'; return `<li class="${lvl}"><div class="dl1"><b>${i + 1}. ${esc(slotName(s, x.slot))}</b><em>${x.dps > 0 ? '+' : ''}${x.dps.toFixed(0)} % dégâts</em></div><div class="dbar2"><i style="width:${Math.max(2, Math.min(100, x.dps))}%"></i></div><small>Exemple : ${esc(x.base)} avec ${esc(x.mods.join(' · '))}</small>${x.dps >= 8 ? mkBtn(s, x.slot, 'dfix') : ''}</li>`; };
   const top = L[0];
-  const verdict = !top ? 'Ton stuff est bon pour ton niveau.' : top.dps >= 40 ? `Ton <b>${esc((DSL[top.slot] || '').toLowerCase())}</b> est en retard : c'est là que tu gagneras le plus (+${top.dps.toFixed(0)} %).` : top.dps >= 15 ? `Ton stuff est correct. Le meilleur gain possible : ${esc((DSL[top.slot] || '').toLowerCase())} (+${top.dps.toFixed(0)} %).` : 'Ton stuff est bon pour ton niveau. Si tu manques de dégâts, regarde plutôt tes gemmes.';
+  const verdict = !top ? 'Ton stuff est bon pour ton niveau.' : top.dps >= 40 ? `La pièce la plus en retard : <b>${esc(slotName(s, top.slot).toLowerCase())}</b>. C'est là que tu gagneras le plus (+${top.dps.toFixed(0)} %).` : top.dps >= 15 ? `Ton stuff est correct. Le meilleur gain possible : ${esc(slotName(s, top.slot).toLowerCase())} (+${top.dps.toFixed(0)} %).` : 'Ton stuff est bon pour ton niveau. Si tu manques de dégâts, regarde plutôt tes gemmes.';
   return `<section class="diag">${head}<p class="dverd">${verdict}</p><ol class="dlist">${L.map(row).join('')}</ol>
     <button class="dgo" data-diag="1">Recalculer (niveau ${D.lv})</button></section>`;
 }
@@ -1340,7 +1369,7 @@ function withBuild(id, f, lv, stage) {
   const BS = window.BUILDS || {}, k = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', C = window.CAMPAIGN, keep = {}, cur = window.BUILD_CUR, lv0 = window.OV_LV, st0 = window.OV_STAGE;
   const N = buildData(BS[k], lv || 1); window.OV_LV = lv || 1; if (stage) window.OV_STAGE = stage;
   for (const x in N) { keep[x] = C[x]; C[x] = N[x]; } window.BUILD_CUR = k;
-  try { return f(); } finally { Object.assign(C, keep); window.BUILD_CUR = cur; window.OV_LV = lv0; window.OV_STAGE = st0; }
+  try { return f(); } finally { Object.assign(C, keep); window.BUILD_CUR = cur; window.OV_LV = lv0; window.OV_STAGE = st0; profNow(S0); }
 }
 const viewBar = (s, c) => appPage === 'dash' ? '' : `<div class="vbar"><span>Tu regardes <b>${esc(c.name)}</b></span><button data-vback="1">Revenir à ${esc(s.charName || 'mon perso en jeu')}</button></div>`;
 // en lecture seule : seuls la navigation et les onglets répondent
@@ -1443,13 +1472,20 @@ document.addEventListener('mousemove', e => {
 });
 
 // ---- Équipement > À améliorer : dégâts à gagner, puis note de chaque pièce, la plus faible en premier ----
+let whyOpen = '';
+document.addEventListener('click', e => {
+  const a = e.target.closest('[data-why]'), g = e.target.closest('[data-whygo]'); if (!a && !g) return; e.stopPropagation(); e.preventDefault();
+  if (g) { whyOpen = g.dataset.whygo; eqView = 'diag'; } else whyOpen = whyOpen === a.dataset.why ? '' : a.dataset.why;
+  appCache.main = null; if (S0) renderApp(S0, S0.charLevel || 1); const b = g && document.querySelector('.whbox'); if (b) b.scrollIntoView({ block: 'center' });
+}, true);
 function appDiag(s) {
   const I = s.items || {}; if (!Object.keys(I).length) return '<p class="empty-note">Pas de stuff enregistré.</p>';
-  const R = DOLL.map(([id, l]) => [id, l, I[id]]).map(([id, l, t]) => { const sc = isUnid(t) ? null : scoreOf(t, s); return { id, l: id === 'carquois' ? (/^Item Class: (Shields|Bucklers|Foci)/m.test(t || '') ? 'Bouclier' : 'Carquois') : id === 'anneau1' ? 'Anneau 1' : id === 'anneau2' ? 'Anneau 2' : l, t, v: t ? (sc ? sc.v : null) : -1 }; }).sort((a, b) => (a.v == null ? 999 : a.v) - (b.v == null ? 999 : b.v));
+  const R = DOLL.map(([id, l]) => [id, l, I[id]]).map(([id, l, t]) => { const sc = isUnid(t) ? null : scoreOf(t, s); return { id, l: id === 'arme' || id === 'carquois' ? window.PROFIL.FR[((/^Item Class: (.+)$/m.exec(t || '') || [])[1] || '').trim()] || frArm(s, id) : id === 'anneau1' ? 'Anneau 1' : id === 'anneau2' ? 'Anneau 2' : l, t, sc, v: t ? (sc ? sc.v : null) : -1 }; }).sort((a, b) => (a.v == null ? 999 : a.v) - (b.v == null ? 999 : b.v));
+  { const i = R.findIndex(r => r.id === 'carquois'); if (i >= 0 && !R[i].t && profNow(s).off === 'none') R.splice(i, 1); }   // arme à deux mains : rien à remplir
   const { parseItem } = window.ITEMS;
-  const row = r => { const it = r.t ? parseItem(r.t) : null, c = r.v == null ? 'na' : r.v < 45 ? 'b' : r.v < 70 ? 'm' : 'g'; return `<div class="srw"><button class="srow ${c}" data-eqv="mine" data-sl="${r.id}"><span>${esc(r.l)}</span><b>${esc(it ? it.name : 'Vide')}</b><div><i style="width:${Math.max(0, r.v || 0)}%"></i></div><em>${r.v == null ? (isUnid(r.t) ? 'à identifier' : /^Rarity: Unique/m.test(r.t) ? 'Unique' : /^Rarity: Magic/m.test(r.t) ? 'Magique' : /^Rarity: Normal/m.test(r.t) ? 'Blanc' : '—') : r.v < 0 ? 'à remplir' : r.v + '/100'}</em></button>${s.viewing ? '' : mkBtn(s, r.id, 'smk')}</div>`; };
+  const row = r => { const it = r.t ? parseItem(r.t) : null, c = r.v == null ? 'na' : r.v < 0 ? 'b' : r.sc.col, open = r.t && whyOpen === r.id; return `<div class="srw"><button class="srow ${c}${open ? ' open' : ''}" ${r.t ? `data-why="${r.id}" title="Pourquoi cette note ?"` : `data-eqv="mine" data-sl="${r.id}"`}><span>${esc(r.l)}</span><b>${esc(it ? it.name : 'Vide')}</b>${window.NOTE.bar(r.sc)}<em>${r.v == null ? (isUnid(r.t) ? 'à identifier' : /^Rarity: Unique/m.test(r.t) ? 'Unique' : /^Rarity: Magic/m.test(r.t) ? 'Magique' : /^Rarity: Normal/m.test(r.t) ? 'Blanc' : '—') : r.v < 0 ? 'à remplir' : r.v + '/100'}</em></button>${s.viewing ? '' : mkBtn(s, r.id, 'smk')}</div>${open ? `<div class="whbox">${window.NOTE.why(r.sc, r.t)}<button class="ghost" data-eqv="mine" data-sl="${r.id}">Voir la fiche</button></div>` : ''}`; };
   const dg = s.viewing ? '' : diagCard(s);
-  return `${s.viewing ? '' : mkNote(s)}<div class="impr">${dg || `<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">${s.viewing ? 'Calculé seulement pour le perso en jeu.' : 'Choisis un build pour ce perso : le calcul en dépend.'}</p></section>`}<section><h3>Note de tes pièces</h3><p class="dnote">Sur 100, pour le niveau ${s.charLevel || 1}. La plus faible en premier.</p>${R.map(row).join('')}</section></div>`;
+  return `${s.viewing ? '' : mkNote(s) + weapPick(s)}<div class="impr">${dg || `<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">${s.viewing ? 'Calculé seulement pour le perso en jeu.' : (window.BUILD_CUR || 'none') === 'none' ? 'Choisis un build pour ce perso : le calcul en dépend.' : 'Choisis l\'arme du build en haut, et ton sort principal avec le bouton Packs de la page Gemmes.'}</p></section>`}<section><h3>Note de tes pièces</h3><p class="dnote">100 = l'objet parfait du jeu. Le trait = le maximum à ton niveau (${s.charLevel || 1}). <b>Clique sur une pièce pour voir pourquoi.</b></p>${R.map(row).join('')}</section></div>`;
 }
 // ================= FIN TABLEAU DE BORD =================
 let craftForce = false, appJeu = false;
@@ -1529,7 +1565,7 @@ function recPane(s, sel, lv) {
   const want = f ? f(parseItem('Item Class: Rings\nRarity: Rare\nX\nY'), lv) : [], have = it && f ? f(it, lv) : null;
   const li = want.map((c, i) => `<li class="${c[2] ? 'bn' : ''} ${have ? (have[i][1] ? 'y' : 'n') : ''}"><em>${i + 1}</em><span>${esc(c[0])}</span>${c[2] ? '<small>bonus</small>' : ''}${have ? `<i>${have[i][1] ? '✓' : '✗'}</i>` : ''}</li>`).join('');
   const other = ['camp', 'maps', 'end'].filter(x => x !== cur).map(st => { const o = (R[st] || {})[k]; return o ? `<div class="rother"><small>${STG_N[st]}</small>${o[0] ? `<b>${esc(o[0])}</b> · ` : ''}${esc(o[1])}</div>` : ''; }).join('');
-  return `<div class="rpane"><small class="rst">${STG_N[cur]}</small><b class="rbase">${esc(r[0] || 'Base au choix')}</b><ol class="rlist">${li}</ol>${r[2] ? `<p class="rtip">💡 ${esc(r[2])}</p>` : ''}${it ? `<p class="rworn">Porté : <b>${esc(it.name)}</b></p>` : '<p class="rworn">Rien de porté ici</p>'}<button class="ghost" data-fill="${esc(sel)}" data-eqv-go="mine">🔍 Chercher cette pièce sur le trade</button>${other}<p class="cnote">${esc(window.CAMPAIGN.REC_G[cur])}</p></div>`;
+  return `<div class="rpane"><small class="rst">${STG_N[cur]}</small><b class="rbase">${esc(r[0] || 'Base au choix')}</b><ol class="rlist">${li}</ol>${r[2] ? `<p class="rtip">💡 ${esc(r[2])}</p>` : ''}${it ? `<div class="rwhy"><p class="rworn">Porté : <b>${esc(it.name)}</b>${(n => n ? `<em class="nbtn ${n.col}">${n.v}<small>/100</small></em>` : '')(isUnid(t) ? null : scoreOf(t, s))}</p>${window.NOTE.why(isUnid(t) ? null : scoreOf(t, s), t)}</div>` : '<p class="rworn">Rien de porté ici</p>'}<button class="ghost" data-fill="${esc(sel)}" data-eqv-go="mine">🔍 Chercher cette pièce sur le trade</button>${other}<p class="cnote">${esc(window.CAMPAIGN.REC_G[cur])}</p></div>`;
 }
 
 // carte Ascendance : nœuds dans l'ordre du build, choix à faire, ✓ quand le journal du jeu dit qu'il est pris
@@ -1552,7 +1588,7 @@ function appJeuPage(s) {
   return `<div class="jeu2"><section class="jz"><h3>${esc(s.zone || 'En attente du jeu…')}</h3><div class="gamecopy">${z}</div></section><section class="ja"><h3>Feuille de route${S ? `<small>niv. ${lv} · vise ${esc(S.R.lv)}</small>` : ''}</h3>${roadmap(s, info)}</section><button class="jmore" data-jmore="1">${jMore ? '▴ Masquer' : '▾ Combos et session'}</button>${more}</div>`;
 }
 function renderApp(s, lv) {
-  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
+  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? dropCraft(s2) + window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
   // on ne réécrit l'écran que si son contenu a changé : sinon les clics en cours sont perdus
   const V = appJeu ? null : viewed(s), vs = V && VIEWP.includes(appPage) ? viewState(s, V) : null;
   const nav = `<div class="brand"><b>${esc(s.charName || 'Aucun perso')}</b><span>${esc(buildName())} · niveau ${lv}</span></div>` + APP_PAGES.map(([id, n]) => `<button data-ap="${id}" class="${appPage === id && !appJeu ? "on" : ""}">${n}</button>`).join('') + `<button data-sync="go" class="setb syb" title="Ouvre ta page poe.ninja : clique sur Copy PoB code, l\'overlay lit le reste">${s.sync && s.sync.kind === 'busy' ? 'Lecture du code…' : syncOld(s) ? `⚠ Mon perso sur poe.ninja (code du niv. ${s.syncLv})` : '⟳ Mon perso sur poe.ninja'}</button>` + '<button data-bf="show" class="setb" title="Choisir un build, ou en ajouter un depuis Mobalytics">◆ Changer de build</button>' + '<button data-moveon="1" class="setb" title="Déplacer l\'overlay, taille, transparence">⚙ Réglages <kbd>F8</kbd></button><button data-ap="#exit" class="exit" title="Échap ou 0">← Jeu</button><button data-quit="1" class="quit" title="Ferme l\'overlay">✕ Quitter</button>';
@@ -1562,7 +1598,7 @@ function renderApp(s, lv) {
   if (appPage === 'stuff' && tfEl && tfEl.contains(document.activeElement) && $('tsRes')) { const r = tsResults(s); if (r !== appCache.res) { $('tsRes').innerHTML = r; appCache.res = r; } return; }
   if (appPage === 'craft' && $('appMain').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]),select') && !craftForce) return;
   craftForce = false;
-  const html = newCharCard(s) + syncCard(s) + (appJeu ? appJeuPage(s) : vs ? viewBar(s, V) + withBuild(V.build, () => P(vs, V.lv || 1), V.lv, V.stage) : P(s, lv));
+  const html = newCharCard(s) + syncCard(s) + (appJeu ? appJeuPage(s) : vs ? viewBar(s, V) + withBuild(V.build, () => { profNow(vs); return P(vs, V.lv || 1); }, V.lv, V.stage) : P(s, lv));
   if (html === appCache.main && $('appMain').firstChild) return;
   appCache.main = html; appCache.res = null;
   $('appMain').innerHTML = html;
@@ -1596,13 +1632,14 @@ function priceBtn(s) {
   const t = p.busy ? 'Mise à jour des prix…' : old ? (p.at ? `⚠ Prix de ${h} : mettre à jour` : '⚠ Prix absents : réessayer') : p.at ? `↻ Prix de ${h}` : 'Prix…';
   return `<button class="prb ${old ? 'old' : ''}" data-prices="1" ${p.busy || wait > 0 ? 'disabled' : ''} title="${wait > 0 && !p.busy ? `poe.ninja : réessaie dans ${wait} min` : 'Actualiser les prix poe.ninja (automatique toutes les 30 min)'}">${t}</button>`;
 }
-document.addEventListener('click', e => { const m = e.target.closest('[data-upmk]'); if (m) window.ov.upgradeMarket && window.ov.upgradeMarket(m.dataset.upmk); });
+document.addEventListener('click', e => { const m = e.target.closest('[data-upmk]'); if (m) window.ov.upgradeMarket && window.ov.upgradeMarket(m.dataset.upmk, profNow()); });
+document.addEventListener('change', e => { const w = e.target.closest('[data-wp]'); if (w) window.ov.setWeap && window.ov.setWeap(w.dataset.wp, w.value); });
 document.addEventListener('click', e => { if (e.target.closest('[data-prices]')) window.ov.refreshPrices && window.ov.refreshPrices(); });
 document.addEventListener('click', e => {
   const fl = e.target.closest('[data-fill]'); if (fl) { e.stopPropagation(); appSel = fl.dataset.fill; if (S0) { renderApp(S0, S0.charLevel || 1); fillFromSlot(appSel, S0); const ts = document.querySelector('.ts'); ts && ts.scrollIntoView({ block: 'start' }); } return; }
   const t2 = e.target.closest('[data-eqt]'); if (t2) { eqTab = t2.dataset.eqt; return S0 && renderApp(S0, S0.charLevel || 1); }
   const bv = e.target.closest('[data-val]'); if (bv) return window.ov.itemValue && window.ov.itemValue(bv.dataset.val);
-  const by = e.target.closest('[data-buy]'); if (by) { const inp = $('budget'); budget = Math.max(1, +(inp && inp.value) || budget); try { localStorage.setItem('budget', budget); } catch (err) {} return window.ov.tradeUpgrades && window.ov.tradeUpgrades({ slot: by.dataset.buy, budget }); }
+  const by = e.target.closest('[data-buy]'); if (by) { const inp = $('budget'); budget = Math.max(1, +(inp && inp.value) || budget); try { localStorage.setItem('budget', budget); } catch (err) {} return window.ov.tradeUpgrades && window.ov.tradeUpgrades({ slot: by.dataset.buy, budget, prof: profNow() }); }
 });
 document.addEventListener('change', e => { if (e.target.id === 'budget') { budget = Math.max(1, +e.target.value || 10); try { localStorage.setItem('budget', budget); } catch (err) {} } });
 document.addEventListener('click', e => { const sl = e.target.closest('[data-sl]'); if (sl) { appSel = sl.dataset.sl; if (tfEl && META && !TV['type_filters.category']) tfEl._draw(); return S0 && renderApp(S0, S0.charLevel || 1); } const bd = e.target.closest('[data-band]'); if (bd) { gemBand = +bd.dataset.band; return S0 && renderApp(S0, S0.charLevel || 1); } });
