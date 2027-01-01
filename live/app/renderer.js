@@ -937,7 +937,7 @@ function extrasHtml(s, x, slot) {
 }
 // où sont les lignes libres, et ce qui peut y venir
 function freeTxt(f, slot) {
-  const P = Math.max(0, 3 - f.P), S = Math.max(0, 3 - f.S), w = { arme: ['dégâts', 'vitesse, critique, +niveau'], carquois: ['dégâts', 'vitesse, critique, +niveau'], gants: ['vie, dégâts', 'résistances, vitesse'], anneau1: ['vie, dégâts', 'résistances'], anneau2: ['vie, dégâts', 'résistances'], bottes: ['vitesse, vie', 'résistances'] }[slot] || ['vie, défense', 'résistances'];
+  const P = Math.max(0, 3 - f.P), S = Math.max(0, 3 - f.S), w = { arme: ['dégâts', 'vitesse, critique, +niveau'], carquois: ['dégâts', 'vitesse, critique, +niveau'], gants: ['vie, dégâts', 'résistances, vitesse'], anneau1: ['vie, dégâts', 'résistances'], anneau2: ['vie, dégâts', 'résistances'], bottes: ['vitesse, vie', 'résistances'] }[window.MAINS.b0(slot)] || ['vie, défense', 'résistances'];
   return [P ? `${P} préfixe${P > 1 ? 's' : ''} (${w[0]})` : '', S ? `${S} suffixe${S > 1 ? 's' : ''} (${w[1]})` : ''].filter(Boolean).join(' et ');
 }
 // prochaine arme prévue par la feuille de route du build
