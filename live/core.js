@@ -6,6 +6,7 @@ const BASE = global.OV_BASE || __dirname;
 const { LogChars } = require(path.join(BASE, 'logchars.js'));
 const PC = require(path.join(BASE, 'pobcode.js'));
 const TC = require(path.join(BASE, 'tradecheck.js'));
+const MR = require(path.join(BASE, 'marche.js'));
 const BF = require(path.join(BASE, 'buildfile.js'));
 const PL = require(path.join(BASE, 'bulle.js'));
 const OV_ROOT = global.OV_ROOT || require('path').join(require('electron').app.getPath('documents'), 'Overlay Deadeye');
@@ -100,28 +101,35 @@ const CUR = { exalted: 'exalted orb', divine: 'divine orb', chaos: 'chaos orb', 
 async function tfetch(url, opt) { const f = net && net.fetch ? net.fetch : fetch; const r = await f(url, { ...opt, headers: { ...TH, ...((opt || {}).headers || {}) } }); if (!r.ok) { let b = ''; try { b = (await r.text()).slice(0, 200); } catch (e) {} throw new Error('trade ' + r.status + ' ' + b); } return r.json(); }
 async function loadTradeStats() {
   if (tradeStats) return tradeStats;
-  const f = path.join(app.getPath('userData'), 'trade-stats.json');
+  const f = path.join(app.getPath('userData'), 'trade-stats-2.json');
   try { const c = JSON.parse(fs.readFileSync(f, 'utf8')); if (Date.now() - c.at < 7 * 86400000) return (tradeStats = c.map); } catch (e) {}
   const j = await tfetch(TRADE + '/data/stats');
   const map = {};
-  for (const g of j.result || []) for (const e of g.entries || []) { if (!/^(explicit|implicit|rune|desecrated|fractured|pseudo)\./.test(e.id)) continue; const k = g.id + '|' + e.text.toLowerCase().replace(/\+#/g, '#'); if (!map[k]) map[k] = e.id; }
+  for (const g of j.result || []) for (const e of g.entries || []) { if (!/^(explicit|implicit|rune|desecrated|fractured|pseudo|sanctum|enchant)\./.test(e.id)) continue; const k = g.id + '|' + e.text.toLowerCase().replace(/\+#/g, '#'); if (!map[k]) map[k] = e.id; }
   try { fs.writeFileSync(f, JSON.stringify({ at: Date.now(), map })); } catch (e) {}
   return (tradeStats = map);
 }
 const tradeCats = () => { try { const g = (tradeMeta.filters || []).flatMap(x => x.filters || []).find(f => f.id === 'category'); return g.option.options.map(o => o.id).filter(Boolean); } catch (e) { return null; } };
+// recherche pour n'importe quel objet : armes, armures, bijoux, gemmes et uniques d'un côté, tout le reste de l'autre
+async function planFor(text) {
+  const map = await loadTradeStats(); if (TC.known(text)) return TC.build(text, map, tradeCats());
+  await loadMeta(); return MR.build(text, map, tradeMeta.items.filter(x => !x.n).map(x => x.t));
+}
 // prix réel : annonces du site trade qui ressemblent à l'objet (une recherche par appui, jamais au survol)
 async function priceRare(it) {
   if (Date.now() < tradeBusyUntil) return { kind: 'busy' };
   tradeBusyUntil = Date.now() + 6000;
-  const B = TC.build(it.text, await loadTradeStats(), tradeCats());
-  if (B.err) return { kind: B.err };
+  const B = await planFor(it.text);
+  if (B.err) return { kind: B.err, miss: B.miss };
   const ask = q => tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
   let q = B.q, loose = false, s = await ask(q);
   let steps = 0;
-  while ((s.result || []).length < 3 && steps < 2) { const l = TC.loosen(q); if (!l) break; steps++; await new Promise(r => setTimeout(r, 1300)); const n = await ask(l); if (!(n.result || []).length) { q = l; continue; } s = n; q = l; loose = true; }
+  // autres objets : on élargit seulement s'il n'y a aucune annonce, et on dit ce qui a été comparé
+  let ai = 0; while (B.alts && !(s.result || []).length && ai < B.alts.length - 1) { await new Promise(r => setTimeout(r, 1500)); q = B.alts[++ai]; s = await ask(q); }
+  while (!B.alts && (s.result || []).length < 3 && steps < 2) { const l = TC.loosen(q); if (!l) break; steps++; await new Promise(r => setTimeout(r, 1300)); const n = await ask(l); if (!(n.result || []).length) { q = l; continue; } s = n; q = l; loose = true; }
   const forge = B.forge && (q.query.stats.find(x => x.type === 'and') || { filters: [] }).filters.some(f => !f.disabled);
   const url = TC.url(LEAGUE(), q, B.off), ids = (s.result || []).slice(0, 10);
-  const ex = { forge, hadForge: B.forge, rune: B.rune };
+  const ex = { forge, hadForge: B.forge, rune: B.rune, note: B.notes ? B.notes[ai] : undefined, miss: B.miss && B.miss.length ? B.miss : undefined };
   if (!ids.length) return { kind: 'trade', n: 0, total: s.total || 0, used: B.used, url, ...ex };
   const f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + s.id);
   const L = (f.result || []).map(r => r && r.listing && r.listing.price).filter(Boolean).map(p => { const nm = CUR[p.currency] || p.currency; const d = prices.byName[nm]; return { p, ex: p.currency === 'exalted' ? p.amount : d != null ? p.amount * d * prices.exalted : null }; }), vals = L.map(x => x.ex).filter(v => v != null).sort((a, b) => a - b);
@@ -141,7 +149,7 @@ function tradeFor(it) {
 // ouvre le marché dans le navigateur, filtres déjà remplis ; la personne garde la main sur le site
 let openOnUp = false;
 async function openMarket(it) {
-  try { const B = TC.build(it.text, await loadTradeStats(), tradeCats()); if (B.err) { lastItem = { ...lastItem, trade: { kind: B.err } }; return send(); }
+  try { const B = await planFor(it.text); if (B.err && !B.q) { lastItem = { ...lastItem, trade: { kind: B.err } }; return send(); }
     const u = (it.trade && it.trade.url) || TC.url(LEAGUE(), B.q, B.off); dbg('marché ouvert (' + u.length + ' car.)'); shell.openExternal(u); }
   catch (e) { dbg('marché erreur ' + e.message); lastItem = { ...lastItem, trade: { kind: 'err', err: e.message } }; send(); }
 }
@@ -198,9 +206,11 @@ setInterval(async () => { const f = path.join(OV_ROOT, 'test-amelioration.txt');
   if (/^\s*\[/.test(t)) { try { const map = await loadTradeStats(); dbg('TEST profils : stats inconnues du site : ' + (Object.entries(require(path.join(BASE, 'app', 'profil.js')).STAT).filter(([, v]) => !map[v[0]]).map(([k]) => k).join(' ') || 'aucune')); for (const x of JSON.parse(t)) { testAttr = x.attr || null; const r = await upgradeSearch(x.slot, x.prof, x.text || ''); testAttr = null; dbg('TEST profil ' + x.nom + ' ' + x.slot + ' → ' + JSON.stringify(r)); await new Promise(k => setTimeout(k, 7000)); } } catch (e) { dbg('TEST profils erreur ' + e.message); } return; }
   dbg('TEST amélioration niv ' + state.charLevel + ' attributs ' + JSON.stringify(attrFor('arme')) + ' profil ' + JSON.stringify(lastProf)); ipcMain.emit('diag', {});
   for (const sl of t.trim().split(/\s+/)) { if (!(sl in TCAT)) continue; try { const r = await upgradeSearch(sl, lastProf || {}); dbg('TEST amélioration ' + sl + ' → ' + JSON.stringify(r)); } catch (e) { dbg('TEST amélioration erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
+// auto-test : test-meta.txt déposé → écrit à côté les listes du site (stats, objets, filtres)
+setInterval(async () => { const f = path.join(OV_ROOT, 'test-meta.txt'); if (!fs.existsSync(f)) return; try { fs.unlinkSync(f); await loadMeta(); fs.writeFileSync(path.join(OV_ROOT, 'test-meta.json'), JSON.stringify({ map: await loadTradeStats(), items: tradeMeta.items, filters: tradeMeta.filters })); dbg('TEST meta écrite'); } catch (e) { dbg('TEST meta erreur ' + e.message); } }, 2000);
 // auto-test : test-trade.txt déposé → construit la recherche, la lance et note le résultat
 setInterval(async () => { const f = path.join(OV_ROOT, 'test-trade.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; }
-  for (const x of t.split('=====')) { try { const B = TC.build(x.trim(), await loadTradeStats(), tradeCats()); dbg('TEST marché ' + JSON.stringify(B.q || B)); const r = await priceRare({ text: x.trim() }); dbg('TEST marché → ' + JSON.stringify(r)); } catch (e) { dbg('TEST marché erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
+  for (const x of t.split('=====')) { try { const B = await planFor(x.trim()); dbg('TEST marché ' + JSON.stringify(B.q || B)); const r = await priceRare({ text: x.trim() }); dbg('TEST marché → ' + JSON.stringify(r)); } catch (e) { dbg('TEST marché erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
 // ---- Achat malin : objets du trade qui améliorent un emplacement pour un budget ----
 const TCAT = { arme: '', carquois: '', casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
 const TPOB = { arme: 'Weapon 1', carquois: 'Weapon 2', casque: 'Helmet', torse: 'Body Armour', gants: 'Gloves', bottes: 'Boots', amulette: 'Amulet', anneau1: 'Ring 1', anneau2: 'Ring 2', ceinture: 'Belt' };
@@ -375,17 +385,20 @@ setInterval(async () => {
   catch (e) { dbg('TEST erreur ' + e.message); }
   try { if (!tradeMeta) { const fi = await tfetch(TRADE + '/data/filters'); dbg('TEST meta filtres ' + (fi.result || []).length); } else dbg('TEST meta déjà chargée'); } catch (e) { dbg('TEST meta erreur ' + e.message); }
 }, 3000);
+async function loadMeta() {
+  if (!tradeMeta) {
+    const fcache = path.join(app.getPath('userData'), 'trade-meta.json');
+    try { const c = JSON.parse(fs.readFileSync(fcache, 'utf8')); if (Date.now() - c.at < 3 * 86400000) tradeMeta = c.m; } catch (err) {}
+    if (!tradeMeta) {
+      const [fi, it, st] = [await tfetch(TRADE + '/data/filters'), await tfetch(TRADE + '/data/items'), await tfetch(TRADE + '/data/stats')];
+      tradeMeta = { filters: fi.result, items: (it.result || []).flatMap(g => (g.entries || []).map(x => ({ n: x.name || '', t: x.type, x: x.text || '', g: g.id }))), stats: (st.result || []).filter(g => g.id !== 'sanctum').map(g => ({ id: g.id, label: g.label, e: (g.entries || []).map(x => [x.id, x.text, x.option ? x.option.options.map(o => [o.id, o.text]) : null]) })) };
+      try { fs.writeFileSync(fcache, JSON.stringify({ at: Date.now(), m: tradeMeta })); } catch (err) {}
+    }
+  }
+}
 ipcMain.on('trade-meta', async e => {
   try {
-    if (!tradeMeta) {
-      const fcache = path.join(app.getPath('userData'), 'trade-meta.json');
-      try { const c = JSON.parse(fs.readFileSync(fcache, 'utf8')); if (Date.now() - c.at < 3 * 86400000) tradeMeta = c.m; } catch (err) {}
-      if (!tradeMeta) {
-        const [fi, it, st] = [await tfetch(TRADE + '/data/filters'), await tfetch(TRADE + '/data/items'), await tfetch(TRADE + '/data/stats')];
-        tradeMeta = { filters: fi.result, items: (it.result || []).flatMap(g => (g.entries || []).map(x => ({ n: x.name || '', t: x.type, x: x.text || '', g: g.id }))), stats: (st.result || []).filter(g => g.id !== 'sanctum').map(g => ({ id: g.id, label: g.label, e: (g.entries || []).map(x => [x.id, x.text, x.option ? x.option.options.map(o => [o.id, o.text]) : null]) })) };
-        try { fs.writeFileSync(fcache, JSON.stringify({ at: Date.now(), m: tradeMeta })); } catch (err) {}
-      }
-    }
+    await loadMeta();
     e.sender.send('trade-meta', tradeMeta);
   } catch (err) { dbg('meta erreur ' + err.message); e.sender.send('trade-meta', { err: err.message }); }
 });
@@ -461,7 +474,7 @@ function pollClip() {
     if (/Uncut (?:Skill|Spirit|Support) Gem/.test(t) && !(po || nm === 'price')) { lastItem = { ...lastItem, uncut: true }; send(); if (win) { reveal(); win.webContents.send('show-tab', 'gemmes'); } return; }
     if (po || nm === 'price') {
       addLoot(t, lastItem.price); send();
-      if (lastItem.price && lastItem.price.kind === 'none' && lastItem.price.rar === 'Rare') {
+      if (!lastItem.price || lastItem.price.kind !== 'ok' && (lastItem.price.rar === 'Rare' || !TC.known(t) || lastItem.price.kind === 'unknown')) {
         tradeFor(lastItem);
       }
     }
