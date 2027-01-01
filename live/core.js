@@ -618,7 +618,7 @@ function handSlot(cls, second, auto, want) {
   if (want && MN.hand(want)) sl = want;
   else if (MN.isW(cls)) {
     const off = !MN.TWO.test(cls) && cls !== 'Spears' || gb && MN.BIG.test(cls);
-    if (second && off) sl = O; else if (auto && itemName(I[A]) !== itemName(lastItem.text) && itemName(I[O]) === itemName(lastItem.text)) sl = O;
+    if (second && off && (!I[A] || MN.fits(MN.clsOf(I[A]), cls, gb))) sl = O; else if (auto && itemName(I[A]) !== itemName(lastItem.text) && itemName(I[O]) === itemName(lastItem.text)) sl = O;
     else if (auto && off && I[A] && !I[O] && itemName(I[A]) !== itemName(lastItem.text) && (weapOf(cfg.curChar).off || (lastProf || {}).off) === cls) sl = O;   // build à deux armes, main secondaire encore vide
   }
   // comme en jeu : une arme à deux mains fait lâcher l'autre main, et l'inverse
