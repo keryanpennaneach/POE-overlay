@@ -13,6 +13,22 @@ Ce guide vaut pour les trois membres de l'équipe et pour leur Claude.
 5. **Chaque changement laisse une note de patch** dans `patchs/`, pour savoir qui a changé quoi.
 6. **Rien de privé dans le dépôt**, car il est public : pas de mot de passe, de cookie, de clé, d'adresse e-mail, de `Client.txt` ni de chemin avec ton nom Windows.
 
+## Où on se parle
+
+Chaque chose a une seule place. On peut discuter ailleurs (Discord, en vocal), mais ce qui compte finit ici, sinon le troisième et les Claude ne le savent pas.
+
+| Quoi | Où |
+| --- | --- |
+| Un bug | Issue « Problème » |
+| Un retour après avoir joué, une idée | Issue « Retour de jeu ou idée », sans personne assignée |
+| Qui fait quoi | Les [issues assignées](https://github.com/keryanpennaneach/POE-overlay/issues?q=is%3Aissue+is%3Aopen+assignee%3A*) : pas d'autre liste à tenir |
+| Un avis sur un changement | La pull request concernée |
+| Un choix qui engage tout le monde | Une issue, puis une ligne dans [`DECISIONS.md`](DECISIONS.md) |
+
+- **Une idée n'est pas une tâche.** Chacun met 👍 ou 👎 sur l'issue. Celui qui veut la faire se l'assigne.
+- **Pour décider, deux avis sur trois suffisent.** Si personne n'est d'accord, on garde ce qui existe.
+- **Un sujet par issue**, et on ferme celles qu'on ne fera pas, avec une phrase pour dire pourquoi.
+
 ## Faire un changement
 
 **On ne relit que ce qui a changé.** Si `main` n'a pas bougé depuis ta dernière lecture, inutile de relire les règles, les notes ou le code que tu connais.
@@ -46,6 +62,7 @@ git switch -c craft-budget-max origin/main
 Donne-lui un nom court qui dit le sujet. Les branches `claude/...` créées par Claude conviennent aussi.
 
 ### 3. Commits et push
+- Vise petit : une branche qui dure plus de deux ou trois jours finit en conflit. Découpe, et termine une tâche avant d'en réserver une autre.
 - Un commit = un changement qui se comprend seul. Message en français : `Zone : ce qui change`, par exemple `Craft : budget max dans la currency choisie`.
 - Pousse souvent, pour que les autres voient où tu en es : `git push -u origin craft-budget-max`.
 - Jamais de `push --force` sur la branche de quelqu'un d'autre.
@@ -63,9 +80,11 @@ python outils/publier.py --verifier
 ```
 - En cas de conflit, garde le travail des deux. Si tu hésites, demande à l'auteur de l'autre partie.
 - Essaie l'overlay en jeu (voir ci-dessous), ou écris clairement que ce n'est pas testé.
+- Écris dans la description comment l'essayer en deux ou trois étapes, avec une capture si l'écran change.
 
 ### 6. Valider et fusionner
-- Un autre membre lit, essaie si possible, puis approuve.
+- Un autre membre lit, essaie si possible, puis approuve. Essaie de répondre dans les deux jours, même juste « je regarde ce week-end ».
+- Dans un avis, dis ce qui est **bloquant** (à corriger avant la fusion) et ce qui est une **idée** (au choix de l'auteur). On parle du changement, pas de la personne.
 - Juste avant de fusionner, récupère encore `main`. S'il a bougé, refais comme avant l'ouverture de la pull request.
 - L'approbation reste valable si `main` s'ajoute sans conflit et que rien d'autre ne change. S'il a fallu régler un conflit ou modifier le code, redemande-la.
 - Fusionne avec **Squash and merge**, puis supprime la branche.
@@ -87,7 +106,7 @@ La branche doit avoir la même version que `main`. Sinon `LANCER.bat` remplace s
 Fusionner ne suffit pas : ceux qui ont déjà l'overlay ne reçoivent rien tant qu'une version n'est pas publiée.
 
 1. Vérifie qu'aucune autre publication n'est ouverte, puis réserve-la avec une issue « Publier la version 1.13 ».
-2. Depuis un `main` à jour qui a été essayé en jeu, crée la branche `version-1.13`.
+2. Essaie en jeu un `main` à jour avec la liste ci-dessous, puis crée la branche `version-1.13`.
 3. Lance `python outils/publier.py 1.13`. Le script écrit la version, refait le zip et sa somme de contrôle.
 4. Ouvre une pull request « Version 1.13 : résumé » qui ne contient que ça. Sa description résume les notes de patch ajoutées depuis la version précédente, avec leurs auteurs. Pour les lister (avant d'enregistrer la nouvelle version) :
    ```
@@ -96,6 +115,15 @@ Fusionner ne suffit pas : ceux qui ont déjà l'overlay ne reçoivent rien tant 
    ```
    Une publication n'a pas besoin de sa propre note.
 5. Si une autre pull request est fusionnée entre-temps, fusionne `main` dans la branche et relance le script.
+
+6. Après la fusion, lance `LANCER.bat` sur une installation de la version précédente : elle doit se mettre à jour et s'ouvrir.
+
+**À essayer en jeu avant de publier** (coche dans la pull request, et dis ce que tu n'as pas pu faire) :
+- [ ] L'overlay s'ouvre, reconnaît le perso et la zone
+- [ ] Pavé numérique : 0 (appli), 1 (équiper), 2 (comparer), 3 (prix)
+- [ ] Alt maintenu sur un objet : la bulle s'affiche
+- [ ] Les pages Craft et marché s'ouvrent
+- [ ] Ce que les notes de patch marquent « pas testé en jeu »
 
 Ne modifie jamais `mise-a-jour/` à la main.
 
@@ -109,6 +137,7 @@ Ne modifie jamais `mise-a-jour/` à la main.
 | `live/filtre/` | Base du filtre de loot |
 | `outils/lancer.ps1` | Installation et mise à jour, lancé par `LANCER.bat` |
 | `outils/publier.py` | Vérification et publication (Python 3, et Node pour vérifier la syntaxe) |
+| `DECISIONS.md` | Les choix qui engagent tout le monde, et pourquoi |
 | `patchs/` | Une note par changement : auteur, effets, risques, comment annuler |
 | `mise-a-jour/` | La version publiée, créée par le script |
 | `installation/` | Le programme Electron et Path of Building, 145 Mo : n'y touche que si c'est l'objet de la tâche |

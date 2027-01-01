@@ -8,7 +8,7 @@
 Rien : le code de l'overlay ne change pas.
 
 ## Fichiers touchés
-`CONTRIBUTING.md`, `CLAUDE.md`, `README.md`, `.github/`, `outils/publier.py`, `patchs/`
+`CONTRIBUTING.md`, `CLAUDE.md`, `DECISIONS.md`, `README.md`, `.github/`, `outils/publier.py`, `patchs/`
 
 ## Risques
 `outils/publier.py` fabrique désormais le zip de mise à jour. S'il se trompe, `LANCER.bat` affiche « Mise à jour non installée » et garde l'ancienne version, ou l'overlay ne s'ouvre pas après la mise à jour.
