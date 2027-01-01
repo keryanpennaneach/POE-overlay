@@ -118,7 +118,7 @@
     ['.eqview [data-eqv=mine]', 'shield'], ['.eqview [data-eqv=diag]', 'trending-up'], ['.eqview [data-eqv=rec]', 'target'],
     ['.eqtabs [data-eqt=fiche]', 'scroll-text'], ['.eqtabs [data-eqt=craft]', 'hammer'],
     ['[data-stage=camp]', 'map'], ['[data-stage=maps]', 'route'], ['[data-stage=end]', 'trophy'],
-    ['.pkb [data-pk^=equip]', 'check'], ['.pkb [data-pk=compare]', 'scale'], ['.pkb [data-pk=market]', 'store'], ['.pkb [data-pk=url]', 'book-open'],
+    ['.pkb [data-pk^=equip]', 'check'], ['.pkb [data-pk=compare]', 'scale'], ['.pkb [data-pk=craft]', 'hammer'], ['.pkb [data-pk=market]', 'store'], ['.pkb [data-pk=url]', 'book-open'],
     ['.slot.empty[data-sl=arme]', 'sword'], ['.slot.empty[data-sl=carquois]', 'shield'], ['.slot.empty[data-sl=casque]', 'hard-hat'], ['.slot.empty[data-sl=torse]', 'shirt'], ['.slot.empty[data-sl=gants]', 'hand'], ['.slot.empty[data-sl=bottes]', 'footprints'], ['.slot.empty[data-sl^=anneau]', 'circle-dot'], ['.slot.empty[data-sl=amulette]', 'award'], ['.slot.empty[data-sl=ceinture]', 'minus'],
     ['.pkv.go', 'check'], ['.pkv.no', 'trending-down'], ['.pkv.gold', 'coins'], ['.pkv.wait', 'hourglass'], ['.pkv.mid', 'info'],
     ['.sesh>span', 'clock'], ['.zcombo small,.gboss2 .pk>small', 'swords'], ['.gboss2 .bo>small,.bossc h4', 'skull'], ['.gboss2 .sp>small', 'sparkles'], ['.ascc>small', 'crown'], ['.newchar>small', 'user'],

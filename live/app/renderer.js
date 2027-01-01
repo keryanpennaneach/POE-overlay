@@ -209,7 +209,7 @@ function render(s) {
   S0 = s;
   document.body.classList.toggle('move', !!s.moveMode);
   document.body.classList.toggle('alt', !!s.altDown && !s.moveMode);
-  $('tabSet').hidden = !s.moveMode;
+  $('tabSet').hidden = !s.moveMode; document.querySelectorAll('[data-pkset]').forEach(b => b.classList.toggle('on', b.dataset.pkset === (s.peekFix ? 'fixed' : 'mouse')));
   if (s.moveMode && tab !== 'set') showTab('set');
   if (!s.moveMode && tab === 'set') showTab('zone');
   if (document.activeElement !== $('league')) $('league').value = s.league || '';
@@ -711,7 +711,7 @@ function peekCard(s, li) {
   if (!vd[1]) vd = rar === 'Unique' ? ['mid', 'Unique sans prix connu'] : ['no', 'Rien d\'utile pour toi'];
   const wikiName = rar === 'Unique' || rar === 'Currency' || /Gem|Currency|Stackable|Omen|Rune|Essence/.test(cls) || !it.base ? it.name : it.base;
   const btn = (a, l, arg) => `<button data-pk="${a}"${arg ? ` data-arg="${esc(arg)}"` : ''}>${l}</button>`;
-  const btns = [slot && !same ? btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper') : '', slot === 'anneau1' && !same ? btn('equip2', 'Anneau 2') : '', slot && !same ? btn('compare', 'Comparer en détail') : '', canS ? btn('market', li.mkt ? 'Relâche Alt : le marché s\'ouvre' : 'Ouvrir le marché <kbd>4</kbd>') : '', wikiName ? btn('url', 'Wiki', 'https://poe2db.tw/us/' + encodeURIComponent(wikiName.replace(/ /g, '_'))) : '', btn('close', '✕')].join('');
+  const btns = [slot && !same ? btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper') : '', slot === 'anneau1' && !same ? btn('equip2', 'Anneau 2') : '', slot && !same ? btn('compare', 'Comparer en détail') : '', slot && /^(Normal|Magic|Rare)$/.test(rar) && !isUnid(t) && !/^Corrupted$/m.test(t) ? btn('craft', li.craft ? 'Craft suivi ✓' : 'Craft en cours <kbd>*</kbd>') : '', canS ? btn('market', li.mkt ? 'Relâche Alt : le marché s\'ouvre' : 'Ouvrir le marché <kbd>4</kbd>') : '', wikiName ? btn('url', 'Wiki', 'https://poe2db.tw/us/' + encodeURIComponent(wikiName.replace(/ /g, '_'))) : '', btn('close', '✕')].join('');
   return `<div class="pk"><header class="${RAR[rar] || ''}"><b>${esc(it.name)}</b>${it.base && it.base !== it.name ? `<span>${esc(it.base)}</span>` : ''}<small>${esc(cls)}</small></header><div class="pkv ${vd[0]}">${esc(vd[1])}</div>${info.map(x => `<p>${x}</p>`).join('')}${pxs}<div class="pkb">${btns}</div></div>`;
 }
 function cmpPopCard(s, li) {
@@ -721,11 +721,24 @@ function cmpPopCard(s, li) {
   const done = li.pinned ? '<div class="pkv go">✓ Équipé</div>' : '';
   return `<div class="pk pkc"><header><b>Comparaison</b><small>${esc(it.name)} · ${esc(it.base || it.cls)}</small></header>${done}${appCompare(s, items, li, s.charLevel || 1)}<div class="pkb">${li.pinned ? '' : btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper', 'main') + (slot === 'anneau1' ? btn('equip2', 'Anneau 2') : '')}${btn('close', 'Fermer')}</div></div>`;
 }
+let peekK = '', peekSent = '';
+const peekMeasure = () => { const root = document.getElementById('peekRoot'); if (!root || !peekK || !root.firstChild) return; const h = root.scrollHeight, m = h + '|' + peekK; if (m === peekSent) return; peekSent = m; window.ov.peekSize && window.ov.peekSize(h, peekK); };
 function renderPeek(s) {
   S0 = s; let root = document.getElementById('peekRoot');
-  if (!root) { root = document.createElement('div'); root.id = 'peekRoot'; document.body.appendChild(root); root.addEventListener('mouseover', () => window.ov.peekHover(true)); root.addEventListener('mouseleave', () => window.ov.peekHover(false)); }
-  const li = s.lastItem, h = li && li.cmpPop && li.compare ? cmpPopCard(s, li) : li && li.peek ? peekCard(s, li) : ''; if (h !== peekLast) { root.innerHTML = h; peekLast = h; requestAnimationFrame(() => window.ov.peekSize && window.ov.peekSize(root.offsetHeight)); }
+  if (!root) {
+    root = document.createElement('div'); root.id = 'peekRoot'; document.body.appendChild(root); root.addEventListener('mouseover', () => window.ov.peekHover(true)); root.addEventListener('mouseleave', () => window.ov.peekHover(false));
+    // glisser par le titre
+    let on = false; const end = () => { if (on) { on = false; document.body.classList.remove('drag'); window.ov.peekDrag(false); } };
+    root.addEventListener('pointerdown', e => { if (e.button || !e.target.closest('header') || e.target.closest('button')) return; e.preventDefault(); on = true; try { root.setPointerCapture(e.pointerId); } catch (x) {} document.body.classList.add('drag'); window.ov.peekDrag(true); });
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(n, end);
+  }
+  const li = s.lastItem, cmp = !!(li && li.cmpPop && li.compare), card = cmp ? cmpPopCard(s, li) : li && li.peek ? peekCard(s, li) : '';
+  const h = card.replace('</header>', () => `<div class="pkm">${(cmp ? s.cmpMoved : s.peekFix) ? `<button data-pk="auto" title="${cmp ? 'Revenir à la place d\'origine' : 'Revenir à côté de la souris'}">Place auto</button>` : ''}<i title="Glisse le titre pour déplacer la bulle">⠿</i></div></header>`);
+  peekK = li ? li.at + (cmp ? 'c' : '') : ''; root.style.width = cmp ? '620px' : '380px';
+  if (h !== peekLast) { root.innerHTML = h; root.scrollTop = 0; peekLast = h; if (root.firstElementChild && window.ResizeObserver) { peekRO && peekRO.disconnect(); peekRO = new ResizeObserver(peekMeasure); peekRO.observe(root.firstElementChild); } }
+  setTimeout(peekMeasure, 0);   // après l'habillage des icônes
 }
+let peekRO = null;
 document.addEventListener('click', e => { const b = e.target.closest('[data-pk]'); if (!b) return; e.stopPropagation(); window.ov.peekAct(b.dataset.pk, b.dataset.arg); }, true);
 window.BUILDUI && window.BUILDUI.onNew(() => { window.__bId = null; if (!S0 || !S0.keys) return; applyBuild(S0.build, S0.charLevel); if (!PEEK) render(S0); });
 window.ov.onState(st => { window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st); });
@@ -741,6 +754,9 @@ function goCompare() {
 window.ov.onShowTab && window.ov.onShowTab(t => {
   if (t === 'stuff') { showTab('stuff'); cmpJump = Date.now(); if (goCompare()) cmpJump = 0; return; }
   if (t === '#retour') return showTab(tab);   // retour dans le jeu : la fenêtre reprend la taille de l'onglet ouvert
+  if (t === '#craft') {   // là où se trouve « Craft en cours » : page Craft de l'appli, onglet Stuff du jeu
+    if (!S0 || !S0.appMode) { showTab('stuff'); setTimeout(() => { const el = document.querySelector('#p-stuff .clive'); if (el) el.scrollIntoView({ block: 'start' }); }, 120); return; }
+    appPage = 'craft'; appJeu = false; appCache.main = null; appCache.nav = null; renderApp(S0, S0.charLevel || 1); setTimeout(() => { const el = document.querySelector('#appMain .clivebox'); if (el) el.scrollIntoView({ block: 'start' }); }, 150); return; }
   if (t === '#build') { const b = document.querySelector('#appNav [data-bf=show]'); if (b) b.click(); return; }
   if (t !== '#markzone') return showTab(t);
   const s = S0, here = norm(s.zone);
@@ -760,6 +776,7 @@ function applyAlpha(a) {
 let alphaSet = false;
 function applyZoom(z) { z = +z || 1; document.documentElement.style.setProperty('--z', z); if (document.activeElement !== $('opZ')) $('opZ').value = z; $('vZ').textContent = Math.round(z * 100) + ' %'; $('vBg').textContent = Math.round($('opBg').value * 100) + ' %'; $('vTx').textContent = Math.round($('opTx').value * 100) + ' %'; }
 $('opZ').oninput = () => { applyZoom($('opZ').value); window.ov.setZoom && window.ov.setZoom(+$('opZ').value); };
+document.querySelectorAll('[data-pkset]').forEach(b => b.onclick = () => window.ov.peekSet && window.ov.peekSet(b.dataset.pkset));
 $('setBtn').onclick = () => window.ov.moveOn && window.ov.moveOn();
 document.querySelectorAll('[data-place]').forEach(b => b.onclick = () => window.ov.place && window.ov.place(b.dataset.place));
 document.addEventListener('click', e => { if (e.target.closest('[data-moveon]')) window.ov.moveOn && window.ov.moveOn(); });
@@ -1220,13 +1237,7 @@ function craftAdvice(s, slot, text, lv) {
 }
 // pour « Craft en cours » (craft.js) : à quelle pièce portée comparer, et le chemin conseillé
 window.CP_SLOT = (s, li) => { const c = ((/^Item Class: (.+)$/m.exec(li.text || '') || [])[1] || '').trim(), x = li.pob && li.pob.length ? bestSlot(li) : null; return x ? SLOTN2[x.slot] : (SLOTC[c] || [])[0]; };
-window.CP_PLAN = (s, text, slot) => window.CRAFTP.plan(text, cpOpt(s, slot, (s.items || {})[slot]));
-// page Craft : le dernier objet lu en jeu (bleu surtout), et comment l'améliorer
-function dropCraft(s) {
-  const li = s.lastItem, t = li && !li.pinned && /^Rarity: (Normal|Magic|Rare)/m.test(li.text || '') ? li.text : '', cls = (/^Item Class: (.+)$/m.exec(t) || [])[1], slot0 = (SLOTC[(cls || '').trim()] || [])[0], I = s.items || {};
-  const x = li && li.pob && li.pob.length ? bestSlot(li) : null, slot = x ? SLOTN2[x.slot] : slot0, h = slot ? pathsHtml(s, t, slot, I[slot], 'full') : '', n = h ? window.ITEMS.parseItem(t) : null;
-  return `<section class="cdrop"><h3>Améliorer un drop</h3>${h ? `<p class="cdn"><b class="${RAR[(/^Rarity: (\w+)/m.exec(t) || [])[1]] || ''}">${esc(n.name)}</b>${I[slot] ? `comparé à ${SLW[slot] || 'ta pièce'}` : 'emplacement vide'}</p>${h}` : '<p class="cnote">En jeu, survole un objet bleu et appuie sur <kbd>2</kbd> : tu verras ici s\'il vaut le coup et comment le crafter.</p>'}</section>`;
-}
+window.CP_OPT = (s, slot) => cpOpt(s, slot, (s.items || {})[slot]);
 function buyPanel(s, slot) {
   const T = s.trade || {}, R = (T.res || {})[slot];
   const SL = { arme: 'arme', carquois: 'carquois', casque: 'casque', torse: 'torse', gants: 'gants', bottes: 'bottes', amulette: 'amulette', anneau1: 'anneau', anneau2: 'anneau', ceinture: 'ceinture' };
@@ -1588,7 +1599,7 @@ function appJeuPage(s) {
   return `<div class="jeu2"><section class="jz"><h3>${esc(s.zone || 'En attente du jeu…')}</h3><div class="gamecopy">${z}</div></section><section class="ja"><h3>Feuille de route${S ? `<small>niv. ${lv} · vise ${esc(S.R.lv)}</small>` : ''}</h3>${roadmap(s, info)}</section><button class="jmore" data-jmore="1">${jMore ? '▴ Masquer' : '▾ Combos et session'}</button>${more}</div>`;
 }
 function renderApp(s, lv) {
-  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? dropCraft(s2) + window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
+  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
   // on ne réécrit l'écran que si son contenu a changé : sinon les clics en cours sont perdus
   const V = appJeu ? null : viewed(s), vs = V && VIEWP.includes(appPage) ? viewState(s, V) : null;
   const nav = `<div class="brand"><b>${esc(s.charName || 'Aucun perso')}</b><span>${esc(buildName())} · niveau ${lv}</span></div>` + APP_PAGES.map(([id, n]) => `<button data-ap="${id}" class="${appPage === id && !appJeu ? "on" : ""}">${n}</button>`).join('') + `<button data-sync="go" class="setb syb" title="Ouvre ta page poe.ninja : clique sur Copy PoB code, l\'overlay lit le reste">${s.sync && s.sync.kind === 'busy' ? 'Lecture du code…' : syncOld(s) ? `⚠ Mon perso sur poe.ninja (code du niv. ${s.syncLv})` : '⟳ Mon perso sur poe.ninja'}</button>` + '<button data-bf="show" class="setb" title="Choisir un build, ou en ajouter un depuis Mobalytics">◆ Changer de build</button>' + '<button data-moveon="1" class="setb" title="Déplacer l\'overlay, taille, transparence">⚙ Réglages <kbd>F8</kbd></button><button data-ap="#exit" class="exit" title="Échap ou 0">← Jeu</button><button data-quit="1" class="quit" title="Ferme l\'overlay">✕ Quitter</button>';

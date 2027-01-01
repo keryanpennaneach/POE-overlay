@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('ov', {
   upgradeMarket: (sl, p) => ipcRenderer.send('upgrade-market', sl, p), setWeap: (k, c) => ipcRenderer.send('set-weap', k, c),
   itemValue: sl => ipcRenderer.send('item-value', sl),
   wantIcon: b => ipcRenderer.send('want-icon', b),
+  curImg: l => ipcRenderer.send('cur-img', l), onCurImg: fn => ipcRenderer.on('cur-img', (e, u, f) => fn(u, f)),
   appMode: (on, t) => ipcRenderer.send('app-mode', on, t), appMax: () => ipcRenderer.send('app-max'),   // appWin
   copyText: t => ipcRenderer.send('copy-text', t),
   pobGuide: g => ipcRenderer.send('pob-guide', g),
@@ -41,5 +42,6 @@ contextBridge.exposeInMainWorld('ov', {
   setBuild: (name, id) => ipcRenderer.send('set-build', name, id),
   peekAct: (a, arg) => ipcRenderer.send('peek-act', a, arg),
   peekHover: on => ipcRenderer.send('peek-hover', on),
-  peekSize: h => ipcRenderer.send('peek-size', h),
+  peekSize: (h, k) => ipcRenderer.send('peek-size', h, k),
+  peekDrag: on => ipcRenderer.send('peek-drag', on), peekSet: m => ipcRenderer.send('peek-set', m),
 });
