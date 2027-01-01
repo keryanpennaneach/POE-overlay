@@ -17,12 +17,14 @@
     const e = k => (F.eg[k] || [])[0], FR = window.PROFIL.FR, w = ((cur() || {}).w || []).map(x => FR[x[0]]).find(Boolean) || 'Arme', lo = { small: 'Écrit en petit dans les maps', hide: 'Caché dans les maps', base: 'Laissé au filtre de départ' }[F.opt.low], has = {};
     const ok = F.units.length && !F.opt.off, S = ok ? F.opt.n * (F.units.find(x => x[0] === F.opt.cur) || [0, 1])[1] : 0;
     F.units.forEach((u, i) => { const up = F.units[i - 1]; has[u[0]] = !up || up[1] > S; });   // palier entièrement sous le seuil : jamais utilisé
+    // seuil au milieu d'un palier (3 Exalted) : la ligne et l'exemple partent du seuil, pas du palier
+    const worth = (c, ex, sub) => { const i = F.units.findIndex(u => u[0] === c), mid = S > F.units[i][1] * 1.005, v = mid ? price(S).replace(/ ex$/, ' Exalted').replace(/ chaos$/, ' Chaos').replace(/ div$/, ' Divine') : '1 ' + CN[c], up = F.units[i - 1]; return [c, `Vaut ${v} ou plus`, sub || `Entre ${v} et 1 ${CN[up[0]]}.`, mid ? (e(c) || ['Objet cher'])[0] : ex]; };
     return [
       ['bt', 'Pour ton build : ramasse', 'Arme rare, base ou unique du guide, bijou rare de haut palier.', w + ' rare'],
       ['bm', 'Pour ton build : utile', 'Arme bleue, armure rare du bon type, bijou rare, sockets de gemmes.', 'Casque rare'],
       ['bl', 'Pour ton build : à crafter', 'Arme blanche, armure bleue du bon type, base du guide.', w + ' blanche'],
       ['gm', 'Gemmes brutes', 'Seulement celles encore utiles pour la zone où tu es.', 'Uncut Skill Gem'],
-      ...(ok ? [['div', 'Vaut 1 Divine ou plus', 'Monnaies, runes, gemmes, tablettes, uniques.', 'Divine Orb'], ...(has.ch ? [['ch', 'Vaut 1 Chaos ou plus', 'Entre 1 Chaos et 1 Divine.', 'Chaos Orb']] : []), ...(has.ex ? [['ex', 'Vaut 1 Exalted ou plus', 'Entre 1 Exalted et 1 Chaos.', 'Exalted Orb']] : []), ...(S < 0.995 ? [['mn', 'Au-dessus de ton seuil', 'Moins de 1 Exalted, mais plus que ton seuil.', (e('mn') || ['Petite monnaie'])[0]]] : []),
+      ...(ok ? [worth('div', 'Divine Orb', 'Monnaies, runes, gemmes, tablettes, uniques.'), ...(has.ch ? [worth('ch', 'Chaos Orb')] : []), ...(has.ex ? [worth('ex', 'Exalted Orb')] : []), ...(S < 0.995 ? [['mn', 'Au-dessus de ton seuil', 'Moins de 1 Exalted, mais plus que ton seuil.', (e('mn') || ['Petite monnaie'])[0]]] : []),
         ['un', 'Unique au-dessus de ton seuil', 'Tous les uniques possibles sur cette base dépassent ton seuil.', (e('un') || ['', 0, 0, 'Unique'])[3]], ['uv', 'Unique à identifier', 'Plusieurs uniques partagent cette base : il peut valoir très cher, ou presque rien.', (e('uv') || ['', 0, 0, 'Unique'])[3]],
         ['lo', 'Sous ton seuil', lo + '. Pendant la campagne, rien n\'est caché à cause du prix.', (e('lo') || ['Petite monnaie'])[0]]] : []),
     ];
@@ -55,6 +57,7 @@
   function status(s) {
     const box = (c, t, d, b) => `<section class="flst ${c}"><div><b>${t}</b><p>${d}</p></div>${b || ''}</section>`, name = esc(F.f.replace(/\.filter$/i, ''));
     if (!F.f) return s.charClass ? box('', F.err ? 'Filtre pas encore écrit' : 'Pas encore de filtre pour ce build', F.err === 'nodir' ? 'Dossier du jeu introuvable : lance le jeu une fois.' : F.err ? 'L\'écriture a échoué. Réessaie, ou regarde debug.txt.' : 'Ce build n\'a pas de fichier de guide. Je peux faire un filtre d\'après ton arme et ta classe.', `<button class="go" data-flstd="${esc(F.id)}">Créer mon filtre</button>`) : box('', 'Aucun perso reconnu', 'Lance le jeu : le filtre se crée avec ton perso.');
+    if (F.st === 'gone') return box('warn', 'Le fichier du filtre a été effacé', `« ${name} » n'est plus dans le dossier du jeu.`, `<button class="go" data-flstd="${esc(F.id)}">Refaire</button>`);
     if (F.st === 'pick') return box('warn', 'Choisis ce filtre dans le jeu', `Options, filtre d'objets, puis « ${name} ».`);
     if (F.st === 'bad') return box('warn', 'Le jeu n\'a pas accepté ce filtre', 'Il garde l\'ancien. Recharge-le une fois. Si ça recommence, préviens la personne qui t\'a donné l\'overlay.');
     if (F.st === 'reload') return box('warn', 'Recharge le filtre dans le jeu', STEPS, '<button data-fllu="1">C\'est fait</button>');

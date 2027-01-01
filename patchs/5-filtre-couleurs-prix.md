@@ -10,7 +10,7 @@
 - Valeur minimum au choix : 1 Exalted (par défaut), 1 Chaos, 1 Divine ou un montant libre. En dessous, dans les maps : en petit (par défaut), caché, ou comme le filtre de départ. Pendant la campagne, rien n'est caché à cause du prix.
 - Couleurs, faisceau et son réglables par catégorie, avec retour à l'origine. La légende suit.
 - Les prix sont ceux de poe.ninja, déjà chargés par l'overlay toutes les 30 min : aucune requête en plus. Un objet sans prix fiable garde l'affichage du filtre de départ.
-- Un rappel apparaît quand il faut recharger le filtre dans le jeu. L'overlay n'appuie sur rien.
+- Un rappel apparaît quand il faut recharger le filtre dans le jeu. L'overlay n'appuie sur rien. Après la flèche ronde, il faut cliquer sur « C'est fait » : le jeu ne dit pas qu'il a relu le même filtre.
 - Sans fichier de guide, un bouton permet de créer un filtre d'après l'arme et la classe.
 
 ## Fichiers touchés
@@ -18,6 +18,9 @@
 - `live/app/filtreui.js` (nouveau) : la page et le rappel.
 - `live/poser.js`, `live/app/pose.js` : paliers et écriture du filtre.
 - `live/core.js`, `live/preload.js`, `live/app/buildui.js`, `live/app/renderer.js`, `live/app/index.html`, `live/app/theme.css`, `live/app/icons.js` : branchement et affichage.
+
+## Fichier écrit en plus
+`filtre-prix.json`, dans le dossier de réglages de l'overlay (`%APPDATA%`) : les derniers prix publics, pour avoir un filtre juste dès le lancement. Rien de privé.
 
 ## Risques
 - Une seule ligne fausse empêche le jeu de charger un filtre. L'overlay contrôle chaque ligne avant d'écrire : en cas de doute il retire la partie prix, ou n'écrit rien. Si le jeu refuse quand même, la page Filtre le dit.
@@ -29,4 +32,4 @@
 Rien de ce filtre n'a été chargé dans le vrai jeu : ni la syntaxe, ni les couleurs à l'écran, ni la détection « filtre chargé » d'après le fichier de réglages. Testé avec un faux jeu, de vrais prix poe.ninja et plusieurs builds (Duelist Knight, Huntress à minions, Ice Shot Deadeye, Eviscerate).
 
 ## Pour annuler
-Bouton **Revert** de la pull request, en remettant cette note et en ajoutant celle de l'annulation, puis publier un nouveau numéro si la version est déjà sortie. Les réglages ajoutés dans `config.json` sont alors ignorés.
+Bouton **Revert** de la pull request, en remettant cette note et en ajoutant celle de l'annulation, puis publier un nouveau numéro si la version est déjà sortie. Les réglages ajoutés dans `config.json` et le fichier `filtre-prix.json` sont alors ignorés.

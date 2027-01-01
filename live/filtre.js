@@ -120,7 +120,7 @@ const DEFO = { n: 1, cur: 'ex', low: 'small' };
 class Filtre {
   // cfg() = config.json ; pz() = Poser ; file = prix gardés entre deux lancements ; out = envoi à l'écran ; cur() = build suivi
   constructor(o) { Object.assign(this, o); this.S = {}; try { this.S = JSON.parse(fs.readFileSync(this.file, 'utf8')) || {}; } catch (e) {} this.D = {}; this.memo = null; }
-  opt() { const c = this.cfg().filtre || {}, n = +c.n; return { n: n > 0 && n <= 1e5 ? Math.round(n * 100) / 100 : DEFO.n, cur: CUR[c.cur] ? c.cur : DEFO.cur, low: ['small', 'hide', 'base'].includes(c.low) ? c.low : DEFO.low, off: !!c.off }; }
+  opt() { const c = this.cfg().filtre || {}, n = +c.n; return { n: n > 0 && n <= 1e5 ? Math.max(0.01, Math.round(n * 100) / 100) : DEFO.n, cur: CUR[c.cur] ? c.cur : DEFO.cur, low: ['small', 'hide', 'base'].includes(c.low) ? c.low : DEFO.low, off: !!c.off }; }
   keep() { try { fs.writeFileSync(this.file + '.tmp', JSON.stringify(this.S)); fs.renameSync(this.file + '.tmp', this.file); } catch (e) { this.dbg('prix du filtre non gardés : ' + e.message); } }
   ok() { const S = this.S; return !!S.raw && S.league === this.league() && S.rates && S.rates.exalted > 0 && S.rates.chaos > 0; }
   // nouveaux prix ; un type que le site n'a pas donné garde ses anciens prix
@@ -145,10 +145,11 @@ class Filtre {
   loaded() { const M = this.pz().mem(), D = M[this.cur()], f = D && D.filt; if (!f) return; f.lu = f.h; f.why = ''; f.ch = []; if (this.pz().lastMap) { this.S.seen = { ...(this.S.seen || {}), [this.cur()]: this.pz().lastMap }; this.keep(); } this.save(); this.send(); }
   ini() { try { const f = path.join(this.pz().dir, 'poe2_production_Config.ini'), t = fs.readFileSync(f), s = (t[0] === 0xff && t[1] === 0xfe ? t.toString('utf16le') : t.toString('utf8')), g = k => path.basename(((new RegExp('^' + k + '=(.*)$', 'm').exec(s) || [])[1] || '').trim()); return { at: fs.statSync(f).mtimeMs, sel: g('item_filter'), ok: g('item_filter_loaded_successfully') }; } catch (e) { return { at: 0, sel: '', ok: '' }; } }
   // appelé de temps en temps : le fichier de réglages du jeu a-t-il bougé depuis notre écriture ?
-  check() { const f = ((this.pz().mem()[this.cur()] || {}).filt), I = this.ini(), k = I.at + I.sel + I.ok; if (k === this.iniK) return; const first = this.iniK === undefined; this.iniK = k; if (f && I.sel === f.f && I.ok === f.f && f.lu !== f.h && I.at > (f.at || 0) + 2000) return this.loaded(); if (!first) this.send(); }
+  // seul un changement de filtre prouve la lecture : pour la flèche, la personne clique sur « C'est fait »
+  check() { const f = ((this.pz().mem()[this.cur()] || {}).filt), I = this.ini(), k = I.at + I.sel + I.ok; if (k === this.iniK) return; const first = this.iniK === undefined, was = this.iniF; this.iniK = k; this.iniF = I.sel === I.ok ? I.sel : ''; if (f && (f.lu === undefined || !first && was !== f.f) && I.sel === f.f && I.ok === f.f && f.lu !== f.h && I.at > (f.at || 0) + 2000) return this.loaded(); if (!first) this.send(); }
   state() {
     const M = this.pz().mem(), id = this.cur(), x = (M[id] || {}).filt, I = this.ini(), O = this.opt(), R = this.memo, cnt = {}; if (R) for (const r of R.rows) cnt[r.c] = (cnt[r.c] || 0) + 1;
-    const st = !x ? 'none' : I.sel !== x.f ? 'pick' : I.ok && I.ok !== x.f ? 'bad' : x.lu !== x.h ? 'reload' : 'ok', by = c => R.rows.filter(r => r.c === c).sort((a, b) => b.p - a.p);
+    const st = !x ? 'none' : !fs.existsSync(path.join(this.pz().dir, x.f)) ? 'gone' : I.sel !== x.f ? 'pick' : I.ok && I.ok !== x.f ? 'bad' : x.lu !== x.h ? 'reload' : 'ok', by = c => R.rows.filter(r => r.c === c).sort((a, b) => b.p - a.p);
     let sm = []; if (x) try { const k = x.h; if (this.smK !== k) { this.sm = samples(fs.readFileSync(path.join(this.pz().dir, x.f), 'utf8')); this.smK = k; } sm = this.sm; } catch (e) {}
     return { id, f: x ? x.f : '', b: x ? x.b : '', st, why: x ? x.why || '' : '', ch: (x && x.ch) || [], err: (M[id] || {}).err || '', opt: O, std: !!(this.cfg().filtStd || {})[id], style: style(this.cfg().filtStyle), def: style(), prix: this.ok() ? this.S.at : 0, units: R ? R.U : [], cnt, unk: R ? R.unk.length : 0, sm,
       eg: R ? Object.fromEntries(['div', 'ch', 'ex', 'mn', 'un', 'uv', 'lo'].map(c => [c, by(c).slice(0, c === 'lo' ? 400 : 60).map(r => [r.n, r.p, r.k, r.b, r.pmin])])) : {} };

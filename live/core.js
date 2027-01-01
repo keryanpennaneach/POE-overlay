@@ -818,7 +818,9 @@ let pzr = null; const PZ = () => pzr = pzr || new (require(path.join(BASE, 'pose
 // filtre de loot : couleurs, prix, légende, rappel de rechargement (filtre.js)
 const FI = require(path.join(BASE, 'filtre.js')); let flt = null, fltCur = '';
 const FL = () => flt = flt || new FI.Filtre({ cfg: () => cfg, pz: PZ, file: path.join(app.getPath('userData'), 'filtre-prix.json'), league: LEAGUE, cur: () => fltCur, save, dbg, out: m => { for (const w of [gameWin, appWin]) if (w && !w.isDestroyed()) w.webContents.send('filtre', m); } });
-ipcMain.on('filtre', (e, a, v) => { try { if (a === 'cur') { fltCur = String(v || '').slice(0, 90); return FL().send(); } FL().on(a, v); if (a === 'std') bsend({}); } catch (err) { dbg('filtre : ' + err.message); } });
+ipcMain.on('filtre', (e, a, v) => { try { if (a === 'cur') { if (!fromActive(e)) return; fltCur = String(v || '').slice(0, 90); return FL().send(); }
+  if (a === 'std' && lastSpec[v]) { const o = PZ().mem()[v]; if (o) o.key = ''; if (FL().apply(lastSpec[v], cfg.filtBase, 'build')) { save(); bsend({}); } return FL().send(); }   // nouvel essai après un échec, ou fichier effacé
+  FL().on(a, v); if (a === 'std') bsend({}); } catch (err) { dbg('filtre : ' + err.message); } });
 // le jeu relit son filtre à chaque lancement : son journal le dit
 function filtStart(text) { const i = text.lastIndexOf('LOG FILE OPENING'); if (i < 0) return; const m = /(\d{4})\/(\d\d)\/(\d\d) (\d\d):(\d\d):(\d\d)[^\n]*$/.exec(text.slice(Math.max(0, i - 80), i)); if (m) fltStart = +new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]); }
 let fltStart = 0; setInterval(() => { if (closing || !fltCur) return; try { const f = (PZ().mem()[fltCur] || {}).filt; if (f && f.lu !== f.h && fltStart > (f.at || 0) && FL().ini().sel === f.f) return FL().loaded(); FL().check(); } catch (e) {} }, 15000);
@@ -842,6 +844,7 @@ ipcMain.on('builds', async (e, a, v) => {
   }
   if (a === 'pick') { const r = await dialog.showOpenDialog(win, { title: 'Fichier du build', defaultPath: app.getPath('downloads'), filters: [{ name: 'Build Path of Exile 2', extensions: ['build', 'zip'] }], properties: ['openFile'] }); if (!r.canceled && r.filePaths[0]) bAdd(r.filePaths[0], true); return; }
   if (a === 'apply' || a === 'redo' || a === 'base') {
+    if (a === 'apply' && !fromActive(e)) return;
     if (a === 'apply') lastSpec[v && v.id] = v; else if (a === 'base') cfg.filtBase = v && v.mode === 'ns' ? 'ns' : ''; const D = a === 'apply' ? v : lastSpec[v && v.id]; if (!D) return;
     try { if (a !== 'apply') { const o = PZ().mem()[D.id]; if (o) { o.key = ''; if (o.filt) o.filt.mode = 'ns'; } } if (a === 'apply') fltCur = D.id; if (FL().apply(D, cfg.filtBase, 'build')) { save(); bsend({}); } FL().send(); } catch (e) { dbg('build non posé : ' + e.message); } return;
   }

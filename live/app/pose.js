@@ -33,6 +33,7 @@
   const AT = { Str: 'Armour', Dex: 'Evasion', Int: 'Energy Shield' }, SL = { Helm1: 'Helmets', BodyArmour1: 'Body Armours', Gloves1: 'Gloves', Boots1: 'Boots' };
   const SH = { Armour: 'Tower Shields', 'Armour/Evasion': 'Targes', 'Armour/Energy Shield': 'Crest Shields', Evasion: 'Bucklers' };
   const CLS = { Warrior: 'Armour', Ranger: 'Evasion', Huntress: 'Evasion', Monk: 'Evasion/Energy Shield', Mercenary: 'Armour/Evasion', Duelist: 'Armour/Evasion', Witch: 'Energy Shield', Sorceress: 'Energy Shield', Druid: 'Armour/Energy Shield', Shadow: 'Evasion/Energy Shield' };
+  const baseCls = c => (Object.values(window.ASCDATA || {}).find(t => t.n === c) || { c }).c || '';   // après l'ascension, le journal donne « Deadeye » au lieu de « Ranger »
   const wcls = c => c === 'Shields' ? Object.values(SH).slice(0, 3) : [c], plur = c => /^(Tower|Crest) Shield$|^Targe$/.test(c) ? c + 's' : P.plural(c);
   const clean = t => String(t || '').replace(/<[^<>{}]*>\{([^{}]*)\}/g, '$1').replace(/<[^<>]*>/g, '').trim();
   const ALL = Object.values(SL), LV = Array.from({ length: 100 }, (_, i) => i + 1), flatD = d => d === 'Evasion' ? [d, 'Evasion/Energy Shield'] : [d];
@@ -56,7 +57,7 @@
       if (!cov.arme[l] && p.arme) { wcls(p.arme).forEach(y => on('w|' + y, l, l)); if (p.src !== 'choix') put(sup, 'arme'); }
       if (!cov.off[l] && p.off && p.off !== 'none') wcls(p.off).forEach(y => on('w|' + y, l, l)); }
     // armure : sinon la suivante du guide pour cette pièce, sinon la précédente, sinon celle des autres pièces, sinon celle de la classe
-    const cd = CLS[B.cls || s.charClass];
+    const cd = CLS[baseCls(B.cls || s.charClass)];
     for (const c of ALL) for (const l of LV) { let d = D[c][l]; if (!d) { if (l >= 65 && (cov.un[c] || [])[l]) continue;
         d = D[c].find((x, i) => x && i > l) || [...D[c]].slice(0, l).reverse().find(Boolean) || ALL.map(k => D[k][l]).find(Boolean) || ALL.map(k => D[k].find((x, i) => x && i > l)).find(Boolean) || ''; put(sup, 'armure'); if (!d && cd) { flatD(cd).forEach(y => on(`d|${y}|${c}`, l, l)); continue; } }
       if (d) on(`d|${d}|${c}`, l, l); }
@@ -66,7 +67,7 @@
     return { F: { w: list('w'), b: list('b'), d: list('d'), u, lin: [...lin], keep: [...keep] }, sup };
   }
   // build sans fichier importé (Ice Shot intégré, ou aucun build) : filtre d'après la fiche et la classe
-  const stdId = s => 'x-' + (window.BUILD_CUR || 'none') + '-' + String(s.charClass || 'perso').toLowerCase().replace(/[^a-z]/g, '');
-  const std = (B0, s) => { const B = { ...B0, id: window.BUILD_CUR || 'none' }; const c = String(s.charClass || 'perso'), x = filt({ ...B, parts: [] }, s); return { id: stdId(s), name: (B.id === 'none' || !B.name ? 'Sans build' : B.name) + ' ' + c, plan: null, filt: x.F, sup: x.sup }; };
+  const stdId = s => 'x-' + (window.BUILD_CUR || 'none') + '-' + String(baseCls(s.charClass) || 'perso').toLowerCase().replace(/[^a-z]/g, '');
+  const std = (B0, s) => { const B = { ...B0, id: window.BUILD_CUR || 'none' }; const c = baseCls(s.charClass) || 'perso', x = filt({ ...B, parts: [] }, s); return { id: stdId(s), name: (B.id === 'none' || !B.name ? 'Sans build' : B.name) + ' ' + c, plan: null, filt: x.F, sup: x.sup }; };
   window.POSE = { plan, filt, std, stdId, spec: (B, s) => { const x = filt(B, s); return { id: B.id, name: B.name.replace(/ · /g, ' - '), plan: plan(B), filt: x.F, sup: x.sup }; } };
 })();
