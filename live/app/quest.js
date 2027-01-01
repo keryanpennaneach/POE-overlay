@@ -1,5 +1,5 @@
 // Page Campagne : quête (vide = pas de quête, bonus direct) et ce qui valide chaque bonus, titre court si besoin.
-// Sources 1.0 recoupées : rankedboost (quest rewards), Mobalytics (permanent buffs), metabot (liste des quêtes).
+// Sources 1.0 recoupées le 01/01/2027 : ConquestCapped, poe2forge, pathofexile2guide, overgear, metabot.
 window.QUEST = {
   'Clearfell|0': ['', 'Tue Beira of the Rotten Pack, puis clic droit sur Head of the Winter Wolf'],
   'Hunting Grounds|0': ['', 'Tue The Crowbell, puis utilise son Book of Specialisation'],
@@ -11,7 +11,7 @@ window.QUEST = {
   'Keth|1': ['Ancient Vows', 'Tue des serpents jusqu\'à avoir la relique de Kabala', 'Relique de Kabala'],
   'Valley of the Titans|0': ['Ancient Vows', 'Pose les 2 reliques sur l\'autel près du waypoint, puis choisis : +30 % de charges (Kabala) ou de durée (Sun Clan) pour tes charms', '+1 emplacement de charm'],
   'Trial of the Sekhemas|0': ['Ascent to Power', 'Finis le Trial of the Sekhemas, puis utilise l\'Altar of Ascendancy', '1re ascendance'],
-  'Deshar|0': ['Tradition\'s Toll', 'Trouve la Final Letter au pied d\'une tour, puis donne-la à Shambrin à la caravane'],
+  'Deshar|0': ['Tradition\'s Toll', 'Prends la Final Letter sur le corps de Fallen Dekhara, puis donne-la à Shambrin à la caravane'],
   'The Spires of Deshar|0': ['', 'Clique l\'autel des Sisters of Garukhan, sans combat'],
   'Jungle Ruins|0': ['', 'Tue Mighty Silverfist, puis utilise son Book of Specialisation'],
   'The Venom Crypts|0': ['The Slithering Dead', 'Rapporte le venin à Servi au camp, puis choisis un bonus', 'Bonus au choix'],
@@ -20,19 +20,19 @@ window.QUEST = {
   'The Azak Bog|0': ['Tribal Vengeance', 'Tue Ignagduk, the Bog Witch, puis clic droit sur Gemrot Skull'],
   'Utzaal|0': ['', 'Tue des Vaal Goliaths, ici ou dans Aggorat, jusqu\'à avoir le Sacrificial Heart', 'Sacrificial Heart'],
   'Aggorat|0': ['', 'Pose le Sacrificial Heart sur l\'autel Blood Sacrifice, puis utilise la dague posée à côté'],
-  'Whakapanu Island|0': ['Tribal Medicine', 'Tue Great White One, donne son aileron à Kaimana, puis choisis un bonus', 'Bonus de défense'],
+  'Whakapanu Island|0': ['Tribal Medicine', 'Tue Great White One, donne son aileron à Kaimana, puis choisis : Kaom (+30 % armure, évasion et ES) ou Rakiata (défenses contre les éléments)', 'Bonus de défense'],
   'Eye of Hinekora|0': ['Trial of the Ancestors', 'Rends hommage à Navali dans le Silent Hall'],
-  'Abandoned Prison|0': ['', 'Clique la statue de la Goddess of Justice à la chapelle, puis choisis un bonus', 'Bonus de flasks'],
+  'Abandoned Prison|0': ['', 'Prends la Chapel Key sur les Spined Necromancers, clique la Goddess of Justice, puis choisis : +30 % de récupération des flasks de vie ou de mana', 'Bonus de flasks'],
   'Journey\'s End|0': ['Dark Mists', 'Libère Freya, tue Omniphobia, Fear Manifest, puis prends le tome chez Tujen à Kingsmarch'],
-  'Halls of the Dead|0': ['Tawhoa\'s, Tasalio\'s et Ngamahu\'s Test', 'Finis les 3 tests, puis utilise un Totem of Hinekora'],
+  'Halls of the Dead|0': ['Tawhoa\'s, Tasalio\'s et Ngamahu\'s Test', 'Finis les 3 tests, puis choisis au Totem of Hinekora : +5 d\'attribut ou +5 % de résistance', '3 tatouages'],
   'Halls of the Dead|1': ['Trial of the Ancestors', 'Tue Yama The White et prends sa Silver Coin', 'Silver Coin'],
-  'Trial of the Ancestors|0': ['Trial of the Ancestors', 'Donne la Silver Coin de Yama à Navali, puis utilise le tatouage'],
+  'Trial of the Ancestors|0': ['Trial of the Ancestors', 'Donne la Silver Coin de Yama à Navali, parle à Hinekora, puis utilise le tatouage'],
   'The Cisterns|0': ['Restoring the Supply', 'Détruis les nids de cafards, parle à Elwynian à la Hideaway, puis bois le Mysterious Vial'],
-  'The Grand Arena|0': ['Dear Veronica', 'Tue Thrax, Cyclops of Trarthus, puis rapporte Veronica à la Hideaway'],
+  'The Grand Arena|0': ['Dear Veronica', 'Tue Thrax, Cyclops of Trarthus, rapporte Veronica à la Hideaway, puis utilise le Book of Specialisation'],
   'Blighted Crypt|0': ['The Blighted', 'Détruis le Heart of the Blight, tue Blighted Revulsion, puis clic droit sur Gemcrust Skull'],
-  'Estate of the High Templar|0': ['', 'Lis le livre de la bibliothèque'],
+  'Estate of the High Templar|0': ['', 'À confirmer en jeu : livre de la bibliothèque. Une seule source 1.0 le donne'],
   'Den of Pleasure|0': ['Pleasure and Pain', 'Tue Armando, the Showman, puis utilise son Book of Specialisation'],
   'Oriana\'s Dream|0': ['', 'Tue Oriana, the Fractured, puis utilise son Book of Specialisation'],
-  'Nexus of Nightmare|0': ['Legacy of the Precursors', 'Tue The Beast, puis parle à Doryani au Ziggurat Refuge'],
-  'Nexus of Nightmare|1': ['', 'Après la campagne, refais un Trial d\'ascendance', '3e ascendance'],
+  'Nexus of Nightmare|0': ['', 'Tue The Beast, parle à Doryani au Ziggurat Refuge, puis utilise son Book of Specialisation'],
+  'Nexus of Nightmare|1': ['', 'Après la campagne : Djinn Barya niveau 60+ (3 étages) ou Inscribed Ultimatum niveau 65+ (10 manches)', '3e ascendance'],
 };

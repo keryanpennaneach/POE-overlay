@@ -13,6 +13,11 @@ const short = r => { const [v] = split(r[1]); return /^[+\d]/.test(v) ? v.replac
 let S0 = {}, tab = 'zone';
 const LBL = { done: '✓ fait', auto: '✓ auto', fight: '⚔ boss vu · tué ?', here: '○ à faire', todo: '○ à faire', miss: '⚠ pas fait', missf: '⚠ pas confirmé' };
 const rkey = (act, z, j) => `${act.n}|${z.z}|${j}`;
+// coche posée ? une ligne regroupée avec une autre garde l'ancienne coche (OLDKEY), sauf si la nouvelle a été décochée
+const OLDK = window.OLDKEY || {}, isOn = (D, k) => !!(D[k] !== undefined ? D[k] : D[OLDK[k]]);
+// ligne 'b' ou 'i' de court.js : sa coche, et si elle est faite (la coche peut être celle d'une récompense)
+const lineKey = (z, c, ci) => (c[3] && c[3].k) || 'gl|' + z.z + '|' + ci;
+function lineOn(s, k) { const m = /^(\d)\|(.+)\|(\d+)$/.exec(k), a = m && ACTS.find(x => x.n === +m[1]), zi = a ? a.zones.findIndex(x => x.z === m[2]) : -1; return zi >= 0 ? ['done', 'auto'].includes(rstatus(s, a, zi, a.zones[zi], +m[3])) : isOn(s.done || {}, k); }
 // statut d'une récompense : fait (coché), raté (zone dépassée sans cocher), ici, à venir
 const bossKey = b => (String(b || '').replace(/\(.*\)/, '').trim().split(/[ ,]+/).find(w => w.length > 3 && !/^(the|of)$/i.test(w)) || '').toLowerCase();
 function bossSeen(s, z) { const k = bossKey(z.b); return !!k && (s.speakers?.[z.z] || []).some(n => n.toLowerCase().includes(k)); }
@@ -24,7 +29,7 @@ function autoPts(s) {
   const auto = {}, P = [];
   for (const a of ACTS) for (const z of a.zones) (z.r || []).forEach((r, j) => { if (r[0] === 'pts' && /^\+\d/.test(r[1])) P.push({ a, z, k: rkey(a, z, j), v: +r[1].match(/^\+(\d+)/)[1], turn: /rapporte|apporte la|parle à/i.test(r[1]) }); });
   if (s.born) { const wait = [];
-    for (const g of s.pts || []) { const hit = P.find(p => !auto[p.k] && norm(p.z.z) === norm(g.z)); if (hit) auto[hit.k] = 1; else wait.push(g); }
+    for (const g of s.pts || []) { const gz = norm(g.z) === 'halls of the dead' ? 'trial of the ancestors' : norm(g.z), hit = P.find(p => !auto[p.k] && norm(p.z.z) === gz); if (hit) auto[hit.k] = 1; else wait.push(g); }
     for (const g of wait) { const m = /^G(\d)_/.exec(g.a), n = m ? +m[1] : /^G_Endgame/.test(g.a) ? 6 : 0, L = P.filter(p => !auto[p.k] && (!n || p.a.n <= n)).sort((x, y) => (y.a.n - x.a.n) || (/town/i.test(g.a) ? y.turn - x.turn : 0)); if (L[0]) auto[L[0].k] = 1; }
   } else { let left = Math.max(0, (s.alloc || 0) - ((s.charLevel || 1) - 1)); for (const p of P) if (left >= p.v) { auto[p.k] = 1; left -= p.v; } }
   // ascendances : chaque épreuve donne 2 points, et les nœuds pris sont dans le journal
@@ -36,10 +41,10 @@ const SURE = r => r[0] === 'pts' || r[0] === 'asc';   // récompenses que le jou
 // statut d'une récompense : fait (coché), auto (détecté), combat (boss rencontré), raté (zone dépassée), ici, à venir
 function rstatus(s, act, zi, z, j) {
   const k = rkey(act, z, j), here = ROUTE[norm(s.zone)] ?? -1, me = ROUTE[norm(z.z)];
-  if ((s.done || {})[k]) return 'done';
+  if (isOn(s.done || {}, k)) return 'done';
   { const t = z.r[j][2], i = t ? t.lastIndexOf('|') : -1, y = t && act.zones.find(x => x.z === t.slice(0, i)); if (y && ['done', 'auto'].includes(rstatus(s, act, 0, y, +t.slice(i + 1)))) return 'done'; }   // objet déjà utilisé
   if (SURE(z.r[j]) && autoPts(s)[k]) return 'auto';
-  if (here > me) return bossSeen(s, z) ? 'missf' : 'miss';
+  if (here > me) return bossSeen(s, z) ? 'missf' : act.free && here < ROUTE[norm(act.free)] ? 'todo' : 'miss';   // act.free : avant cette zone, l'ordre est libre
   if (here === me) return bossSeen(s, z) ? 'fight' : 'here';
   return 'todo';
 }
@@ -71,16 +76,16 @@ function iciCard(s, info) {
 const COURTN = {}; for (const k in window.COURT || {}) COURTN[norm(k)] = window.COURT[k];
 function glanceRows(s, info) {
   const L = info && info.zone && COURTN[norm(info.zone.z)]; if (!L) return null;
-  const z = info.zone, D = s.done || {}, B = (window.BUILDS || {})[window.BUILD_CUR];
+  const z = info.zone, B = (window.BUILDS || {})[window.BUILD_CUR];
   const rows = L.map((x, i) => {
-    const gk = 'gl|' + z.z + '|' + i;
+    const gk = lineKey(z, x, i);
     if (x[0] === 'r') {
       const r = z.r[x[1]], st = rstatus(s, info.act, info.i, z, x[1]), asc = r[0] === 'asc';
       const P = new Set(s.passives || []), na = asc && B && B.asc && !B.ascU ? B.asc.find(a => !P.has(a.k)) : null;
       return { t: 'r', k: rkey(info.act, z, x[1]), ok: st === 'done' || st === 'auto', b: asc ? 'Ascendance' : x[3] || short(r), s: asc ? (na ? na.n : '') : x[2] || '' };
     }
     if (x[0] === 'x') return { t: 'x', ok: false, b: x[1], s: '' };
-    return { t: x[0], k: gk, ok: !!D[gk], b: x[1], s: x[2] || '' };
+    return { t: x[0], k: gk, ok: lineOn(s, gk), b: x[1], s: x[2] || '' };
   });
   const now = rows.findIndex(r => !r.ok);
   rows.forEach((r, i) => { r.now = i === now; });
@@ -116,18 +121,20 @@ function rmRows(s, info, n) {
   const R = (window.CAMPAIGN.RUN || {})[n], act = ACTS.find(a => a.n === n); if (!R || !act) return [];
   const D = s.done || {}, lv = s.charLevel || 1, M = rmReach(s, info), at = M.a || 1, far = n < at ? 1e9 : n > at ? -1 : M[n] ?? -1;
   const S = info && info.zone && info.act.n === n ? runState(s, info) : null, rows = [];
+  const fr = act.free ? R.s.findIndex(x => x[0] === act.free) : -1;
   const tips = ((window.TIPS || {})[window.BUILD_CUR] || (window.TIPS || {}).none || []).filter(x => x[1] === n).map(x => ({ i: x[2], l: x[3], t: 'c', k: 'tip|' + x[0], b: x[4], d: x[5] }));
   for (const l in window.CAMPAIGN.SWAPS || {}) { const p = (window.CAMPAIGN.SWAPAT || window.SWAPAT || {})[l]; if (p && p[0] === n) tips.push({ i: p[1], l: +l, t: 's', k: 'sw|' + l, b: window.CAMPAIGN.SWAPS[l][0], d: '' }); }
   tips.sort((a, b) => a.l - b.l);
   R.s.forEach((st, i) => {
     for (const x of tips) if (x.i === i) rows.push({ ...x, ok: !!D[x.k], past: i <= far && lv >= x.l, due: lv >= x.l });
-    const Z = rmZones(act, st), todo = [], gain = [], names = []; let forget = false; // forget : il y a autre chose qu'un boss obligatoire à faire ici
+    const Z = rmZones(act, st), todo = [], keys = [], gain = [], names = []; let forget = false; // forget : il y a autre chose qu'un boss obligatoire à faire ici
     for (const { z, zi } of Z) {
-      (z.r || []).forEach((r, j) => { const ok = ['done', 'auto'].includes(rstatus(s, act, zi, z, j)); todo.push(ok); forget = true; const v = r[0] === 'asc' ? 'Ascendance' : short(r); if (/^\+\d|^Asc/.test(v) && !gain.includes(v)) gain.push(v); });
-      courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') { if (c[0] === 'i' || n === 4 || n === 6) forget = true; todo.push(!!D['gl|' + z.z + '|' + ci]); if (!names.includes(c[1])) names.push(c[1]); } else if (c[0] === 'r' && c[3] && !/^\+/.test(c[3])) names.push(c[3]); });
+      (z.r || []).forEach((r, j) => { const ok = ['done', 'auto'].includes(rstatus(s, act, zi, z, j)); todo.push(ok); keys.push(rkey(act, z, j)); forget = true; const v = r[0] === 'asc' ? 'Ascendance' : short(r); if (/^\+\d|^Asc/.test(v) && !gain.includes(v)) gain.push(v); });
+      courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') { if (c[0] === 'i' || n === 4 || n === 6) forget = true; const lk = lineKey(z, c, ci), fin = (c[3] || {}).fin; todo.push(lineOn(s, lk) || (fin != null && far >= fin)); keys.push(lk); if (!names.includes(c[1])) names.push(c[1]); } else if (c[0] === 'r' && c[3] && !/^\+/.test(c[3])) names.push(c[3]); });
     }
-    const past = i < far;
-    rows.push({ t: 'z', i, k: RUNK(n, i), b: st[0], d: names.join(' · ') || (Z.length ? '' : st[1]), g: gain.join(' · '), ok: !!D[RUNK(n, i)] || (todo.length > 0 && todo.every(Boolean)) || (past && !forget), cur: !!S && S.hi === i, past });
+    if (st[6]) { const k = n + '|' + st[6]; todo.push(lineOn(s, k)); keys.push(k); forget = true; }   // étape qui valide la récompense d'une autre zone
+    const past = i < far && !(i < fr && far < fr), off = keys.some((k, x) => !todo[x] && D[k] === 0);   // off : une ligne a été décochée exprès
+    rows.push({ t: 'z', i, k: RUNK(n, i), b: st[0], d: names.join(' · ') || (Z.length ? '' : st[1]), g: gain.join(' · '), ok: (!!D[RUNK(n, i)] && !off) || (todo.length > 0 && todo.every(Boolean)) || (past && !forget), cur: !!S && S.hi === i, past });
   });
   return rows;
 }
@@ -148,7 +155,8 @@ function roadmap(s, info) {
 function rmSet(n, k, on) {
   const v = on ? Date.now() : 0; window.ov.toggleDone(k, v);
   const m = k.match(/^run\|\d+\|(\d+)$/), R = (window.CAMPAIGN.RUN || {})[n], act = ACTS.find(a => a.n === n); if (!m || !R || !act) return;
-  for (const { z } of rmZones(act, R.s[+m[1]])) { (z.r || []).forEach((r, j) => window.ov.toggleDone(rkey(act, z, j), v)); courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') window.ov.toggleDone('gl|' + z.z + '|' + ci, v); }); }
+  if (R.s[+m[1]][6]) window.ov.toggleDone(n + '|' + R.s[+m[1]][6], v);
+  for (const { z } of rmZones(act, R.s[+m[1]])) { (z.r || []).forEach((r, j) => window.ov.toggleDone(rkey(act, z, j), v)); courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') window.ov.toggleDone(lineKey(z, c, ci), v); }); }
 }
 document.addEventListener('click', e => {
   const q = x => e.target.closest('[data-' + x + ']'); let b; if (!S0) return;
@@ -431,7 +439,7 @@ function pobSync(s, lv) {
   const resPenalty = resPen(s);
   const mods = [], NAME = { froid: 'Cold', foudre: 'Lightning', feu: 'Fire', chaos: 'Chaos' };
   ACTS.forEach(a => a.zones.forEach(z => (z.r || []).forEach((r, j) => {
-    if (!(s.done || {})[rkey(a, z, j)]) return; let m;
+    if (!isOn(s.done || {}, rkey(a, z, j))) return; let m;
     if (r[0] === 'res' && (m = r[1].match(/\+(\d+) % résistance (?:au |à la )?(\w+)/)) && NAME[m[2]]) mods.push(`+${m[1]}% to ${NAME[m[2]]} Resistance`);
     else if (r[0] === 'spirit' && (m = r[1].match(/\+(\d+) Spirit/))) mods.push(`+${m[1]} to Spirit`);
     else if (r[0] === 'life' && (m = r[1].match(/\+(\d+) vie max/))) mods.push(`+${m[1]} to maximum Life`);
@@ -644,7 +652,7 @@ function compareCard(s, lv, items, li, resAll, base) {
   const note = s.pobOn ? '<small class="hint">PoB…</small>' : '<small class="hint">estimation</small>';
   return note + `<div class="ch2 ${v[0]}"><b>${v[1]}</b><span>vs ${SLOTN[best.slot]}${had ? ' équipé' : ''}</span></div><div class="cn">${esc(nw.name)}</div>${rows}${best.warn.map(w => `<div class="cw">⚠ ${esc(w)}</div>`).join('')}${noW}`;
 }
-document.addEventListener('click', e => { const sg = e.target.closest('[data-stage]'); if (sg) { window.ov.setStage && window.ov.setStage(sg.dataset.stage); diagAsked = 0; return; } if (e.target.closest('[data-mswitch]')) { appJeu = !appJeu; if (S0) renderApp(S0, S0.charLevel || 1); return; } if (e.target.closest('[data-diag]')) { window.ov.diag && window.ov.diag(); return; } const df = e.target.closest('[data-dfill]'); if (df) { appSel = df.dataset.dfill; appPage = 'stuff'; if (S0) renderApp(S0, S0.charLevel || 1); setTimeout(() => { if (S0) fillFromSlot(appSel, S0); }, 300); return; } if (e.target.closest('[data-tmore]')) { window.ov.tradeMore && window.ov.tradeMore(); return; } const ho = e.target.closest('[data-open]'); if (ho) { try { window.ov.tradeOpen && window.ov.tradeOpen(JSON.parse(ho.dataset.open)); } catch (er) {} ho.textContent = '↗ ouvert'; return; } const q = e.target.closest('[data-q]'); if (q) { window.ov.copyText && window.ov.copyText(q.dataset.q); q.textContent = '✓ copié'; return; } const ms = e.target.closest('[data-ms]'); if (ms) return window.ov.mainSkill && window.ov.mainSkill(ms.dataset.ms, ms.dataset.role || 'main'); const d = e.target.closest('[data-ds]'); if (d) return window.ov.hideSkill(d.dataset.ds, true); const rs = e.target.closest('[data-rs]'); if (rs) return window.ov.hideSkill(rs.dataset.rs, false); if (e.target.closest('[data-offs]')) { offOpen = !offOpen; if (S0) renderApp(S0, S0.charLevel || 1); return; } const g = e.target.closest('[data-g]'); if (g) return window.ov.toggleDone(g.dataset.g, g.dataset.gv === '1' ? Date.now() : 0); const el = e.target.closest('[data-k]'); if (el && window.ov.toggleDone) window.ov.toggleDone(el.dataset.k); });
+document.addEventListener('click', e => { const sg = e.target.closest('[data-stage]'); if (sg) { window.ov.setStage && window.ov.setStage(sg.dataset.stage); diagAsked = 0; return; } if (e.target.closest('[data-mswitch]')) { appJeu = !appJeu; if (S0) renderApp(S0, S0.charLevel || 1); return; } if (e.target.closest('[data-diag]')) { window.ov.diag && window.ov.diag(); return; } const df = e.target.closest('[data-dfill]'); if (df) { appSel = df.dataset.dfill; appPage = 'stuff'; if (S0) renderApp(S0, S0.charLevel || 1); setTimeout(() => { if (S0) fillFromSlot(appSel, S0); }, 300); return; } if (e.target.closest('[data-tmore]')) { window.ov.tradeMore && window.ov.tradeMore(); return; } const ho = e.target.closest('[data-open]'); if (ho) { try { window.ov.tradeOpen && window.ov.tradeOpen(JSON.parse(ho.dataset.open)); } catch (er) {} ho.textContent = '↗ ouvert'; return; } const q = e.target.closest('[data-q]'); if (q) { window.ov.copyText && window.ov.copyText(q.dataset.q); q.textContent = '✓ copié'; return; } const ms = e.target.closest('[data-ms]'); if (ms) return window.ov.mainSkill && window.ov.mainSkill(ms.dataset.ms, ms.dataset.role || 'main'); const d = e.target.closest('[data-ds]'); if (d) return window.ov.hideSkill(d.dataset.ds, true); const rs = e.target.closest('[data-rs]'); if (rs) return window.ov.hideSkill(rs.dataset.rs, false); if (e.target.closest('[data-offs]')) { offOpen = !offOpen; if (S0) renderApp(S0, S0.charLevel || 1); return; } const g = e.target.closest('[data-g]'); if (g) return window.ov.toggleDone(g.dataset.g, g.dataset.gv === '1' ? Date.now() : 0); const el = e.target.closest('[data-k]'); if (el && window.ov.toggleDone) { const k = el.dataset.k; if (/^\d\|/.test(k)) window.ov.toggleDone(k, isOn(S0.done || {}, k) ? 0 : Date.now()); else window.ov.toggleDone(k); } });
 
 // ---- fiche instantanée (fenêtre bulle à côté de la souris, touche Alt en jeu) ----
 const PEEK = /peek=1/.test(location.search);
@@ -733,7 +741,7 @@ window.ov.onShowTab && window.ov.onShowTab(t => {
   if (t === '#build') { const b = document.querySelector('#appNav [data-bf=show]'); if (b) b.click(); return; }
   if (t !== '#markzone') return showTab(t);
   const s = S0, here = norm(s.zone);
-  const gr = tab !== 'gemmes' && glanceRows(s, ZONES[here]); if (gr) { const g = gr.find(x => x.now); if (g && g.k) window.ov.toggleDone(g.k, Date.now()); return; }
+  const gr = tab !== 'gemmes' && glanceRows(s, ZONES[here]); if (gr) { const n = gr.find(x => x.now), g = n && n.k ? n : gr.find(x => !x.ok && x.k); if (g) window.ov.toggleDone(g.k, Date.now()); return; }
   if (tab === 'gemmes') { const lv = s.charLevel || 1, GL = gemList(), GD = gemDone(s, GL), g = nextGem(GL, GD, lv); if (g) window.ov.toggleDone(g.k, Date.now()); return; }
   for (const a of ACTS) for (const z of a.zones) if (norm(z.z) === here) { const j = (z.r || []).findIndex((r, j) => !(s.done || {})[rkey(a, z, j)]); if (j >= 0) return window.ov.toggleDone(rkey(a, z, j)); }
 });
@@ -1531,7 +1539,7 @@ function ascCard(s, cls) {
   const rows = B.asc.map((a, i) => `<li class="${P.has(a.k) ? 'done' : i === nx ? 'now' : ''}"><em>${P.has(a.k) ? '✓' : B.ascU ? '·' : i + 1}</em><div><b>${esc(a.n)}</b>${a.ch && !P.has(a.k) ? `<p class="ch">Choix : ${esc(a.ch)}</p>` : ''}${i === nx ? `<p>${esc(a.why)}</p>` : ''}</div></li>`).join('');
   return `<div class="ascc ${cls || ''}"><small>ASCENDANCE${nx === -1 ? ' · tout est pris' : B.ascU ? ' · ordre pas donné' : ''}</small><ol>${rows}</ol></div>`;
 }
-const isTrial = z => /trial|sekhema|chaos|ascendan/i.test(z || '');
+const isTrial = z => /trial|sekhema|chaos|ascendan/i.test(z || '') && !/ancestors/i.test(z);   // Trial of the Ancestors (acte 4) ne donne pas d'ascendance
 let jMore = false; try { jMore = localStorage.getItem('jmore') === '1'; } catch (e) {}
 document.addEventListener('click', e => { if (!e.target.closest('[data-jmore]')) return; jMore = !jMore; try { localStorage.setItem('jmore', jMore ? '1' : '0'); } catch (err) {} if (S0) renderApp(S0, S0.charLevel || 1); });
 function noBuildCard(s) {
