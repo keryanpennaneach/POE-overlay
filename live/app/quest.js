@@ -10,7 +10,7 @@ window.QUEST = {
   'Keth|0': ['', 'Tue Kabala, Constrictor Queen, puis utilise son Book of Specialisation'],
   'Keth|1': ['Ancient Vows', 'Tue des serpents jusqu\'à avoir la relique de Kabala', 'Relique de Kabala'],
   'Valley of the Titans|0': ['Ancient Vows', 'Pose les 2 reliques sur l\'autel près du waypoint, puis choisis : +30 % de charges (Kabala) ou de durée (Sun Clan) pour tes charms', '+1 emplacement de charm'],
-  'Trial of the Sekhemas|0': ['Ascent to Power', 'Prends la Barya de Balbala, tue Jamanra aux Halani Gates, parle à Zarka, puis finis le Trial et utilise l\'Altar of Ascendancy', '1re ascendance'],
+  'Trial of the Sekhemas|0': ['Ascent to Power', 'Prends la Barya de Balbala, tue Jamanra aux Halani Gates, parle à Zarka et Asala, puis finis le Trial et utilise l\'Altar of Ascendancy', '1re ascendance'],
   'Deshar|0': ['Tradition\'s Toll', 'Prends la Final Letter sur le corps de Fallen Dekhara, puis donne-la à Shambrin à la caravane'],
   'The Spires of Deshar|0': ['', 'Clique l\'autel des Sisters of Garukhan, sans combat'],
   'Jungle Ruins|0': ['', 'Tue Mighty Silverfist, puis utilise son Book of Specialisation'],

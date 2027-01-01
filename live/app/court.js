@@ -23,7 +23,7 @@ window.COURT = {
   'Mawdun Quarry': [['x', 'Mawdun Mine']],
   'Mawdun Mine': [['b', 'Rudja', 'hors de l\'huile, puis libère Risu'], ['x', 'caravane : parle à Risu et Asala, puis Traitor\'s Passage']],
   'Traitor\'s Passage': [['b', 'Balbala', 'entre dans les cercles dorés, garde sa Barya'], ['x', 'Halani Gates (le Trial ouvre après)']],
-  'The Halani Gates': [['b', 'Jamanra', 'petit cercle sûr près de son épée'], ['i', 'Parle à Zarka', 'à la caravane, après la tempête : il ouvre le Trial', { fin: 6, par: '2|Trial of the Sekhemas|0' }], ['x', 'Trial of the Sekhemas, par la Desert Map']],
+  'The Halani Gates': [['b', 'Jamanra', 'petit cercle sûr près de son épée', { fin: 6, par: '2|Trial of the Sekhemas|0' }], ['i', 'Parle à Zarka et Asala', 'à la caravane, après la tempête : ça ouvre le Trial', { fin: 6, par: '2|Trial of the Sekhemas|0' }], ['x', 'Trial of the Sekhemas, par la Desert Map']],
   'Trial of the Sekhemas': [['r', 0], ['x', 'Mastodon Badlands']],
   'Mastodon Badlands': [['i', 'Boss Mastodon', 'Lesser Jeweller\'s Orb, à confirmer'], ['x', 'Bone Pits, mur extérieur']],
   'The Bone Pits': [['r', 0, 'tue des hyènes', 'Relique du Sun Clan'], ['b', 'Iktab puis Ekbab', 'Iktab en premier'], ['x', 'Keth']],
