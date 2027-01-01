@@ -76,17 +76,20 @@ class LogChars {
   }
   // texte complet : on repère d'abord tes persos. Un perso à toi naît dans une session qui commence à la Riverbank.
   // Un nom qui monte de niveau dans la même session qu'un de tes persos est un autre joueur du groupe.
-  load(text) {
-    const L = text.split(/\r?\n/), n = {}, born = new Set(), S = []; let c = null;
+  // En deux temps, par paquets de lignes : scan() sur tout le texte, scanned(), puis line() sur chaque ligne.
+  scan(L) {
+    const Z = this.z = this.z || { n: {}, born: new Set(), S: [], c: null };
     for (const l of L) {
-      if (/Connected to \S*login\S* in|LOG FILE OPENING/.test(l)) S.push(c = { n: new Set() });
-      else if (c && /Generating level 1 area "G1_1"/.test(l) && !c.a) c.f = c.a = 1;
-      else if (c && /Generating level/.test(l)) c.a = 1;
-      else { const m = /\] : (\S+) \([^)]+\) is now level (\d+)/.exec(l); if (m && c) { n[m[1]] = (n[m[1]] || 0) + 1; if (+m[2] === 2 && c.f && !c.n.size) born.add(m[1]); c.n.add(m[1]); } }
+      if (/Connected to \S*login\S* in|LOG FILE OPENING/.test(l)) Z.S.push(Z.c = { n: new Set() });
+      else if (Z.c && /Generating level 1 area "G1_1"/.test(l) && !Z.c.a) Z.c.f = Z.c.a = 1;
+      else if (Z.c && /Generating level/.test(l)) Z.c.a = 1;
+      else { const m = /\] : (\S+) \([^)]+\) is now level (\d+)/.exec(l); if (m && Z.c) { Z.n[m[1]] = (Z.n[m[1]] || 0) + 1; if (+m[2] === 2 && Z.c.f && !Z.c.n.size) Z.born.add(m[1]); Z.c.n.add(m[1]); } }
     }
+  }
+  scanned() {
+    const { n, born, S } = this.z || { n: {}, born: new Set(), S: [] }; delete this.z;
     const other = new Set(); for (const x of S) if ([...x.n].some(y => born.has(y))) for (const y of x.n) if (!born.has(y)) other.add(y);
     this.mine = new Set([...born, ...Object.keys(n).filter(x => n[x] >= 3 && !other.has(x))]);
-    for (const l of L) this.line(l);
   }
   get cur() { const s = this.s; return { name: s.owner || null, sure: s.sure, fresh: !!s.fresh && !s.sure, cand: s.cand || [], c: s.owner ? this.chars[s.owner] : null }; }
   // ce perso + ce qui s'est passé dans une session pas encore confirmée
