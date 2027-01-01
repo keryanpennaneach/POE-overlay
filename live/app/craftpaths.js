@@ -86,13 +86,20 @@
   }
 
   const cache = new Map();
+  const keyOf = (text, o) => [text, o.worn || '', o.lv, o.slot, window.OV_STAGE, window.BUILD_CUR, (o.pk || ''), o.market || '', o.soon || '', o.want ? JSON.stringify(o.want) : '', o.cap ?? '', o.total ?? '', o.manual ? 1 : 0, o.limit || 0].join('\u0001');
+  const keep = (key, r) => { if (cache.size > 40) cache.clear(); cache.set(key, r); return r; };
   function plan(text, o) {
-    o = o || {}; const P = o.prices || null, key = [text, o.worn || '', o.lv, o.slot, window.OV_STAGE, window.BUILD_CUR, (o.pk || ''), o.market || '', o.soon || '', o.want ? JSON.stringify(o.want) : '', o.cap ?? '', o.total ?? '', o.manual ? 1 : 0, o.limit || 0].join('\u0001');
-    if (cache.has(key)) return cache.get(key);
-    let r = null; try { r = compute(text, o, P); } catch (e) { if (window.__cpDebug) throw e; }
-    if (cache.size > 40) cache.clear(); cache.set(key, r); return r;
+    o = o || {}; const key = keyOf(text, o); if (cache.has(key)) return cache.get(key);
+    let r = null; try { const G = compute(text, o, o.prices || null); let x = G.next(); while (!x.done) x = G.next(); r = x.value; } catch (e) { if (window.__cpDebug) throw e; }
+    return keep(key, r);
   }
-  function compute(text, o, P) {
+  // le même calcul par tranches de 8 ms, pour ne pas figer la fenêtre ; ok() faux : plus besoin, on abandonne
+  async function planAsync(text, o, ok) {
+    o = o || {}; const key = keyOf(text, o); if (cache.has(key)) return cache.get(key);
+    let r = null; try { const G = compute(text, o, o.prices || null); let x, end = performance.now() + 8; while (!(x = G.next()).done) if (performance.now() > end) { await new Promise(f => setTimeout(f)); if (!ok()) return null; end = performance.now() + 8; } r = x.value; } catch (e) { if (window.__cpDebug) throw e; }
+    return keyOf(text, o) === key ? keep(key, r) : r;
+  }
+  function* compute(text, o, P) {   // « yield » : endroits où planAsync peut rendre la main
     const rar = (/^Rarity: (\w+)/m.exec(text) || [])[1], b = findBase(text); if (!b || !/^(Normal|Magic|Rare)$/.test(rar) || !window.NOTE) return null;
     if (/^Unidentified/m.test(text)) return { no: 1, title: 'Identifie-le d\'abord', why: '', paths: [], lines: [] };
     if (/^(Corrupted|Mirrored|Sanctified)$/m.test(text)) return { no: 1, title: 'Craft normal terminé', why: 'Un objet corrompu, sanctifié ou copié au miroir ne se modifie presque plus.', paths: [], lines: (i => i ? readLines(text, i) : [])(baseInfo(b, 100)), base: b, rar };
@@ -135,9 +142,10 @@
     const N = 500, upOk = l => l.good && l.m && !l.des && !l.ess && l.o.L.some(m => m.tier === l.m.tier - 1);
     // nombre d'exemplaires qu'une étape consomme ; une étape qui ferait dépasser le budget n'est jamais jouée
     const qty = (S, t, left) => { const q = t.k === 'forge' ? S.L.filter(l => !l.good && !l.des && !l.ess).length : t.k === 'up' ? S.L.filter(upOk).length : t.k === 'exalt' && !open(S).length ? 0 : 1; return q && isFinite(left) ? t.k === 'forge' || t.k === 'up' ? Math.min(q, Math.floor((left + 1e-9) / t.top)) || -1 : t.top <= left + 1e-9 ? 1 : -1 : q; };
-    function run(T) {
+    function* run(T) {
       let win = 0, cost = 0, g = 0; const fin = [], use = T.map(() => 0);
       for (let i = 0; i < N; i++) {
+        if (i % 25 === 24) yield;
         const S = { rar, L: start.slice() }; let left = cap;
         for (let k = 0; k < T.length; k++) {
           const t = T[k]; if (t.stop && t.stop(S)) { if (t.hard) break; continue; }
@@ -214,7 +222,7 @@
       if (canBone && (free || b0)) for (const v of boneX()) push('os', 'Choisir parmi 3', [bn(v), ...(free > 1 ? EX(1) : [])], free ? loseNone : 'L\'objet est plein : une ligne au hasard saute, même une bonne.', stopTxt + (lv >= 65 && canForge ? ' Si tu veux utiliser une Fracturing Orb, fais-le avant : la ligne désacralisée ne compte pas dans les 4.' : ''));
     }
     for (const p of paths) {
-      const r = run(p.steps); Object.assign(p, r); p.approx = p.steps.some((t, i) => r.use[i] > 0 && (unk.has(t.c) || unk.has(t.omen) || !price(t.c).ok));
+      const r = yield* run(p.steps); Object.assign(p, r); p.approx = p.steps.some((t, i) => r.use[i] > 0 && (unk.has(t.c) || unk.has(t.omen) || !price(t.c).ok));
       // regroupe les étapes identiques
       const M = []; p.steps.forEach((t, i) => { const q = M[M.length - 1]; if (q && q.c === t.c && q.omen === t.omen) { q.max++; q.avg += r.use[i]; } else M.push({ ...t, max: 1, avg: r.use[i] }); }); p.show = M.filter(t => t.avg > 0.02); if (p.show[0]) p.show[0].q = Math.max(1, qty({ ...S0, rar }, p.show[0], cap));
       p.util = p.win + (big ? 1.2 : 0.3) * p.good / (man ? Math.max(1, wn) : 6) - (man ? 0.12 : 0.3) * p.cost / bud;
@@ -227,7 +235,7 @@
     const mk = o.market || 0, per = rec ? rec.cost / Math.max(rec.win, 0.02) : 0, allBad = rar === 'Magic' && g0 === 0;
     let no = 0, title, why, broke = 0, needEx = 0;
     // rien ne rentre dans le budget alors qu'un chemin existe sans lui
-    if (isFinite(cap) && !(man && g0 >= wn)) { const poor = !rec || (rec.win < 0.03 && rec.good < g0 + 0.25), F = poor && compute(text, { ...o, cap: null, total: null }, P); if (F && F.rec && !F.no) { broke = 1; needEx = F.rec.cost; } }
+    if (isFinite(cap) && !(man && g0 >= wn)) { const poor = !rec || (rec.win < 0.03 && rec.good < g0 + 0.25), F = poor && (yield* compute(text, { ...o, cap: null, total: null }, P)); if (F && F.rec && !F.no) { broke = 1; needEx = F.rec.cost; } }
     if (man && g0 >= wn) { no = 1; title = wn ? 'Toutes tes stats sont là' : 'Choisis au moins une stat'; why = wn ? 'Tu peux t\'arrêter.' : ''; }
     else if (broke) { no = 1; title = o.cap < o.total - 1e-6 ? 'Budget atteint' : 'Ton budget est trop court'; why = 'Rien d\'utile ne rentre dans ce qui reste.'; }
     else if (!rec && b0 >= limit) { no = 1; title = 'Arrête ici'; why = `Déjà ${b0} lignes inutiles : y mettre plus d'orbes serait du gâchis.`; }
@@ -337,5 +345,5 @@
     }
     return { out, opt };
   }
-  window.CRAFTP = { price: (n, P) => priceIn(P || null)(n), finish, runeFx, strongFor, plan, html, waysHtml, potential, targets, findBase, info: (n, ilvl) => { const b = baseBy[String(n || '').toLowerCase()]; return b && window.NOTE ? baseInfo(b, ilvl) : null; } };
+  window.CRAFTP = { price: (n, P) => priceIn(P || null)(n), finish, runeFx, strongFor, plan, planAsync, html, waysHtml, potential, targets, findBase, info: (n, ilvl) => { const b = baseBy[String(n || '').toLowerCase()]; return b && window.NOTE ? baseInfo(b, ilvl) : null; } };
 })();
