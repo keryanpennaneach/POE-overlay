@@ -625,6 +625,8 @@ body:not(.appmode):not(.peek) footer{zoom:calc(1/var(--z,1))}
 @media (max-width:1150px){.asct{grid-template-columns:minmax(0,1fr) 290px}}
 /* ---- changer de build ---- */
 #bfx{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.62);display:flex;align-items:flex-start;justify-content:center;padding:6vh 20px;pointer-events:auto}#bfx[hidden]{display:none}
+.bfk{list-style:none;margin:0 0 10px;padding:0;display:grid;gap:8px}.bfk li{display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.4;color:#b9b9c2}.bfk b{color:#fff;font-weight:600;margin-right:4px}.bfk span{flex:1;min-width:0;overflow-wrap:anywhere}.bfk i{flex:none;width:9px;height:9px;margin-top:5px;border-radius:50%;background:#43d17a}.bfk .no i{background:#ff6b6b}.bfk .sp i{background:#f2b84b}
+.bfq{margin:12px 0}.bfq>b{font-size:13px;color:#fff}.bfq small{margin-left:8px;color:#8d8d98}.bfq>div{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.bfq button.on{background:#fff;color:#111;border-color:#fff}
 .bfb{width:min(640px,100%);max-height:86vh;overflow-y:auto;background:#121215;border:1px solid #2e2e34;border-radius:14px;padding:20px 22px;color:#d6d6db;font-size:14px}
 .bfb{color-scheme:dark}.bfb header{background:none;padding:0;border:0;display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.bfb h3{margin:0;font-size:19px;color:#fff}.bfb h4{margin:0 0 4px;font-size:15px;color:#fff}
 .bfb button{all:unset;box-sizing:border-box;cursor:pointer;border:1px solid #2e2e34;border-radius:8px;padding:5px 12px;font-size:13px;color:#a5a5ad}.bfb button:hover,.bfb button:focus-visible{border-color:#e7c27d;color:#e7c27d}
@@ -676,7 +678,7 @@ body:not(.appmode):not(.peek) footer{zoom:calc(1/var(--z,1))}
 <!-- après #app : sinon la zone qui sert à tirer la fenêtre recouvre ces boutons et avale les clics -->
 <div id="winb"><button id="wMin" title="Réduire (F6)" aria-label="Réduire"><svg viewBox="0 0 12 12"><path d="M1 6h10"/></svg></button><button id="wMax" title="Passer en plein écran" aria-label="Passer en plein écran"><svg class="a" viewBox="0 0 12 12"><rect x="1.5" y="1.5" width="9" height="9" rx="1"/></svg><svg class="r" viewBox="0 0 12 12"><rect x="1.5" y="3.5" width="7" height="7" rx="1"/><path d="M4 3.5v-1a1 1 0 0 1 1-1h4.5a1 1 0 0 1 1 1V7a1 1 0 0 1-1 1h-1"/></svg></button><button id="wClose" title="Fermer l'overlay" aria-label="Fermer l'overlay"><svg viewBox="0 0 12 12"><path d="M1 1l10 10M11 1L1 11"/></svg></button></div>
 <script src="curdata.js"></script><script src="curicons.js"></script>
-<script src="gemtags.js"></script><script src="profil.js"></script><script src="echange.js"></script><script src="campaign.js"></script>
+<script src="gemtags.js"></script><script src="profil.js"></script><script src="echange.js"></script><script src="budget.js"></script><script src="campaign.js"></script>
 <script src="bosses.js"></script>
 <script src="court.js"></script>
 <script src="route.js"></script>
@@ -691,7 +693,7 @@ body:not(.appmode):not(.peek) footer{zoom:calc(1/var(--z,1))}
 <script src="ascdata.js"></script>
 <script src="asctree.js"></script>
 <script src="buildids.js"></script>
-<script src="buildsheet.js"></script>
+<script src="buildsheet.js"></script><script src="pose.js"></script>
 <script src="buildui.js"></script>
 <script src="renderer.js"></script>
 </body>

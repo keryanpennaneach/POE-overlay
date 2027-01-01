@@ -33,7 +33,9 @@ function mods(text) {
   return out;
 }
 // recherches sans doublon, chacune avec ce qu'elle compare, en clair
-function done(R, A) { const seen = new Set(), a = A.filter(([q]) => { const k = JSON.stringify(q); return !seen.has(k) && seen.add(k); }); return { ...R, q: a[0][0], alts: a.map(x => x[0]), notes: a.map(x => x[1]) }; }
+// prix en exalted, chaos ou divine d'abord : le site classe mal les autres monnaies (« 5 orb of chance », soit 150 ex, passait avant 50 ex)
+const PAY = q => { const c = JSON.parse(JSON.stringify(q)); c.query.filters.trade_filters = { filters: { price: { option: 'exalted_chaos_divine' } } }; return c; };
+function done(R, A0) { const A = A0.flatMap(([q, n], i) => i ? [[PAY(q), n]] : [[PAY(q), n], [q, [n, 'payé dans une autre monnaie'].filter(Boolean).join(', ')]]), seen = new Set(), a = A.filter(([q]) => { const k = JSON.stringify(q); return !seen.has(k) && seen.add(k); }); return { ...R, q: a[0][0], alts: a.map(x => x[0]), notes: a.map(x => x[1]) }; }
 function build(text, map, types) {
   const L = text.split(/\r?\n/).map(l => l.trim()), cls = (L.find(l => /^Item Class:/.test(l)) || '').slice(11).trim(), rar = (/^Rarity: (\w+)/m.exec(text) || [])[1] || '';
   const head = []; for (const l of L) { if (/^-{4,}/.test(l)) break; if (l && !/^(Item Class|Rarity):/.test(l)) head.push(l.replace(/^(Superior|Exceptional) /, '')); }
@@ -44,7 +46,7 @@ function build(text, map, types) {
   if (!type) return { err: 'nostat' };
   const idx = index(map), mk = (stats, map_, soft) => {
     const q = { status: { option: 'securable' }, type, filters: {}, stats: stats.length ? stats : [{ type: 'and', filters: [] }] }, misc = {};
-    if (/^(Normal|Magic|Rare)$/.test(rar)) q.filters.type_filters = { filters: { rarity: { option: rar === 'Normal' || unid ? rar.toLowerCase() : 'nonunique' } } };
+    if (/^(Normal|Magic|Rare)$/.test(rar)) q.filters.type_filters = { filters: { rarity: { option: unid || rar === 'Normal' && /^Waystone/.test(type) ? rar.toLowerCase() : 'nonunique' } } };
     if (unid) misc.identified = { option: 'false' };
     const al = num(text, /^Area Level: (\d+)/m); if (al) misc.area_level = { min: soft ? al - 3 : al };
     if (Object.keys(misc).length) q.filters.misc_filters = { filters: misc };

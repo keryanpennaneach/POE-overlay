@@ -31,7 +31,10 @@
     for (const k of EL) if (before[k] >= CAP) { const sum = Object.values(items || {}).reduce((a, t) => a + gives(t)[k], 0) - 60; if (sum > before[k]) after[k] = r0(sum - G[k]); }
     for (const k of 'SDI') {   // ce que les gemmes et les autres pièces exigent ; la pièce qui part ne compte plus
       const eng = base['Req' + POB[k]] || 0, oth = Math.max(0, ...Object.entries(items || {}).filter(([s]) => s !== slot).map(([, t]) => needs(t)[k]));
-      need[k] = Math.max(oth, eng > own[k] ? eng : 0); const miss = Math.min(r0(G[k]), need[k] - after[k]); if (miss > 0) keep.push({ k, min: miss });
+      need[k] = Math.max(oth, eng > own[k] ? eng : 0);
+      // le perso porte déjà tout ça : s'il semble lui manquer un attribut, c'est un passif au choix que le journal ne dit pas
+      const lack = Math.max(need[k], own[k]) - before[k]; if (lack > 0) { before[k] += lack; after[k] += lack; }
+      const miss = Math.min(r0(G[k]), need[k] - after[k]); if (miss > 0) keep.push({ k, min: miss });
     }
     if (G.spirit > 0) keep.push({ k: 'spirit', min: r0(G.spirit) });
     for (const k of EL.filter(k => G[k] > 0).sort((a, b) => after[a] - after[b])) { const m = Math.min(r0(G[k]), CAP - after[k]); if (m > 0) keep.push({ k, min: m }); }
@@ -43,7 +46,7 @@
   function diff(b, n) {
     const L = []; if (!b || !n || b.FireResist == null) return L;
     for (const k of [...EL, 'chaos']) { const x = r0(b[POB[k]] || 0), y = r0(n[POB[k]] || 0); if (x !== y) L.push({ k, from: x, to: y, bad: y < x && y < (k === 'chaos' ? 0 : 60) && (x - y >= 8 || (y < 0 && x >= 0)) }); }
-    for (const k of 'SDI') { const x = r0(b[POB[k]] || 0), y = r0(n[POB[k]] || 0), q = n['Req' + POB[k]] || 0, q0 = b['Req' + POB[k]] || 0; if (x !== y || q - y > Math.max(0, q0 - x)) L.push({ k, from: x, to: y, miss: Math.max(0, q - y), bad: q - y > Math.max(0, q0 - x) }); }
+    for (const k of 'SDI') { const x = r0(b[POB[k]] || 0), y = r0(n[POB[k]] || 0), q = n['Req' + POB[k]] || 0, q0 = b['Req' + POB[k]] || 0; if (x !== y || q - y > Math.max(0, q0 - x)) L.push({ k, from: x, to: y, miss: Math.max(0, q - y - Math.max(0, q0 - x)), bad: q - y > Math.max(0, q0 - x) }); }
     if (b.Spirit != null && n.Spirit != null && r0(b.Spirit) !== r0(n.Spirit)) L.push({ k: 'spirit', from: r0(b.Spirit), to: r0(n.Spirit), bad: n.Spirit < b.Spirit });
     return L;
   }

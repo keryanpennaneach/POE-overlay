@@ -2,11 +2,22 @@
 // Le site interdit la lecture automatique : la personne télécharge le fichier du guide, l'overlay (buildfile.js) le lit.
 (() => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const BS = window.BUILDS, TIPS = window.TIPS; let own = {}, st = '', added = '', open = false, state = null, drop = '', link = '', onNew = () => {};
+  const BS = window.BUILDS, TIPS = window.TIPS; let own = {}, X = {}, loads = 0, sent = '', st = '', added = '', open = false, state = null, drop = '', link = '', onNew = () => {};
   const $b = () => document.getElementById('bfx');
+  // sort de packs et sort de boss choisis par la personne : ils passent devant ceux devinés d'après le fichier
+  function roles(B) {
+    const R = (X.roles || {})[B.id] || {};
+    for (const b of B.data.gems) { if (R.main && b.w[R.main]) { b.w = { [R.main]: b.w[R.main], ...b.w }; b.main = R.main; b.note = b.note.replace(/ Sort principal supposé : [^.]*\./, ''); } if (R.boss && b.w[R.boss]) b.mb = R.boss; }
+  }
+  // fichier Build Planner et filtre : posés dès que le build est suivi, refaits seulement si le guide ou l'arme choisie change
+  function pose() {
+    if (!state || state.newChar || !state.curChar && !state.charName || !X.list) return; const id = resolve(state.build), B = own[id]; if (!B || window.BUILD_CUR !== id) return;
+    const W = state.weap || {}, k = [id, W.arme, W.off, loads].join('|'); if (k === sent) return; sent = k;
+    try { window.ov.builds('apply', window.POSE.spec(B, state)); } catch (e) { console.error('build non posé', e); }
+  }
   function load(list) {
     for (const k in own) { delete BS[k]; delete TIPS[k]; } own = {};
-    for (const E of list || []) { try { for (const s of window.BUILDSHEET.sheets(E)) { BS[s.id] = own[s.id] = s; TIPS[s.id] = TIPS.none; } } catch (e) { console.error('build illisible', E && E.id, e); } }
+    for (const E of list || []) { try { for (const s of window.BUILDSHEET.sheets(E)) { roles(s); BS[s.id] = own[s.id] = s; TIPS[s.id] = TIPS.none; } } catch (e) { console.error('build illisible', E && E.id, e); } }
   }
   // build rangé sous un autre nom après une mise à jour du guide : on prend la première variante du même guide
   const resolve = id => { if (BS[id]) return id; const g = /^(g-[a-z0-9-]+)/.exec(id || ''); return (g && Object.keys(own).find(k => own[k].own === g[1])) || 'none'; };
@@ -19,13 +30,30 @@
     bad: ['warn', "Ce fichier n'est pas un build", 'Il faut le fichier .build ou .zip téléchargé sur la page du guide.'],
     late: ['warn', 'Aucun fichier reçu', 'Si tu l\'as téléchargé, prends-le avec « Choisir le fichier ».'],
   };
-  function info(B) {
-    const g = B.got, ok = [`${g.c} compétence${g.c > 1 ? 's' : ''} et ${g.s} supports`, g.a ? `ascendance ${esc(B.ascN)}` : '', g.n ? `${g.n} passifs` : '', g.g ? `${g.g} pièces de stuff` : ''].filter(Boolean).join(', ');
-    return `<p>Trouvé : ${ok}.</p>${B.miss.length ? `<p class="ms">Pas dans le fichier : ${B.miss.map(esc).join(' ; ')}.</p>` : ''}${B.unk.length || B.badN ? `<p class="ms">Inconnu dans la version 1.0 du jeu, laissé de côté : ${[...B.unk.map(esc), B.badN ? B.badN + ' passifs' : ''].filter(Boolean).join(', ')}.</p>` : ''}`;
+  const li = (k, t, b) => `<li class="${k}"><i></i><span>${t}</span>${b || ''}</li>`;
+  const ERR = { nodir: "Dossier du jeu introuvable : lance le jeu une fois, puis clique sur « Refaire ».", plan: 'Le fichier Build Planner n\'a pas pu être écrit.', filt: "Le filtre n'a pas pu être écrit." };
+  // bilan du build suivi : ce qui est fait, ce qui reste à choisir, ce que le guide ne donne pas
+  function info(B, on) {
+    const g = B.got, ok = [`${g.c} compétence${g.c > 1 ? 's' : ''}, ${g.s} supports`, g.a ? `ascendance ${esc(B.ascN)}` : '', g.n ? `${g.n} passifs` : '', g.g ? `${g.g} pièces de stuff` : ''].filter(Boolean).join(', ');
+    const miss = `${B.miss.length ? `<p class="ms">Pas dans le guide : ${B.miss.map(esc).join(' ; ')}.</p>` : ''}${B.unk.length || B.badN ? `<p class="ms">Inconnu dans la version 1.0 du jeu, laissé de côté : ${[...B.unk.map(esc), B.badN ? B.badN + ' passifs' : ''].filter(Boolean).join(', ')}.</p>` : ''}`;
+    if (!on) return `<p>Trouvé : ${ok}.</p>${miss}`;
+    const D = (X.posed || {})[B.id] || {}, P = window.OV_PROF && window.BUILD_CUR === B.id ? window.PROFIL.profil(state, state.charLevel || 1) : {}, FR = window.PROFIL.FR, redo = `<button data-bf="redo" data-id="${esc(B.id)}">Refaire</button>`, sup = window.POSE.filt(B, state).sup;
+    const KIND = { a: 'attaques', s: 'sorts', m: 'sbires' }, hit = [...new Set(B.data.gems.flatMap(b => Object.keys(b.w)))].filter(n => (Object.values(window.BUILDIDS.gems).find(x => x[0] === n) || [])[4]), lv = (state && state.charLevel) || 1, band = B.data.gems.find(b => lv >= b.from && lv <= b.to) || B.data.gems[0], R = (X.roles || {})[B.id] || {};
+    const guess = !P.arme || /^(porté|classe|choix)$/.test(P.src);
+    const ask = (r, t, cur, note) => `<div class="bfq"><b>${t}</b>${note ? `<small>${note}</small>` : ''}<div>${hit.slice(0, 10).map(n => `<button data-bfrole="${r}" data-id="${esc(B.id)}" data-n="${esc(n)}" class="${cur === n ? 'on' : ''}">${esc(n)}</button>`).join('')}</div></div>`;
+    const f = D.filt, p = D.plan, alt = f && (X.fact || f.b) ? `<div class="bfq"><b>Le filtre part de</b><div><button data-bf="base" data-id="${esc(B.id)}" data-n="" class="${X.fbase !== 'ns' ? 'on' : ''}">Ton filtre actuel</button><button data-bf="base" data-id="${esc(B.id)}" data-n="ns" class="${X.fbase === 'ns' ? 'on' : ''}">NeverSink</button></div></div>` : '';
+    return `<ul class="bfk">
+      ${li('ok', `<b>Fiche du build</b> ${ok}`)}
+      ${p ? li(p.ok ? 'ok' : 'no', p.ok ? `<b>Build Planner</b> dans le jeu, choisis « ${esc(p.f.replace(/\.build$/i, ''))} »` : '<b>Build Planner</b> le fichier a été effacé', p.ok ? '' : redo) : ''}
+      ${f ? li(f.ok ? 'ok' : 'no', f.ok ? `<b>Filtre de loot</b> dans le jeu : Options, UI, filtre d'objets, choisis « ${esc(f.f.replace(/\.filter$/i, ''))} ». Rose = pour ton build.${f.lost.length ? ` Absent du filtre : ${f.lost.map(esc).join(', ')}.` : ''}` : '<b>Filtre de loot</b> le fichier a été effacé', f.ok ? '' : redo) : ''}
+      ${D.err ? li('no', esc(ERR[D.err] || D.err), redo) : !p && !f ? li('no', 'Fichiers du jeu en cours de préparation') : ''}
+      ${P.arme ? li('ok', `<b>Note, comparaison, marché et craft</b> ${esc([FR[P.arme] + (/^(porté|classe)$/.test(P.src) ? ' (supposé)' : ''), P.off && P.off !== 'none' ? FR[P.off] : '', KIND[P.kind] || ''].filter(Boolean).join(', '))}`) : li('no', '<b>Arme inconnue</b> choisis-la juste en dessous')}
+      ${sup.includes('armure') ? li('sp', "<b>Supposé</b> le type d'armure du filtre pour la campagne : le guide ne le dit pas") : ''}</ul>
+      ${hit.length > 1 ? ask('main', 'Ton sort pour les packs ?', R.main || (band && band.main), R.main ? '' : 'supposé, clique pour corriger') + ask('boss', 'Ton sort pour les boss ?', R.boss || '', R.boss ? '' : 'le guide ne le dit pas') : ''}${guess ? `<div class="bfq"><b>Ton arme ?</b><small>le guide ne la donne pas</small><div>${(P.opts || window.PROFIL.ARMS).map(c => `<button data-bfarme="${c}" class="${P.arme === c && P.src === 'choix' ? 'on' : ''}">${esc(FR[c])}</button>`).join('')}</div></div>` : ''}${alt}${miss}`;
   }
   function html() {
     const W = who(), cur = state && !state.newChar ? resolve(state.build) : '', has = state && !state.newChar && state.build != null;
-    const row = k => { const B = BS[k], on = has && cur === k; return `<div class="bfr ${on ? 'on' : ''}"><button data-bfuse="${esc(k)}" ${W ? '' : 'disabled'}><i></i><span><b>${esc(B.name)}</b><small>${esc([B.ascN || B.cls || '', k === 'none' ? '' : B.src || ''].filter(Boolean).join(' · '))}</small></span></button></div>${(added && B.own === added && Object.values(own).filter(x => x.own === added).length === 1) || on && B.own ? `<div class="bfi">${info(B)}${sameCls(B) ? '' : `<p class="ms">⚠ Ce build est pour ${esc(B.cls)}, ton perso est ${esc(clsOf(state))}.</p>`}</div>` : ''}`; };
+    const row = k => { const B = BS[k], on = has && cur === k; return `<div class="bfr ${on ? 'on' : ''}"><button data-bfuse="${esc(k)}" ${W ? '' : 'disabled'}><i></i><span><b>${esc(B.name)}</b><small>${esc([B.ascN || B.cls || '', k === 'none' ? '' : B.src || ''].filter(Boolean).join(' · '))}</small></span></button></div>${(added && B.own === added && Object.values(own).filter(x => x.own === added).length === 1) || on && B.own ? `<div class="bfi">${info(B, on)}${sameCls(B) ? '' : `<p class="ms">⚠ Ce build est pour ${esc(B.cls)}, ton perso est ${esc(clsOf(state))}.</p>`}</div>` : ''}`; };
     const G = [...new Set(Object.values(own).map(B => B.own))], base = Object.keys(BS).filter(k => !own[k]);
     const mine = G.map(g => { const K = Object.keys(own).filter(k => own[k].own === g); return K.map(row).join('') + `<div class="bfd">${own[K[0]].link ? `<button data-bflink="${esc(own[K[0]].link)}">Rouvrir le guide</button>` : ''}<button data-bfdel="${esc(g)}">${drop === g ? 'Oui, supprimer ce guide' : 'Supprimer'}</button></div>`; }).join('');
     const m = MSG[st], n = added ? Object.values(own).filter(B => B.own === added).length : 0;
@@ -50,20 +78,23 @@
   document.addEventListener('keydown', e => { if (!open || !state || !state.appMode) return; if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); open = false; draw(); } else if (e.target.id === 'bfLink') { e.stopPropagation(); if (e.key === 'Enter') window.ov.builds('open', link); } }, true);
   document.addEventListener('click', e => {
     if (e.target.id === 'bfx') { open = false; return draw(); }
-    const b = e.target.closest && e.target.closest('[data-bf],[data-bfuse],[data-bfdel],[data-bflink]'); if (!b) return; e.stopPropagation(); const D = b.dataset;
+    const b = e.target.closest && e.target.closest('[data-bf],[data-bfuse],[data-bfdel],[data-bflink],[data-bfrole],[data-bfarme]'); if (!b) return; e.stopPropagation(); const D = b.dataset;
     if (D.bf === 'show' && state && !state.appMode) { if (state.moveMode) window.ov.moveOff(); window.ov.appMode(true, '#build'); return; }   // appWin : la fiche s'ouvre dans la fenêtre de l'appli
     if (D.bf === 'show') { open = true; added = ''; if (st !== 'wait') st = ''; return draw(); }
     if (D.bf === 'close') { open = false; return draw(); }
     if (D.bfuse) { added = ''; if (st === 'ok') st = ''; window.ov.setBuild(who(), D.bfuse); return; }
+    if (D.bfarme) return window.ov.setWeap('arme', b.classList.contains('on') ? '' : D.bfarme);
+    if (D.bfrole) return window.ov.builds('role', { id: D.id, role: D.bfrole, n: b.classList.contains('on') && !(D.bfrole === 'main' && !((X.roles || {})[D.id] || {}).main) ? '' : D.n });
+    if (D.bf === 'redo') return window.ov.builds('redo', { id: D.id }); if (D.bf === 'base') return window.ov.builds('base', { id: D.id, mode: D.n });
     if (D.bflink) return window.ov.builds('open', D.bflink);
     if (D.bfdel) { if (drop === D.bfdel) { drop = ''; added = ''; window.ov.builds('del', D.bfdel); } else { drop = D.bfdel; draw(); } return; }
     window.ov.builds(D.bf, D.bf === 'open' ? link : undefined);
   }, true);
   window.ov.onBuilds && window.ov.onBuilds(m => {
-    load(m.list); if (m.st !== undefined) { st = m.st; if (m.st === 'ok') { added = m.id; link = ''; open = true; } }
+    const same = JSON.stringify([m.list, m.roles]) === X.sig; X = { ...m, sig: JSON.stringify([m.list, m.roles]) }; if (!same) { loads++; load(m.list); } if (m.st !== undefined) { st = m.st; if (m.st === 'ok') { added = m.id; link = ''; open = true; } }
     // une seule version : le build chargé est suivi tout de suite ; plusieurs : la personne choisit la sienne
     const V = m.st === 'ok' ? Object.keys(own).filter(k => own[k].own === m.id) : []; autoUse = V.length === 1 && who() ? V[0] : ''; if (autoUse) window.ov.setBuild(who(), autoUse);
-    onNew(); draw(true);
+    if (!same) onNew(); pose(); draw(true);
   });
-  window.BUILDUI = { state: s => { state = s; draw(); }, resolve, onNew: f => { onNew = f; }, btn: t => `<button data-bf="show">${t}</button>` };
+  window.BUILDUI = { state: s => { state = s; pose(); draw(); }, resolve, onNew: f => { onNew = f; }, btn: t => `<button data-bf="show">${t}</button>` };
 })();

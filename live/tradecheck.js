@@ -156,6 +156,7 @@ function upgrade(slot, text, C, map, cats) {
       if (ms) put(ms, W.ms || 10); for (const x of kept) put(map[ECH.SITE[x.k]], x.min);
       // ce qui rend la pièce meilleure : la résistance qui manque, sinon de la vie ; puis la vie et la ligne de dégâts qu'elle avait
       if (lo) one && lid ? put(lid, of(lo) + up * f) : put(tot, sum + up * f); else put(lk, Math.max((W.life || 0) + 1, f * lv * 0.5));
+      if (slot === 'amulette' && !dk && f >= 1 && /^(proj|melee|slvl|mlvl)$/.test(L[0])) put(map[STAT[L[0]][0]], 1);
       if (dk) put(map[STAT[dk][0]], W[dk] * (f >= 1 ? 1 : 0.7)); if (W.life) put(lk, W.life * (f >= 1 ? 1 : 0.8));
       return Object.entries(M).map(([id, v]) => min(id, v)); };
     return { lv, have, keep: kept, drop: K.slice(kept.length), qs: [[1, two], [0.4, two], [0.1, false]].map(([f, one]) => ({ q: mk({}, [{ type: 'and', filters: ask(f, one) }]), txt: lo ? 'avec plus de ' + (one ? 'résistance ' + ECH.FR[lo].toLowerCase() : 'résistances') : 'avec plus de vie' })) };

@@ -150,7 +150,7 @@
     const some = B.some(x => Object.keys(x.w).length), miss = [];
     if (!some) miss.push('les gemmes');
     else {
-      miss.push('les combos et le sort principal : choisis-le avec les boutons Packs et Boss de la page Gemmes');
+      miss.push('les combos et le sort principal');
       if (parts.length === 1) miss.push('à quel niveau ajouter chaque support : tu vois ceux du build terminé');
     }
     if (!A.asc) miss.push("l'ascendance"); else if (!A.order) miss.push("l'ordre des points d'ascendance");
@@ -164,7 +164,7 @@
     const data = { gems: B, rec: recFor(G, 1), recG: { camp: camp >= 3 ? gen : 'Le guide ne donne pas de stuff de campagne : prends vie, résistances et vitesse sur les bottes.', maps: gen, end: gen }, swaps: S, swapat: swapAt(S), tree: treeAt(1), gear: none ? none.data.gear : [], diag: false,
       at: lv => ({ rec: recFor(G, lv), tree: treeAt(lv) }), piece: (s, st, lv) => pieceAt(G, s, (STAGE_LV[st] || STAGE_LV.camp)(lv)) };
     const uq = f => new Set(rows.flatMap(f)).size;
-    return { id: E.id + (k ? '.' + k : ''), name: label, src, link: E.link || '', cls: D ? D.c : '', ascN: D ? D.n : '', asc: A.asc || undefined, ascU: !!A.asc && !A.order, own: E.id, data,
+    return { id: E.id + (k ? '.' + k : ''), name: label, src, link: E.link || '', cls: D ? D.c : '', ascN: D ? D.n : '', asc: A.asc || undefined, ascU: !!A.asc && !A.order, own: E.id, parts, data,
       got: { c: uq(r => r.g && r.g[1] !== 'S' ? [r.g[0]] : []), s: uq(r => r.sup.filter(u => u.g).map(u => u.g[0])), a: A.asc ? A.asc.length : 0, n: new Set(T.map(p => p.id)).size, g: new Set(G.filter(x => x.s && (x.base || x.w.length)).map(x => x.s)).size, lv: dated ? B.filter(x => Object.keys(x.w).length).length : 0 }, miss, unk: [...unk].map(x => x.slice(0, 60)), badN };
   }
   function sheets(E) {

@@ -201,6 +201,7 @@ function showTab(t) {
   document.querySelectorAll('.tabs b').forEach(b => b.classList.toggle('on', b.dataset.t === t));
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'p-' + t));
 }
+const HH = {}, $H = id => ({ set html(h) { const e = $(id); if (HH[id] === h && e.firstChild) return; HH[id] = h; e.innerHTML = h; } });
 function render(s) {
   profNow(s); window.OV_STAGE = s.stage || 'camp'; window.OV_LEVEL = s.charLevel || 1;
   const wasApp = !!(S0 && S0.appMode);
@@ -218,7 +219,7 @@ function render(s) {
   let act = info?.act;
   if (!act && s.areaId) { const m = s.areaId.match(/^G(\d)/); if (m) act = ACTS[+m[1] - 1]; }
   $('zone').textContent = s.zone || 'En attente du jeu…';
-  $('badges').innerHTML = [act ? 'Acte ' + act.n : '', s.areaLevel ? 'Zone ' + s.areaLevel : '', s.charLevel ? 'Perso ' + s.charLevel : ''].filter(Boolean).map(x => `<span class="bd">${x}</span>`).join('') +
+  $H('badges').html = [act ? 'Acte ' + act.n : '', s.areaLevel ? 'Zone ' + s.areaLevel : '', s.charLevel ? 'Perso ' + s.charLevel : ''].filter(Boolean).map(x => `<span class="bd">${x}</span>`).join('') +
     (s.logOk ? '' : '<span class="bd warn">Client.txt introuvable (F8)</span>') + (s.badLang ? '<span class="bd warn">⚠ Mets le jeu en anglais</span>' : '') + (swapNow(s.charLevel || 1) ? '<span class="bd warn">⚠ Change de sort</span>' : '') + (s.sync && Date.now() - s.sync.at < 60000 ? (s.sync.kind === 'ok' ? '<span class="bd">✓ Perso mis à jour</span>' : s.sync.kind === 'ask' ? '<span class="bd warn">⚠ Code d\'un autre perso ? (F8)</span>' : '') : '') + (syncOld(s) ? '<span class="bd warn">⚠ Recopie ton code poe.ninja</span>' : gemStale(s).length ? `<span class="bd">Scanne ${gemStale(s).map(esc).join(' et ')} (+1)</span>` : '') + (priceOld(s) ? '<span class="bd warn">⚠ Prix à mettre à jour (F8)</span>' : '');
   { const ph = '<button class="prb" data-bf="show">◆ Changer de build</button>' + syncBtn(s) + priceBtn(s) + syncCard(s); if (ph !== prLast) { $('prSet').innerHTML = ph; prLast = ph; } }
   let h = '';
@@ -237,8 +238,8 @@ function render(s) {
   if (info?.zone) h += comboCard(lv, 'zcombo', info.zone.b ? 'boss' : 'packs');
   if (isTrial(s.zone)) h = ascCard(s) + h;
   h = newCharCard(s) + swapCard(lv, true) + mapCard(s) + (GC ? '' : iciCard(s, info)) + h; if (!GC) h += glancePills(s, info);
-  $('p-zone').innerHTML = h;
-  $('tl').innerHTML = `<li class="rmli">${roadmap(s, info)}</li>`;
+  $H('p-zone').html = h;
+  $H('tl').html = `<li class="rmli">${roadmap(s, info)}</li>`;
   if (changedZone) setTimeout(() => { const h = document.querySelector('#tl .rmr.now'); if (h) h.scrollIntoView({ block: 'center' }); }, 60);
   // PRIX (poe.ninja) de l'objet copié
   const pli = s.lastItem, pr = pli && pli.price;
@@ -254,7 +255,7 @@ function render(s) {
   const LD = window.CAMPAIGN.LADDER;
   const mine = new Set(window.CAMPAIGN.GEMS.flatMap(x => x.g.map(g => g[1])));
   const sec = (t, rows, mark) => `<div class="lsec"><h4>${t}</h4>${rows.map(([n, v]) => `<div class="lr ${mark && mine.has(n) ? 'mine' : ''}"><span>${esc(n)}</span><div class="lb"><i style="width:${v}%"></i></div><b>${v}%</b></div>`).join('')}</div>`;
-  $('p-ladder').innerHTML = `<div class="hint">${esc(LD.src)} · en vert : déjà dans ton guide</div>` + sec('OBJETS LES PLUS PORTÉS', LD.items) + sec('ARMES', LD.weapon) + sec('COMPÉTENCES', LD.skills, 1) + sec('SUPPORTS SUR ICE SHOT', LD.iceshot, 1) + sec('SPIRIT', LD.spirit, 1) + sec('ASCENDANCE', LD.passives) + sec('ONCTIONS (ANOINT)', LD.anoint);
+  $H('p-ladder').html = `<div class="hint">${esc(LD.src)} · en vert : déjà dans ton guide</div>` + sec('OBJETS LES PLUS PORTÉS', LD.items) + sec('ARMES', LD.weapon) + sec('COMPÉTENCES', LD.skills, 1) + sec('SUPPORTS SUR ICE SHOT', LD.iceshot, 1) + sec('SPIRIT', LD.spirit, 1) + sec('ASCENDANCE', LD.passives) + sec('ONCTIONS (ANOINT)', LD.anoint);
   // GEMMES : liste unique dans l'ordre du guide, avec suivi « taillée »
   const GL = gemList(), GD = gemDone(s, GL);
   const unlocked = GL.filter(g => g.from <= lv);
@@ -272,7 +273,7 @@ function render(s) {
   GH += '<div class="gq">' + shown.map(g => `<div class="gr ${g.t} ${GD[g.k] ? 'gd' : ''} ${g === nx ? 'gn' : ''}" data-g="${esc(g.k)}" data-gv="${GD[g.k] ? 0 : 1}"><span class="o">${GD[g.k] ? '✓' : g.i}</span><div><b>${esc(g.n)}</b>${g.on ? `<small>sur ${esc(g.on)}</small>` : ''}</div><span class="ty">${TY[g.t]}</span></div>`).join('') + '</div>';
   const nextG = GS[gi2 + 1];
   if (nextG) GH += `<div class="hint">Au niveau ${nextG.from} : ${esc(nextG.g.filter(x => x[2] !== 'S').map(x => x[1]).join(', '))}</div>`;
-  $('p-gemmes').innerHTML = GH;
+  $H('p-gemmes').html = GH;
   // STUFF
   askSim(s);
   renderStuff(s, lv);
@@ -396,7 +397,7 @@ function renderStats(s) {
       <circle cx="${X(L[L.length - 1][1])}" cy="${Y(l1)}" r="4" fill="#3dff8a"/>${skulls}
       <text x="${W - 10}" y="${H - 6}" font-size="10" fill="#8fb3c0" text-anchor="end">maintenant</text></svg></div>`;
   } else h += '';
-  $('p-stats').innerHTML = h;
+  $H('p-stats').html = h;
   return h;
 }
 // pénalité de résistance élémentaire : -10 % par acte (acte 2 = -10 … acte 6 = -50), -60 % en maps. Le chaos n'est pas touché.
@@ -526,11 +527,12 @@ const mktNote = T => `${T.mk.ex ? `soit ${esc(T.mk.ex)} · ` : ''}${T.total >= 1
 const mktIso = T => T.mk.next ? `annonce isolée, la suivante à ${esc(T.mk.next)}` : '';
 // ce que la recherche a comparé, et les lignes que le site ne connaît pas
 const mktCmp = T => [T.note, T.miss ? 'sans compter : ' + T.miss.join(', ') : ''].filter(Boolean).map(esc).join(' · ');
+const mktErr = (e, at) => { const m = /wait (\d+) second/i.exec(e || ''); return m ? `limite du site atteinte, reprise à ${new Date((at || Date.now()) + m[1] * 1000).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}` : /429/.test(e || '') ? 'trop de recherches : attends un peu' : ''; };
 const mktNo = T => T.kind === 'ligne' ? 'le site n\'a pas de filtre pour ' + esc((T.miss || [])[0] || 'cette ligne') + ', prix impossible à comparer' : 'objet absent du site de trade';
 function tradeLine(nm, T, fmt) {
   if (!T || T.kind === 'wait') return `🔎 <b>${esc(nm)}</b> <small>recherche d'objets semblables sur le trade…</small>`;
   if (T.kind === 'busy') return `<small>${esc(nm)} : attends quelques secondes entre deux recherches (limite du site)</small>`;
-  if (T.kind === 'err') return `<small>${esc(nm)} : trade injoignable (${esc(T.err)})</small>`;
+  if (T.kind === 'err') return `<small>${esc(nm)} : ${mktErr(T.err, T.at) || 'trade injoignable (' + esc(T.err) + ')'}</small>`;
   if (T.kind === 'unid') return `<small>${esc(nm)} : identifie l'objet d'abord</small>`;
   if (/^(nostat|ligne)$/.test(T.kind)) return `<small>${esc(nm)} : ${mktNo(T)}</small>`;
   if (!T.n) return `💰 <b>${esc(nm)}</b> · <small>aucun objet semblable en vente → probablement peu de valeur</small>`;
@@ -607,7 +609,7 @@ function renderStuff(s, lv) {
   let L = '';
   const li = s.lastItem;
   $('cmp').hidden = true;
-  if (li && li.compare && Date.now() - li.at < 600000) $('cmp').innerHTML = compareCard(s, lv, items, li, res, base), $('cmp').hidden = false;
+  if (li && li.compare && Date.now() - li.at < 600000) $H('cmp').html = compareCard(s, lv, items, li, res, base), $('cmp').hidden = false;
   if (li && li.craft && window.CRAFTUI) L += window.CRAFTUI.live(s, true);
   if (li && li.compare && Date.now() - li.at < 600000) { const nw = parseItem(li.text); L += `<div class="pinbar">Nouvel objet copié : <b>${esc(nw.name)}</b> · <kbd>1</kbd> pour remplacer${nw.cls === 'Rings' ? ` · <kbd>4</kbd> anneau 2` : ''}</div>`; }
   else if (li && li.pinned && Date.now() - li.at < 8000) L += `<div class="pinbar">✓ ${li.same ? 'Déjà épinglé' : 'Épinglé'} : <b>${esc(parseItem(li.text).name)}</b></div>`;
@@ -616,8 +618,8 @@ function renderStuff(s, lv) {
   L += '<div class="col"><h3>Attributs</h3>' + ATT.map(([k, n, c]) => { const bad = need[k] > tot[k]; return `<div class="ab"><span style="color:${c}">${n}</span><b class="${bad ? 'ko' : ''}">${tot[k]}</b><small>${need[k] ? (bad ? '✗ gemmes ' : '✓ gemmes ') + need[k] : ''}</small></div>`; }).join('') + (tree['?'] && !s.baseAttr ? `<small class="hint">+${tree['?']} au choix (arbre)</small>` : '') + '</div></div>';
   L += searchBox();
   if (fixes.length) L += `<div class="fix"><b>À améliorer</b> ${fixes.slice(0, 6).map(f => `<i>${esc(f)}</i>`).join('')}</div>`;
-  $('p-stuff').innerHTML = L;
-  $('pinned').innerHTML = SLOTS.filter(([id]) => items[id]).map(([id, label]) => `<div class="row"><span class="hint">${label} : ${esc(items[id].name)}</span><button data-u="${id}">✕</button></div>`).join('') + (gems.length ? `<div class="row"><span class="hint">${gems.length} gemme(s) épinglée(s)</span><button id="cg">Effacer</button></div>` : '');
+  $H('p-stuff').html = L;
+  $H('pinned').html = SLOTS.filter(([id]) => items[id]).map(([id, label]) => `<div class="row"><span class="hint">${label} : ${esc(items[id].name)}</span><button data-u="${id}">✕</button></div>`).join('') + (gems.length ? `<div class="row"><span class="hint">${gems.length} gemme(s) épinglée(s)</span><button id="cg">Effacer</button></div>` : '');
   $('pinned').querySelectorAll('[data-u]').forEach(b => b.onclick = () => window.ov.unpin(b.dataset.u));
   if ($('cg')) $('cg').onclick = () => window.ov.clearGems();
 }
@@ -710,7 +712,7 @@ function peekCard(s, li) {
     if (sc) info.push(`Note <b>${sc.v}/100</b>${scw.length ? ` · la tienne ${scw.join(' / ')}/100` : ''}`);
   }
   const canS = /^(Rare|Magic|Unique)$/.test(rar) || slot || !est || /Gem/.test(cls) && !/Uncut/.test(t), T = li.trade;
-  const se = !canS ? '<small>inutile pour cet objet, l\'estimation suffit</small>' : !T ? '<button data-pk="price" class="pxb">Chercher <kbd>3</kbd></button>' : T.kind === 'wait' ? '<small>recherche…</small>' : T.kind === 'busy' ? '<small>attends quelques secondes, puis</small> <kbd>3</kbd>' : T.kind === 'err' ? `<small>site injoignable${/429/.test(T.err) ? ', trop de recherches : attends un peu' : ''}</small>` : T.kind === 'unid' ? '<small>identifie l\'objet d\'abord</small>' : /^(nostat|ligne)$/.test(T.kind) ? `<small>${mktNo(T)}</small>` : !T.total ? '<small>aucune annonce semblable</small>' : !T.n ? `<small>${T.total} annonces, sans prix lisible</small>` : `<b class="mkp">${esc(T.mk.lbl)}</b> <small>${mktNote(T)}${T.mk.next ? `<br><i class="iso">${mktIso(T)}</i>` : ''}${mktCmp(T) ? '<br>' + mktCmp(T) : ''}${T.hadForge || T.rune ? `<br>${[T.rune ? 'sans compter ta socket' : '', T.hadForge ? (T.forge ? 'avec la même ligne de forge' : 'forge comptée dans les stats') : ''].filter(Boolean).join(', ')}` : ''}</small>`;
+  const se = !canS ? '<small>inutile pour cet objet, l\'estimation suffit</small>' : !T ? '<button data-pk="price" class="pxb">Chercher <kbd>3</kbd></button>' : T.kind === 'wait' ? '<small>recherche…</small>' : T.kind === 'busy' ? '<small>attends quelques secondes, puis</small> <kbd>3</kbd>' : T.kind === 'err' ? `<small>${mktErr(T.err, T.at) || 'site injoignable'}</small>` : T.kind === 'unid' ? '<small>identifie l\'objet d\'abord</small>' : /^(nostat|ligne)$/.test(T.kind) ? `<small>${mktNo(T)}</small>` : !T.total ? '<small>aucune annonce semblable</small>' : !T.n ? `<small>${T.total} annonces, sans prix lisible</small>` : `<b class="mkp">${esc(T.mk.lbl)}</b> <small>${mktNote(T)}${T.mk.next ? `<br><i class="iso">${mktIso(T)}</i>` : ''}${mktCmp(T) ? '<br>' + mktCmp(T) : ''}${T.hadForge || T.rune ? `<br>${[T.rune ? 'sans compter ta socket' : '', T.hadForge ? (T.forge ? 'avec la même ligne de forge' : 'forge comptée dans les stats') : ''].filter(Boolean).join(', ')}` : ''}</small>`;
   const pxs = `<div class="pxs"><div><span>Prix estimé</span><p>${est || `<small>${rar === 'Rare' || rar === 'Magic' || rar === 'Normal' ? 'aucun pour un objet ' + { Rare: 'rare', Magic: 'magique', Normal: 'normal' }[rar] : 'inconnu de poe.ninja'}</small>`}</p></div><div><span>Prix du marché</span><p>${se}</p></div></div>`;
   if (!vd[1]) vd = rar === 'Unique' ? ['mid', 'Unique sans prix connu'] : !slot && /^(Magic|Rare)$/.test(rar) ? ['mid', T && T.mk ? 'Se vend au marché' : 'Vérifie son prix avant de le jeter'] : ['no', 'Rien d\'utile pour toi'];
   const wikiName = rar === 'Unique' || rar === 'Currency' || /Gem|Currency|Stackable|Omen|Rune|Essence/.test(cls) || !it.base ? it.name : it.base;
@@ -749,7 +751,8 @@ window.BUILDUI && window.BUILDUI.onNew(() => { window.__bId = null; if (!S0 || !
 let weapSeen = '';
 window.ov.onState(st => { window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st);
   const P = window.OV_PROF || {}, k = [st.charName, st.build, P.arme, P.off, P.kind, P.el].join('|'); if (weapSeen && k !== weapSeen && META && TV['type_filters.category']) fillFromSlot(appSel, st); weapSeen = k; });
-setInterval(() => { if (S0 && S0.keys) render(S0); }, 5000);
+setInterval(() => { if (!S0 || !S0.keys || PEEK) return; if (document.hidden) pobSync(S0, S0.charLevel || 1); else render(S0); }, 5000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !PEEK && S0 && S0.keys) render(S0); });
 // touche 7 : coche la prochaine récompense non faite de la zone actuelle
 let cmpJump = 0;
 function goCompare() {
@@ -1014,7 +1017,7 @@ function appStuffMine(s, lv, rec) {
   const selName = (DOLL.find(d => d[0] === sel) || [])[1] || '';
   const tabs = `<nav class="eqtabs">${[['fiche', 'Fiche'], ['craft', 'Améliorer']].map(([k, n]) => `<button data-eqt="${k}" class="${eqTab === k ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
   const val = (s.itemVal || {})[sel];
-  const valLine = !st ? '' : !val ? `<button class="ghost" data-val="${sel}" title="Prix d'objets semblables sur le trade">💰 Valeur</button>` : val.kind === 'wait' ? '<p class="wait">Recherche d\'objets semblables…</p>' : val.kind === 'trade' ? (val.n ? `<p class="val">Prix du marché <b>${esc(val.mk.lbl)}</b> <span>(${[mktNote(val), mktIso(val)].filter(Boolean).join(' · ')})</span></p>` : '<p class="val">Aucun objet semblable en vente : peu de valeur à la revente.</p>') : `<p class="wait">${val.kind === 'busy' ? 'Attends quelques secondes (limite du site)' : val.kind === 'nostat' ? 'Stats non reconnues par le trade' : 'Trade injoignable'}</p>`;
+  const valLine = !st ? '' : !val ? `<button class="ghost" data-val="${sel}" title="Prix d'objets semblables sur le trade">💰 Valeur</button>` : val.kind === 'wait' ? '<p class="wait">Recherche d\'objets semblables…</p>' : val.kind === 'trade' ? (val.n ? `<p class="val">Prix du marché <b>${esc(val.mk.lbl)}</b> <span>(${[mktNote(val), mktIso(val)].filter(Boolean).join(' · ')})</span></p>` : '<p class="val">Aucun objet semblable en vente : peu de valeur à la revente.</p>') : `<p class="wait">${val.kind === 'busy' ? 'Attends quelques secondes (limite du site)' : val.kind === 'nostat' ? 'Stats non reconnues par le trade' : esc(mktErr(val.err, val.at)) || 'Trade injoignable'}</p>`;
   let pane = '';
   if (eqTab === 'fiche') pane = st ? `${checks}${(n => n ? `<button class="nbtn ${n.col}" data-whygo="${sel}">Note ${n.v}<small>/100</small> pourquoi ?</button>` : '')(isUnid(st) ? null : scoreOf(st, s))}${itemTooltip(st)}${valLine}<button class="ghost" data-u="${sel}">✕ Retirer</button>` : `<p class="empty-note">Vide · survole ton objet en jeu + 1</p>`;
   else if (eqTab === 'craft') pane = st ? craftAdvice(s, sel, st, lv) + valLine : '<p class="empty-note">Vide</p>';
@@ -1631,7 +1634,7 @@ function noBuildCard(s) {
   return `<div class="nob"><p>Aucun build choisi pour ${esc(s.charName || 'ce perso')}.</p><div class="ncb">${Object.keys(BS).filter(k => k !== 'none').map(k => `<button data-setbuild="${k}" data-who="${esc(s.charName || '')}">${esc(BS[k].name)}</button>`).join('')}${window.BUILDUI ? window.BUILDUI.btn('＋ Build Mobalytics') : ''}</div></div>`;
 }
 function appJeuPage(s) {
-  const z = $('p-zone') ? $('p-zone').innerHTML : '', info = ZONES[norm(s.zone)], S = runState(s, info), lv = s.charLevel || 1;
+  const z = HH['p-zone'] || '', info = ZONES[norm(s.zone)], S = runState(s, info), lv = s.charLevel || 1;
   const more = jMore ? `<section class="jc"><h3>Combos</h3>${comboCard(lv, 'big') || noBuildCard(s)}${isTrial(s.zone) ? '' : ascCard(s, 'big')}</section><section class="js"><h3>Ta session</h3>${sessionStats(s)}</section>` : '';
   return `<div class="jeu2"><section class="jz"><h3>${esc(s.zone || 'En attente du jeu…')}</h3><div class="gamecopy">${z}</div></section><section class="ja"><h3>Feuille de route${S ? `<small>niv. ${lv} · vise ${esc(S.R.lv)}</small>` : ''}</h3>${roadmap(s, info)}</section><button class="jmore" data-jmore="1">${jMore ? '▴ Masquer' : '▾ Combos et session'}</button>${more}</div>`;
 }
