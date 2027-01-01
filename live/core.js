@@ -195,9 +195,10 @@ const SQCLS = /^(Quarterstaves|Spears|Flails|Daggers|Claws|(One|Two) Hand (Maces
 const sqProf = P => { const a = sqWeap() || (P && P.sqArme) || ''; return { arme: a || null, off: /^(Two Hand|Quarterstaves)/.test(a) ? 'none' : ((/^Item Class: (.+)$/m.exec(wornOf('sq_carquois')) || [])[1] || 'Shields').trim(), kind: 'a', el: 'p', melee: true, proj: false, ally: 1, sq: 1 }; };
 // ce que le Squire garde d'attributs sans la pièce qu'on change (ses gemmes, sa qualité, ta Force si Sturdy Ally)
 const sqEch = sl => { const A = ((state.pob || {}).squire || {}).attr; if (!A) return null; const G = ECH.gives(wornOf(sl)); return { after: { S: A.Str - (G.S || 0), D: A.Dex - (G.D || 0), I: A.Int - (G.I || 0) }, keep: [] }; };
+const TWOH = /^(Two Hand|Quarterstaves|Staves|Bows|Crossbows)/;   // prend les deux mains
 ipcMain.on('squire', (e, a, v) => {
   const Q = cfg.squire = cfg.squire || {}; Q.items = Q.items || {}; Q.sk = Q.sk || {};
-  if (a === 'wear' || a === 'wear2') { const t = lastItem && lastItem.text, c = ((t && t.match(/^Item Class: (.+)$/m) || [])[1] || '').trim(); if (!c || !SQCLS.test(c)) return; const two = a === 'wear2' && SLOT[c] === 'arme' && !/^(Two Hand|Quarterstaves)/.test(c), sl = two ? 'carquois' : SLOT[c]; Q.items[sl] = t; lastItem = { ...lastItem, pinned: true, slot: 'sq_' + sl }; }
+  if (a === 'wear' || a === 'wear2') { const t = lastItem && lastItem.text, c = ((t && t.match(/^Item Class: (.+)$/m) || [])[1] || '').trim(); if (!c || !SQCLS.test(c)) return; const two = a === 'wear2' && SLOT[c] === 'arme' && !/^(Two Hand|Quarterstaves)/.test(c), sl = two ? 'carquois' : SLOT[c]; Q.items[sl] = t; if (sl === 'arme' && TWOH.test(c)) delete Q.items.carquois; if (sl === 'carquois' && TWOH.test(((/^Item Class: (.+)$/m.exec(Q.items.arme || '') || [])[1] || '').trim())) delete Q.items.arme; lastItem = { ...lastItem, pinned: true, slot: 'sq_' + sl }; }
   else if (a === 'drop' && SQSL.includes(sqOf(v))) delete Q.items[sqOf(v)];
   else if (a === 'sk') { const n = String(v || '').slice(0, 60); if (Q.sk[n]) delete Q.sk[n]; else Q.sk[n] = 1; }
   else if (a === 'mode') Q.mode = ['perso', 'squire'].includes(v) ? v : '';
@@ -974,6 +975,7 @@ function pobCompare() {
   const cls = (lastItem.text.match(/^Item Class: (.+)$/m) || [])[1]?.trim() || '', slots = POBSLOT[cls]; if (!slots) return;
   const it = lastItem, out = [], L = slots.map(s => [s, '']);
   if ((state.pob || {}).squire && SQCLS.test(cls)) L.push([slots[0], 'SQ ']);
+  if (L.some(x => x[1]) && slots[0] === 'Weapon 1' && !TWOH.test(cls) && /^Item Class: (?!Shields|Bucklers)/m.test(wornOf('sq_carquois'))) L.push(['Weapon 2', 'SQ ']);   // deux armes : on essaie aussi la deuxième main
   let n = L.length;
   L.forEach(([sl, q]) => { const k = (q ? 'sq_' : '') + PSL[sl], worn = wornOf(k); cmpPob(k, it.text, r => {
       if (r.ok) out.push({ slot: q + sl, base: r.base, new: r.new, skills: r.skills || [], ex: { nw: { ...TC.extras(it.text), q: BRUT.quality(it.text) }, cur: { ...TC.extras(worn), q: BRUT.quality(worn) }, worn: !!worn } });

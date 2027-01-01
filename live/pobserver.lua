@@ -234,7 +234,12 @@ local function doCompareAlly(req)
 	if not item or not item.base then return { ok = false, err = "objet non reconnu" } end
 	-- sans les sockets : req.ref = la pièce portée, sans ce que donnent ses runes
 	local ref = req.ref and new("Item"):Item(req.ref); if ref and not ref.base then ref = nil end
-	local function put(i) IT:AddItem(i, true); s.selItemId = i.id end
+	-- une arme à deux mains n'a pas de deuxième main : l'autre arme (ou le bouclier) est posée le temps de l'essai, et l'inverse
+	local two = function(i) return i and i.base and i.base.tags and (i.base.tags.twohand or i.base.type == "Quarterstaff" or i.base.type == "Staff") end
+	local other = req.slot == "Weapon 1" and set["Weapon 2"] or req.slot == "Weapon 2" and set["Weapon 1"] or nil; local oOld = other and other.selItemId
+	local function put(i) IT:AddItem(i, true); s.selItemId = i.id
+		if other then other.selItemId = oOld; local w1 = req.slot == "Weapon 1" and i or IT.items[oOld]; if w1 and two(w1) then set["Weapon 2"].selItemId = 0 end; if req.slot == "Weapon 2" and two(w1) then s.selItemId = 0 end end
+	end
 	local function out(i) IT.items[i.id] = nil; for k = #IT.itemOrderList, 1, -1 do if IT.itemOrderList[k] == i.id then table.remove(IT.itemOrderList, k) end end end
 	local function run() allyLevels(); local f = calculator(); local o, by = f({}, true), {}
 		for i, g in ipairs(build.skillsTab.socketGroupList) do if g.ovName then local ok, x = pcall(f, { mainSocketGroup = i }, true); by[g.ovName] = ok and x.CombinedDPS or 0 end end
@@ -250,7 +255,7 @@ local function doCompareAlly(req)
 		local n1, n2 = run()
 		return b1, b2, n1, n2
 	end)
-	s.selItemId = old; out(item); if ref then out(ref) end; allyLevels()
+	s.selItemId = old; if other then other.selItemId = oOld end; out(item); if ref then out(ref) end; allyLevels()
 	if not ok then return { ok = false, err = tostring(base) } end
 	local skills = {}
 	local want = type(req.all) == "table" and {} or nil; if want then for _, x in ipairs(req.all) do want[x] = true end end
