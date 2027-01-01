@@ -23,7 +23,7 @@ Quand le perso change, les calculs longs qui ne servent plus sont abandonnés. A
 
 ## Risques
 - Le classement change le perso dans le moteur à chaque essai, puis le remet avant une comparaison. Si cela ratait, une comparaison partirait de mauvais dégâts. L'essai automatique compare les deux.
-- Pendant la relance du moteur (environ 10 secondes, après 10 minutes sans rien demander), une comparaison n'a pas le calcul exact.
+- Pendant la relance du moteur (environ 10 secondes, après 10 minutes sans rien demander), une comparaison n'a pas le calcul exact. Les dégâts affichés restent ceux d'avant, et un changement de pièce fait à ce moment apparaît quand le moteur est prêt.
 - Les conseils de points d'arbre restent un seul calcul, jusqu'à 2,4 secondes : une comparaison peut encore l'attendre juste après un changement de pièce.
 
 ## Pas testé en jeu

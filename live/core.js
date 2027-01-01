@@ -654,7 +654,7 @@ const POB_DIR = path.join(OV_ROOT, 'pob');
 let pobAll = true;   // sorts à comparer en plus du principal
 let pob = null, pobBuf = '', pobQ = {}, pobId = 0, pobReady = false, pobLastBuild = '', pobBuilt = false;
 // une seule demande à la fois dans le moteur. pobFast : ce qu'on attend à l'écran, dans l'ordre ; pobSlow : calculs longs, seulement quand pobFast est vide
-let pobFast = [], pobSlow = [], pobRun = 0, pobBase = null, pobTrial = false, pobGen = 0, pobN = 0, pobQuiet = 0;
+let pobFast = [], pobSlow = [], pobRun = 0, pobBase = null, pobTrial = false, pobGen = 0, pobN = 0, pobQuiet = 0, pobRest = false;
 function pobInstall() {
   // les fichiers arrivent en morceaux pob.zip.part00, part01... : on les assemble puis on dézippe une fois
   const root = path.join(OV_ROOT);
@@ -672,7 +672,7 @@ function pobInstall() {
 let pobIdle = 0, pobMiss = 0;
 // un moteur arrêté ne répondra plus : chaque calcul en attente reçoit une erreur au lieu d'attendre sans fin
 function pobDown(p, why) {
-  if (pob !== p) return; pob = null; pobBuf = ''; pobReady = false; state.pobOn = false; pobBuilt = false; if (closing) return;
+  if (pob !== p) return; pobRest = why === 'mémoire'; pob = null; pobBuf = ''; pobReady = false; state.pobOn = false; pobBuilt = false; if (closing) return;
   const W = Object.values(pobQ); pobQ = {}; pobFast = []; pobSlow = []; pobRun = 0; pobBase = null; pobTrial = false; pobGen++; pobN = 0; pobQuiet = 0; pobSupReq = ''; if (W.length) dbg('PoB : ' + W.length + ' calcul(s) abandonné(s), ' + why);
   for (const w of W) try { w.cb({ ok: false, err: 'moteur relancé' }); } catch (e) { dbg('PoB, erreur : ' + e.message); }
   send(); setTimeout(pobStart, Math.min(300000, 5000 * 2 ** pobMiss++));   // s'il n'arrive pas à démarrer, on réessaie de moins en moins souvent
@@ -825,6 +825,7 @@ ipcMain.on('pob-build', (e, req) => {
   if (!fromActive(e)) return;
   req.cmd = 'build'; req.level = state.charLevel || 1; req.passives = state.passives || [];
   req.class = state.charClass && state.charClass !== 'Ranger' ? state.charClass : ((state.passives || []).some(p => /^Ascendancy/i.test(p)) ? 'Deadeye' : 'Ranger');
+  if (pobRest && !pobReady) return;   // relance voulue : on garde les dernières valeurs à l'écran, le calcul est redemandé dès qu'il est prêt
   const key = JSON.stringify(req); if (key === pobLastBuild && (pobBuilt || !pobReady && state.pob && !state.pob.ok || Object.values(pobQ).some(w => w.cmd === 'build' && !w.trial))) return;   // moteur pas prêt : on le redemande quand il l'est
   pobDrop(); const gen = pobGen; pobBase = { ...req }; pobLastBuild = key; pobAll = Array.isArray(req.cmp) ? req.cmp : true; const who = cfg.curChar;
   dbg('calcul demandé · préférés : ' + (req.prefs || []).join(', ') + ' · pièces : ' + Object.keys(req.items || {}).join(', ') + ' · sorts : ' + (req.skills || []).map(g => g.replace(/\s+1(?=\n|$)/g, '').replace(/\n/g, ' + ')).join(' | ') + ' · lus : ' + Object.entries(cfg.gems || {}).map(([n, t]) => n + ' [' + ((String(t).match(/^Level: .*$/m) || [])[0] || '?') + ']').join(', '));

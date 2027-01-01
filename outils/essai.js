@@ -113,7 +113,8 @@ app.whenReady().then(async () => {
   else if (calculs() > avant) erreurs.add(`calculs relancés sans raison : ${calculs() - avant} en 11 secondes`);
   else vus.push('calculs stables');
 
-  // Le moteur calcule, classe les supports, et une comparaison demandée pendant ce temps passe devant, avec le vrai perso.
+  // Le moteur calcule, classe les supports, puis compare avec le vrai perso (le classement l'a changé dans le moteur).
+  // Ce perso de niveau 2 a trop peu de supports pour vérifier ici que la comparaison passe devant le classement.
   if (POB) {
     for (let i = 0; i < 6 && !(P.pob && P.pob.ok); i++) await pause(5000);
     if (!(P.pob && P.pob.ok && P.pob.base.Life > 0)) erreurs.add('Path of Building : aucun calcul du perso');
