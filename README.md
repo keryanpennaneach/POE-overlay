@@ -17,4 +17,7 @@ Rien à faire : lance toujours l'overlay avec **LANCER.bat**, il installe la der
 
 Le reste (touches, réglages, builds) est dans `LISEZ-MOI.txt`.
 
+## Participer
+Tu veux modifier l'overlay ? Lis d'abord [CONTRIBUTING.md](CONTRIBUTING.md).
+
 Outil de fan, non affilié à Grinding Gear Games. Crédits dans `LISEZ-MOI.txt`, licences dans le dossier `licences`.
