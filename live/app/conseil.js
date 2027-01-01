@@ -79,13 +79,13 @@
     if (craft && craft.sure === 0 && far <= 12) return A('crafter', 'À crafter, si tu aimes parier', craft.why);
     if (S.n === 2 && c.mk == null && c.rar !== 'Unique') return A('vendre', 'À vendre', `Deux lignes de haut niveau, petite chance ; ${unknown(c)}.`);
     // 8. rien de tout ça
-    if (high && c.fit && far <= 12) return A('garder', 'À garder', `Très bonne base à crafter (${c.sc.pot} points de potentiel), mais aucun craft assez sûr pour l\'instant.`);
+    if (high && c.fit && far <= 12) return A('garder', 'À garder', `Très bonne base à crafter (${c.sc.pot} points de potentiel), mais ${c.soon ? `ton guide change d'arme au niveau ${c.soon}` : 'aucun craft assez sûr pour l\'instant'}.`);
     if (high && !(v && v.mk)) return A('vendre', 'À vendre', `Très bonne base à crafter, mais ${c.fit ? `il demande le niveau ${rl}` : 'pas pour ton build'} ; ${unknown(c)}.`);
     const low = v ? ` ${v.mk ? 'Le marché en demande' : 'Il vaut'} ${ex(v.ex)} ex.` : '';
     if (!c.fit) return A('laisser', 'À laisser', `Ton build ne porte pas ce type de pièce.${low}`);
     if (far > 12) return A('laisser', 'À laisser', `Il demande le niveau ${rl} : tu auras trouvé mieux d'ici là.${low}`);
     if (slow) return A('laisser', 'À laisser', `Tu perdrais ${-c.ms} % de vitesse de déplacement.${low}`);
-    if (d) return A('laisser', 'À laisser', `${same ? `Équivalent à ${M}` : `${gain} face à ${M}`}${pk && pk.no && !same && /base fait|utile|devant/.test(pk.why) ? ', et le craft ne le sauve pas' : c.base > 0 && c.base < 0.55 && /^(Normal|Magic|Rare)$/.test(c.rar) ? ', et sa base est faible pour ton niveau' : c.sc && !c.locked && c.sc.pot >= 15 ? ', et sa base n\'est pas assez bonne pour un craft' : ', rien à en tirer'}.${low}`);
+    if (d) return A('laisser', 'À laisser', `${same ? `Équivalent à ${M}` : `${gain} face à ${M}`}${pk && pk.no && !same && /base fait|utile|devant/.test(pk.why) ? ', et le craft ne le sauve pas' : c.base > 0 && c.base < 0.55 && /^(Normal|Magic|Rare)$/.test(c.rar) ? ', et sa base est faible pour ton niveau' : c.sc && !c.locked && c.sc.pot >= 15 ? c.soon ? `, et ton guide change d'arme au niveau ${c.soon}` : c.base < 0.75 ? ', et sa base n\'est pas assez bonne pour un craft' : ', et aucun craft assez sûr pour l\'instant' : ', rien à en tirer'}.${low}`);
     return A('laisser', 'À laisser', `${c.sc && c.scw.length ? `Ses lignes valent ${c.sc.now} points contre ${Math.min(...c.scw)} pour ${M}` : 'Rien de mieux que ce que tu portes'}.${low}`);
   }
   // le plan de craft en une phrase ; sure : 1 = au moins une chance sur deux environ, 0 = pari
