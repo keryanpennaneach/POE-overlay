@@ -81,11 +81,14 @@ def verifier():
 
 
 def comparer(ref):
-    """Une publication ne contient que la version ; les autres n'y touchent pas."""
+    """Une publication ne contient que la version ; les autres ont une note de patch."""
     change = git('diff', '--name-only', ref, 'HEAD').splitlines()
     version = [f for f in change if f.startswith(A_PART)]
     if not version:
-        return []
+        ajouts = git('diff', '--name-only', '--diff-filter=A', ref, 'HEAD', '--', 'patchs').splitlines()
+        if any(re.fullmatch(r'patchs/\d+-.+\.md', f) for f in ajouts):
+            return []
+        return ["il manque la note de patch : patchs/<numéro de l'issue>-<sujet>.md (voir patchs/MODELE.md)"]
     err = []
     if len(version) != len(change):
         err.append('la version change avec autre chose : publie dans une pull request à part')

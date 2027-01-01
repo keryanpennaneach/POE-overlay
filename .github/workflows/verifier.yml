@@ -11,7 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 outils/publier.py --verifier
-      - name: La version et le zip changent ensemble, dans une publication à part
+      - name: Note de patch présente, version publiée à part
         if: github.event_name == 'pull_request'
         run: |
           git fetch --depth=1 origin "$GITHUB_BASE_REF"

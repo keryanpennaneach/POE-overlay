@@ -10,11 +10,13 @@ Ce guide vaut pour les trois membres de l'équipe et pour leur Claude.
 2. **On ne pousse jamais sur `main`.** Une tâche = une branche = une pull request, avec un seul sujet.
 3. **Un autre membre valide** avant la fusion.
 4. **Une pull request normale ne touche pas à la version** : ni `live/VERSION.txt`, ni `mise-a-jour/`. La publication se fait à part (voir plus bas). Sinon, deux pull requests ouvertes en même temps entrent toujours en conflit sur le zip.
-5. **Rien de privé dans le dépôt**, car il est public : pas de mot de passe, de cookie, de clé, d'adresse e-mail, de `Client.txt` ni de chemin avec ton nom Windows.
+5. **Chaque changement laisse une note de patch** dans `patchs/`, pour savoir qui a changé quoi.
+6. **Rien de privé dans le dépôt**, car il est public : pas de mot de passe, de cookie, de clé, d'adresse e-mail, de `Client.txt` ni de chemin avec ton nom Windows.
 
 ## Faire un changement
 
 ### 1. Vérifier et réserver
+- Lis les dernières notes dans [`patchs/`](patchs) pour savoir ce que les autres ont changé.
 - Regarde les [issues ouvertes](https://github.com/keryanpennaneach/POE-overlay/issues) et les [pull requests ouvertes](https://github.com/keryanpennaneach/POE-overlay/pulls).
 - Le sujet y est déjà : parle avec la personne assignée, n'ouvre pas de doublon.
 - Il n'y est pas : crée une issue (modèle « Tâche »), indique les fichiers que tu penses toucher et assigne-toi.
@@ -34,7 +36,10 @@ Donne-lui un nom court qui dit le sujet. Les branches `claude/...` créées par 
 - Pousse souvent, pour que les autres voient où tu en es : `git push -u origin craft-budget-max`.
 - Jamais de `push --force` sur la branche de quelqu'un d'autre.
 
-### 4. Ouvrir la pull request
+### 4. Écrire la note de patch
+Copie `patchs/MODELE.md` vers `patchs/<numéro de l'issue>-<sujet>.md`, par exemple `patchs/12-budget-craft.md`, et remplis-la dans la même pull request. Un fichier par changement : les notes n'entrent donc jamais en conflit. Ne modifie pas la note de quelqu'un d'autre.
+
+### 5. Ouvrir la pull request
 - Ouvre-la tôt, en brouillon, avec `Closes #12` (le numéro de l'issue) dans la description. L'issue se fermera toute seule à la fusion.
 - Avant de demander une validation, récupère le dernier `main` et vérifie :
 ```
@@ -45,9 +50,16 @@ python outils/publier.py --verifier
 - En cas de conflit, garde le travail des deux. Si tu hésites, demande à l'auteur de l'autre partie.
 - Essaie l'overlay en jeu (voir ci-dessous), ou écris clairement que ce n'est pas testé.
 
-### 5. Valider et fusionner
+### 6. Valider et fusionner
 - Un autre membre lit, essaie si possible, puis approuve.
 - Fusionne avec **Squash and merge**, puis supprime la branche.
+
+## Quand quelque chose casse
+1. **Cherche le changement suspect** dans les notes, puis dans l'historique : `git log --oneline -- live/app/craft.js`.
+2. **Dis si c'est prouvé ou seulement probable.** C'est prouvé si le problème est absent juste avant ce changement et présent juste après, ou si la ligne fautive en vient.
+3. **Regarde si une issue en parle déjà.** Sinon, ouvre « Problème : ... » (modèle « Problème ») avec les étapes, le lien du patch suspect et le login de son auteur. On décrit les faits, on ne cherche pas un coupable.
+4. **L'auteur du patch répare**, sauf si vous vous mettez d'accord autrement. Personne n'annule le travail d'un autre sans son accord.
+5. La note de la réparation indique le patch réparé, à la ligne « Répare ».
 
 ## Essayer une branche sur Windows
 1. Sur GitHub, choisis la branche, puis **Code** > **Download ZIP**, et extrais-la dans un dossier à part.
@@ -61,12 +73,17 @@ Fusionner ne suffit pas : ceux qui ont déjà l'overlay ne reçoivent rien tant 
 1. Vérifie qu'aucune autre publication n'est ouverte, puis réserve-la avec une issue « Publier la version 1.13 ».
 2. Depuis un `main` à jour qui a été essayé en jeu, crée la branche `version-1.13`.
 3. Lance `python outils/publier.py 1.13`. Le script écrit la version, refait le zip et sa somme de contrôle.
-4. Ouvre une pull request « Version 1.13 : résumé » qui ne contient que ça, avec la liste des nouveautés.
+4. Ouvre une pull request « Version 1.13 : résumé » qui ne contient que ça. Sa description résume les notes de patch ajoutées depuis la version précédente, avec leurs auteurs. Pour les lister (avant d'enregistrer la nouvelle version) :
+   ```
+   git log -1 --format=%H -- mise-a-jour/version.json
+   git diff --name-only --diff-filter=A <commit affiché> HEAD -- patchs
+   ```
+   Une publication n'a pas besoin de sa propre note.
 5. Si une autre pull request est fusionnée entre-temps, fusionne `main` dans la branche et relance le script.
 
 Ne modifie jamais `mise-a-jour/` à la main.
 
-**Une version publiée est cassée ?** Annule le changement fautif par une pull request (bouton **Revert**), puis publie un nouveau numéro. Ne reprends jamais un numéro déjà utilisé : le lanceur compare seulement les versions et ne verrait pas la correction.
+**Une version publiée est cassée ?** Avec l'accord de son auteur, annule le changement fautif par une pull request (bouton **Revert**, avec sa note de patch), puis publie un nouveau numéro. Ne reprends jamais un numéro déjà utilisé : le lanceur compare seulement les versions et ne verrait pas la correction.
 
 ## Où se trouve quoi
 
@@ -76,6 +93,7 @@ Ne modifie jamais `mise-a-jour/` à la main.
 | `live/filtre/` | Base du filtre de loot |
 | `outils/lancer.ps1` | Installation et mise à jour, lancé par `LANCER.bat` |
 | `outils/publier.py` | Vérification et publication (Python 3, et Node pour vérifier la syntaxe) |
+| `patchs/` | Une note par changement : auteur, effets, risques, comment annuler |
 | `mise-a-jour/` | La version publiée, créée par le script |
 | `installation/` | Le programme Electron et Path of Building, 145 Mo : n'y touche que si c'est l'objet de la tâche |
 | `LISEZ-MOI.txt` | Mode d'emploi des joueurs, à mettre à jour si l'usage change |
