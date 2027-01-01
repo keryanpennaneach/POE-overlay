@@ -1,0 +1,110 @@
+// Lance le vrai overlay, sans le jeu ni Internet, avec un faux journal de jeu.
+// Ouvre chaque onglet et chaque page, et échoue à la première erreur JavaScript.
+// Sous Linux : xvfb-run -a npx electron@38.2.0 --no-sandbox outils/essai.js
+const { app, BrowserWindow, clipboard } = require('electron');
+const fs = require('fs'), os = require('os'), path = require('path');
+const LIVE = path.join(__dirname, '..', 'live');
+const TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'overlay-essai-'));
+const ZONE = 'The Riverbank', PERSO = 'Testeur';
+const PAGES = '#appNav [data-ap]:not(.exit)';
+const erreurs = new Set(), vus = [];
+const pause = ms => new Promise(r => setTimeout(r, ms));
+let fini = false;
+
+function finir() {
+  if (fini) return; fini = true;
+  try { for (const l of fs.readFileSync(path.join(TMP, 'debug.txt'), 'utf8').split('\n')) if (/^\S+ ERREUR /.test(l)) erreurs.add('debug.txt : ' + l); } catch (e) {}
+  for (const e of erreurs) console.log('ERREUR : ' + e);
+  console.log(`Ouvert : ${vus.join(', ') || 'rien'}`);
+  console.log(erreurs.size ? 'Essai raté.' : 'Essai réussi.');
+  try { fs.rmSync(TMP, { recursive: true, force: true }); } catch (e) {}
+  for (const w of BrowserWindow.getAllWindows()) w.removeAllListeners('closed');   // sinon core.js quitte avec le code 0
+  sortir(erreurs.size ? 1 : 0);
+}
+process.on('uncaughtException', e => erreurs.add('core.js : ' + (e && e.stack || e)));
+process.on('unhandledRejection', e => erreurs.add('core.js, promesse : ' + (e && e.stack || e)));
+setTimeout(() => { erreurs.add('trop long : plus de 90 secondes'); finir(); }, 90000);
+
+// Rien ne sort : ni prix, ni marché, ni images.
+app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
+global.fetch = async () => { throw new Error('pas de réseau pendant l\'essai'); };
+for (const d of ['userData', 'documents']) { fs.mkdirSync(path.join(TMP, d)); app.setPath(d, path.join(TMP, d)); }
+const journal = path.join(TMP, 'Client.txt');
+const heure = '2027/01/01 12:00:0';
+fs.writeFileSync(journal, [
+  `${heure}0 1 a [INFO Client 1] Connected to test.login.pathofexile.com in 10ms.`,
+  `${heure}1 2 a [DEBUG Client 1] Generating level 1 area "G1_1" with seed 1`,
+  `${heure}2 3 a [INFO Client 1] [SCENE] Set Source [${ZONE}]`,
+  `${heure}3 4 a [INFO Client 1] : ${PERSO} (Ranger) is now level 2`, ''].join('\r\n'));
+fs.writeFileSync(path.join(TMP, 'userData', 'config.json'), JSON.stringify({ logPath: journal }));
+
+app.on('web-contents-created', (_, wc) => {
+  wc.on('console-message', d => { if (d.level === 'error' && !/net::ERR_|Failed to load resource/.test(d.message)) erreurs.add(`${path.basename(d.sourceId || '')}:${d.lineNumber} ${d.message}`); });
+  wc.on('preload-error', (_, f, e) => erreurs.add('preload.js : ' + e.stack));
+  wc.on('render-process-gone', (_, d) => erreurs.add('fenêtre plantée : ' + d.reason));
+  wc.on('did-fail-load', (_, code, texte, url) => erreurs.add(`page non chargée : ${url} ${texte}`));
+});
+
+// Si l'overlay se ferme ou redémarre tout seul, l'essai est raté.
+const sortir = app.exit.bind(app);
+for (const f of ['exit', 'quit', 'relaunch']) app[f] = () => { if (!fini) { erreurs.add(`l'overlay s'est fermé tout seul (app.${f})`); finir(); } };
+app.on('will-quit', () => { if (!fini) { erreurs.add('l\'overlay s\'est fermé tout seul'); finir(); } });
+
+// Le clavier global n'existe que sous Windows : les touches ne sont pas testées ici.
+const clavier = { uIOhook: { on() {}, start() {}, stop() {} }, UiohookKey: {} };
+global.OV_ROOT = TMP; global.OV_BASE = LIVE;
+global.OV_REQUIRE = n => n === 'uiohook-napi' ? clavier : require(n);
+require(path.join(LIVE, 'core.js'));
+
+const js = (w, code) => w.webContents.executeJavaScript(code, true);
+async function attendre(quoi, test) {
+  for (let i = 0; i < 40; i++) { try { const r = await test(); if (r) return r; } catch (e) {} await pause(250); }
+  erreurs.add('jamais vu : ' + quoi);
+}
+async function parcourir(w, nom, liste, ouvert) {
+  const n = await js(w, `document.querySelectorAll('${liste}').length`);
+  if (!n) return erreurs.add(`${nom} : aucun bouton trouvé (${liste})`);
+  for (let i = 0; i < n; i++) {
+    const t = await js(w, `(() => { const b = document.querySelectorAll('${liste}')[${i}]; if (!b) return ''; b.click(); return b.textContent.trim(); })()`);
+    await pause(300);
+    if (!t) erreurs.add(`${nom} : bouton ${i + 1} disparu`);
+    else if (!await js(w, ouvert)) erreurs.add(`${nom} : « ${t} » s'ouvre vide`);
+    else vus.push(t);
+  }
+}
+app.whenReady().then(async () => {
+  const pages = await attendre('les fenêtres', () => { const l = BrowserWindow.getAllWindows(); return l.length >= 3 && l.every(w => !w.webContents.isLoading()) && l; });
+  if (!pages) return finir();
+  const jeu = pages.find(w => w.getBounds().width < 600 && !/peek/.test(w.webContents.getURL())), appli = pages.find(w => w.getBounds().width >= 900);
+  if (!jeu || !appli) { erreurs.add('fenêtre du jeu ou de l\'appli introuvable'); return finir(); }
+
+  // Mode jeu : la zone et le perso viennent du faux journal.
+  // L'overlay démarre en mode appli : on attend qu'il y soit avant de changer.
+  await attendre('le menu de l\'appli', () => js(appli, `document.querySelectorAll('${PAGES}').length`));
+  await js(appli, 'window.ov.appMode(false)');
+  await attendre(`la zone « ${ZONE} »`, () => js(jeu, `document.getElementById('zone').textContent === ${JSON.stringify(ZONE)}`));
+  await attendre('le niveau du perso', () => js(jeu, `/Perso 2/.test(document.getElementById('badges').textContent)`));
+
+  // Un vrai build, sinon la carte « Nouveau perso » remplit chaque page et cache celles qui sont vides.
+  const build = await attendre('le choix du build', () => js(jeu, `(() => { const b = [...document.querySelectorAll('[data-setbuild]')].find(x => x.dataset.setbuild !== 'none'); if (!b) return ''; b.click(); return b.dataset.setbuild; })()`));
+  if (await attendre('le build choisi', () => js(jeu, `!document.querySelector('.newchar') && window.BUILD_CUR === ${JSON.stringify(build)}`))) vus.push('build ' + build);
+
+  // Comme en jeu : le premier objet copié est équipé, le deuxième ouvre la comparaison.
+  const bottes = (nom, vie) => ['Item Class: Boots', 'Rarity: Rare', nom, 'Rawhide Boots', '--------', 'Evasion Rating: 30', '--------', 'Requires: Level 5', '--------', 'Item Level: 10', '--------', '10% increased Movement Speed', `+${vie} to maximum Life`, '+15% to Fire Resistance'].join('\r\n');
+  clipboard.writeText(bottes('Essai Un', 20));
+  await js(jeu, `document.querySelector('#tabs [data-t=stuff]').click()`);
+  if (await attendre('le premier objet dans l\'onglet Stuff', () => js(jeu, `/Essai Un/.test(document.getElementById('p-stuff').innerText)`))) vus.push('objet équipé');
+  clipboard.writeText(bottes('Essai Deux', 45));
+  if (await attendre('la comparaison du deuxième objet', () => js(jeu, `/Essai Deux/.test(document.body.innerText)`))) vus.push('comparaison');
+
+  await parcourir(jeu, 'Jeu', '#tabs b:not([hidden])', `document.querySelector('.pane.on').innerText.trim().length > 20`);
+  await js(jeu, `document.getElementById('setBtn').click()`);
+  if (await attendre('les réglages', () => js(jeu, `document.getElementById('p-set').classList.contains('on')`))) vus.push('Réglages');
+  await js(jeu, `document.getElementById('done').click()`);
+
+  // Mode appli : chaque page du menu.
+  await js(jeu, 'window.ov.appMode(true)');
+  await parcourir(appli, 'Appli', PAGES, `document.getElementById('appMain').innerText.trim().length > 20`);
+  await pause(500);
+  finir();
+}).catch(e => { erreurs.add('essai : ' + e.stack); finir(); });
