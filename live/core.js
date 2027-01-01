@@ -771,13 +771,17 @@ ipcMain.on('diag', (e, pr) => {
 setInterval(() => { const f = path.join(OV_ROOT, 'test-diag.txt'); if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch (e) {} dbg('TEST diag'); ipcMain.emit('diag', {}); } }, 2000);
 let pobGuide = [], pobSupReq = '';
 ipcMain.on('pob-guide', (e, g) => { pobGuide = g || []; });
+// la fenêtre de l'autre mode garde d'anciennes données : ses demandes feraient recalculer le moteur en boucle
+const fromActive = e => !!win && !win.isDestroyed() && e.sender === win.webContents;
 ipcMain.on('pob-supports', (e, req) => {
+  if (!fromActive(e)) return;
   const k = JSON.stringify(req); if (k === pobSupReq || !pobBuilt) return; pobSupReq = k;
   req.cmd = 'supports'; req.build.cmd = 'build'; req.build.level = state.charLevel || 1; req.build.passives = state.passives || [];
   req.build.class = state.charClass && state.charClass !== 'Ranger' ? state.charClass : ((state.passives || []).some(p => /^Ascendancy/i.test(p)) ? 'Deadeye' : 'Ranger');
   pobCall(req, r => { state.pobSup = r.ok ? { list: r.list, skill: req.skill, at: Date.now() } : null; if (!r.ok) dbg('PoB supports erreur ' + r.err); send(); });
 });
 ipcMain.on('pob-build', (e, req) => {
+  if (!fromActive(e)) return;
   req.cmd = 'build'; req.level = state.charLevel || 1; req.passives = state.passives || [];
   req.class = state.charClass && state.charClass !== 'Ranger' ? state.charClass : ((state.passives || []).some(p => /^Ascendancy/i.test(p)) ? 'Deadeye' : 'Ranger');
   const key = JSON.stringify(req); if (key === pobLastBuild && (pobBuilt || !pobReady && state.pob && !state.pob.ok || Object.values(pobQ).some(w => w.cmd === 'build'))) return;   // moteur pas prêt : on le redemande quand il l'est

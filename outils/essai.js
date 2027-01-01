@@ -97,6 +97,15 @@ app.whenReady().then(async () => {
   clipboard.writeText(bottes('Essai Deux', 45));
   if (await attendre('la comparaison du deuxième objet', () => js(jeu, `/Essai Deux/.test(document.body.innerText)`))) vus.push('comparaison');
 
+  // La fenêtre cachée a d'anciennes données (sans ces bottes) : elle ne doit pas relancer les calculs à la place de celle du jeu.
+  const calculs = () => fs.readFileSync(path.join(TMP, 'debug.txt'), 'utf8').split('calcul demandé').length - 1;
+  await pause(6000);
+  const avant = calculs();
+  await pause(11000);
+  if (!avant) erreurs.add('aucun calcul demandé');
+  else if (calculs() > avant) erreurs.add(`calculs relancés sans raison : ${calculs() - avant} en 11 secondes`);
+  else vus.push('calculs stables');
+
   await parcourir(jeu, 'Jeu', '#tabs b:not([hidden])', `document.querySelector('.pane.on').innerText.trim().length > 20`);
   await js(jeu, `document.getElementById('setBtn').click()`);
   if (await attendre('les réglages', () => js(jeu, `document.getElementById('p-set').classList.contains('on')`))) vus.push('Réglages');
