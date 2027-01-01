@@ -237,7 +237,7 @@ function render(s) {
   const tip = [...LEVEL_TIPS].reverse().find(x => x[0] <= lv && x[0] >= lv - 1) || LEVEL_TIPS.find(x => x[0] > lv);
   if (info?.zone) h += comboCard(lv, 'zcombo', info.zone.b ? 'boss' : 'packs');
   if (isTrial(s.zone)) h = ascCard(s) + h;
-  h = newCharCard(s) + swapCard(lv, true) + mapCard(s) + (GC ? '' : iciCard(s, info)) + h; if (!GC) h += glancePills(s, info);
+  h = newCharCard(s) + (window.FILTUI ? window.FILTUI.card() : '') + swapCard(lv, true) + mapCard(s) + (GC ? '' : iciCard(s, info)) + h; if (!GC) h += glancePills(s, info);
   $H('p-zone').html = h;
   $H('tl').html = `<li class="rmli">${roadmap(s, info)}</li>`;
   if (changedZone) setTimeout(() => { const h = document.querySelector('#tl .rmr.now'); if (h) h.scrollIntoView({ block: 'center' }); }, 60);
@@ -773,6 +773,7 @@ function renderPeek(s) {
 }
 let peekRO = null;
 document.addEventListener('click', e => { const b = e.target.closest('[data-pk]'); if (!b) return; e.stopPropagation(); window.ov.peekAct(b.dataset.pk, b.dataset.arg); }, true);
+window.FILTUI && !PEEK && window.FILTUI.onChange(() => { if (S0 && S0.keys) render(S0); });
 window.BUILDUI && window.BUILDUI.onNew(() => { window.__bId = null; if (!S0 || !S0.keys) return; applyBuild(S0.build, S0.charLevel); if (!PEEK) render(S0); });
 // autre arme (build, palier ou perso changé) : les filtres du marché dans l'appli suivent aussi
 let weapSeen = '';
@@ -832,7 +833,7 @@ let budget = { n: 10, c: 'Exalted Orb' }, budCur = ''; try { const o = localStor
 const budBar = () => window.BUD ? `<div class="mkbud">${window.BUD.field('marche', budget, { c: budCur, label: 'Budget max par objet' })}<small>${budget ? 'Respecté dans toutes les recherches au marché.' : 'Sans budget, les plus chères sortent en premier.'}</small></div>` : '';
 const onBud = e => { const r = window.BUD && window.BUD.read(e); if (!r || r.id !== 'marche') return; budget = r.b; budCur = r.c; try { localStorage.setItem('budgetMarche', JSON.stringify({ b: budget, c: budCur })); } catch (x) {} document.querySelectorAll('.mkbud').forEach(x => { x.outerHTML = budBar(); }); appCache.main = null; if (S0) renderApp(S0, S0.charLevel || 1); };
 document.addEventListener('change', onBud); document.addEventListener('click', onBud);
-const APP_PAGES = [['dash', 'Tableau de bord'], ['stuff', 'Équipement'], ['gems', 'Gemmes'], ['tree', 'Ascendance'], ['craft', 'Craft'], ['camp', 'Campagne']];
+const APP_PAGES = [['dash', 'Tableau de bord'], ['stuff', 'Équipement'], ['gems', 'Gemmes'], ['tree', 'Ascendance'], ['craft', 'Craft'], ['filt', 'Filtre'], ['camp', 'Campagne']];
 const nf = v => v == null ? '—' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('fr-FR') : (+v).toFixed(1).replace('.0', '');
 const RAR = { Normal: 'normal', Magic: 'magic', Rare: 'rare', Unique: 'unique' };
 // fiche d'objet façon jeu : en-tête à la couleur de la rareté, propriétés, puis stats avec leur tier
@@ -1684,10 +1685,10 @@ function appJeuPage(s) {
   return `<div class="jeu2"><section class="jz"><h3>${esc(s.zone || 'En attente du jeu…')}</h3><div class="gamecopy">${z}</div></section><section class="ja"><h3>Feuille de route${S ? `<small>niv. ${lv} · vise ${esc(S.R.lv)}</small>` : ''}</h3>${roadmap(s, info)}</section><button class="jmore" data-jmore="1">${jMore ? '▴ Masquer' : '▾ Combos et session'}</button>${more}</div>`;
 }
 function renderApp(s, lv) {
-  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
+  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, filt: s2 => window.FILTUI ? window.FILTUI.page(s2) : '', jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
   // on ne réécrit l'écran que si son contenu a changé : sinon les clics en cours sont perdus
   const V = appJeu ? null : viewed(s), vs = V && VIEWP.includes(appPage) ? viewState(s, V) : null;
-  const nav = `<div class="brand"><b>${esc(s.charName || 'Aucun perso')}</b><span>${esc(buildName())} · niveau ${lv}</span></div>` + APP_PAGES.map(([id, n]) => `<button data-ap="${id}" class="${appPage === id && !appJeu ? "on" : ""}">${n}</button>`).join('') + `<button data-sync="go" class="setb syb" title="Ouvre ta page poe.ninja : clique sur Copy PoB code, l\'overlay lit le reste">${s.sync && s.sync.kind === 'busy' ? 'Lecture du code…' : syncOld(s) ? `⚠ Mon perso sur poe.ninja (code du niv. ${s.syncLv})` : '⟳ Mon perso sur poe.ninja'}</button>` + '<button data-bf="show" class="setb" title="Choisir un build, ou en ajouter un depuis Mobalytics">◆ Changer de build</button>' + '<button data-moveon="1" class="setb" title="Déplacer l\'overlay, taille, transparence">⚙ Réglages <kbd>F8</kbd></button><button data-ap="#exit" class="exit" title="Échap ou 0">← Jeu</button><button data-quit="1" class="quit" title="Ferme l\'overlay">✕ Quitter</button>';
+  const nav = `<div class="brand"><b>${esc(s.charName || 'Aucun perso')}</b><span>${esc(buildName())} · niveau ${lv}</span></div>` + APP_PAGES.map(([id, n]) => `<button data-ap="${id}" class="${appPage === id && !appJeu ? "on" : ""}">${n}${id === 'filt' && window.FILTUI && window.FILTUI.dot() ? '<i class="fldot"></i>' : ''}</button>`).join('') + `<button data-sync="go" class="setb syb" title="Ouvre ta page poe.ninja : clique sur Copy PoB code, l\'overlay lit le reste">${s.sync && s.sync.kind === 'busy' ? 'Lecture du code…' : syncOld(s) ? `⚠ Mon perso sur poe.ninja (code du niv. ${s.syncLv})` : '⟳ Mon perso sur poe.ninja'}</button>` + '<button data-bf="show" class="setb" title="Choisir un build, ou en ajouter un depuis Mobalytics">◆ Changer de build</button>' + '<button data-moveon="1" class="setb" title="Déplacer l\'overlay, taille, transparence">⚙ Réglages <kbd>F8</kbd></button><button data-ap="#exit" class="exit" title="Échap ou 0">← Jeu</button><button data-quit="1" class="quit" title="Ferme l\'overlay">✕ Quitter</button>';
   if (nav !== appCache.nav) { $('appNav').innerHTML = nav; appCache.nav = nav; }
   const top = `<h2>${appJeu ? 'En jeu' : (APP_PAGES.find(x => x[0] === appPage) || [])[1] || ''}</h2><span>${esc(s.zone || '')}</span>${stageSel(s)}<button class="mswitch ${appJeu ? 'j' : ''}" data-mswitch="1" title="Bascule entre les pages de l'appli et les onglets du jeu"><span>Appli</span><span>Jeu</span><i></i></button>${priceBtn(s)}<span class="${s.pobOn ? 'on' : ''}">${s.pobOn ? '● PoB' : '○ PoB'}</span>`;
   if (top !== appCache.top) { $('appTop').innerHTML = top; appCache.top = top; }
@@ -1695,7 +1696,8 @@ function renderApp(s, lv) {
   if (appPage === 'stuff' && tfEl && tfEl.contains(document.activeElement) && $('tsRes')) { const r = tsResults(s); if (r !== appCache.res) { $('tsRes').innerHTML = r; appCache.res = r; } return; }
   if (appPage === 'craft' && $('appMain').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]),select') && !craftForce) return;
   craftForce = false;
-  const html = newCharCard(s) + syncCard(s) + (appJeu ? appJeuPage(s) : vs ? viewBar(s, V) + withBuild(V.build, () => { profNow(vs); return P(vs, V.lv || 1); }, V.lv, V.stage) : P(s, lv));
+  if (appPage === 'filt' && document.activeElement && document.activeElement.matches('.flt input')) return;   // couleur ou montant en cours de choix
+  const html = newCharCard(s) + syncCard(s) + (window.FILTUI && (appPage !== 'filt' || appJeu) ? window.FILTUI.card() : '') + (appJeu ? appJeuPage(s) : vs ? viewBar(s, V) + withBuild(V.build, () => { profNow(vs); return P(vs, V.lv || 1); }, V.lv, V.stage) : P(s, lv));
   if (html === appCache.main && $('appMain').firstChild) return;
   appCache.main = html; appCache.res = null;
   $('appMain').innerHTML = html;
