@@ -217,5 +217,9 @@ window.CAMPAIGN.GEAR = [[1, "Bottes 10 % vitesse (drop ou Renly)"], [4, "Flasks 
 window.CAMPAIGN.GEMS.forEach(b => { b.mb = b.from < 15 ? 'Lightning Arrow' : 'Snipe'; });
 window.BUILDS.iceshot.cls = 'Ranger';
 window.BUILDS.iceshot.data = { gems: window.CAMPAIGN.GEMS, rec: window.CAMPAIGN.REC, recG: window.CAMPAIGN.REC_G, swaps: window.CAMPAIGN.SWAPS, tree: window.CAMPAIGN.GUIDE_TREE, gear: window.CAMPAIGN.GEAR, diag: true };
+// poids particuliers pour la note des objets (note.js) : [étapes, pièces, ligne, poids de 0 à 10] ; tout le reste suit le type de build
+window.BUILDS.iceshot.note = { main: 'Ice Shot', w: [
+  [['end'], ['casque'], /energy shield$/, 8], [['maps', 'end'], ['torse', 'casque'], /evasion rating$/, 7], [['end'], ['torse'], /evasion rating$/, 9], [['maps', 'end'], ['ceinture'], /to strength$/, 6],
+] };
 window.BUILDS.none = { name: 'Sans build (campagne seule)', data: { gems: [{ from: 1, to: 100, t: 'Tous niveaux', g: [], note: '' }], rec: {}, recG: { camp: 'Vie et résistances en priorité, bottes avec vitesse de déplacement.', maps: 'Vise 75 % de résistances élémentaires.', end: 'Vise 75 % de résistances élémentaires.' }, swaps: {}, tree: [], diag: false,
   gear: [[1, 'Bottes 10 % vitesse (drop ou Renly)'], [4, 'Flasks Medium Life et Mana'], [5, 'Nouvelle arme (coffres de la Red Vale) + Transmutation / Augmentation'], [10, 'Greater Life Flask'], [11, 'Nouvelle arme + socket + rune'], [16, 'Craft de ton arme (Regal + Exalted), bottes 15 %, Grand Life Flask'], [23, 'Nouveau flask de vie'], [30, 'Bottes 20 %, amulette Spirit, nouvelle arme chez les marchands'], [40, 'Nouveau flask de vie'], [46, 'Bottes 25 %, nouvelle arme (Marius à Arastas, Ruhaki à Ngakanu)'], [50, 'Nouveau flask de vie'], [60, 'Nouveau flask de vie']] } };

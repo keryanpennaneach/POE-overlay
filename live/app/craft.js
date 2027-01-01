@@ -12,7 +12,16 @@
     regal: [['Regal Orb', 0], ['Greater Regal Orb', 35], ['Perfect Regal Orb', 50]],
     exalt: [['Exalted Orb', 0], ['Greater Exalted Orb', 35], ['Perfect Exalted Orb', 50]],
   };
-  const ST = { base: '', ilvl: 82, want: {}, q: '', from: '', prio: '', astrid: false };
+  const ST = { base: '', ilvl: 82, want: {}, q: '', from: '', prio: '', astrid: false, auto: true, at: 0, guide: false };
+  // lignes visées proposées d'office (guide du build, sinon barème) ; une ligne changée à la main reprend la main jusqu'à l'objet suivant
+  function propose(s) {
+    const T = window.CRAFTP, li = s.lastItem; if (!T) return;
+    const on = li && li.text && !li.pinned && /^Rarity: (Normal|Magic|Rare)/m.test(li.text), b = on ? T.findBase(li.text) : null;
+    if (b && li.at !== ST.at) { ST.at = li.at; if (b.n !== ST.base) { ST.auto = true; ST.prio = ''; } ST.base = b.n; ST.ilvl = +((li.text.match(/^Item Level: (\d+)/m) || [])[1] || ST.ilvl); }
+    if (!ST.auto) return;
+    const R = T.targets(ST.base, ST.ilvl, { lv: s.charLevel || 1, res: (s.pob || {}).base, text: b && b.n === ST.base ? li.text : '' }); if (R) { ST.want = R.want; ST.guide = R.guide; }
+  }
+  const srcTxt = () => !ST.auto ? 'Lignes choisies par toi.' : ST.guide ? 'Lignes proposées d\'après ton guide.' : 'Ton guide ne dit rien pour cette pièce : lignes proposées d\'après la note des objets.';
   // désacralisation : l'os dépend du type d'objet ; au Puits des âmes on choisit 1 mod parmi 3
   const BONE = c => /Ring|Amulet|Belt/.test(c) ? 'Collarbone' : /Bow|Quiver|Crossbow|Sword|Axe|Mace|Dagger|Claw|Spear|Flail|Wand|Staff|Sceptre|Quarterstaff|Talisman|Trap/.test(c) ? 'Jawbone' : 'Rib';
   const BONES = (c, ilvl) => [['Gnawed', 0, 64], ['Preserved', 0, 99], ['Ancient', 40, 99]].filter(x => ilvl <= x[2]).map(([t, floor]) => [`${t} ${BONE(c)}`, floor]);
@@ -183,6 +192,7 @@
   function render(s) {
     const P = s.craftCur || {};
     if (!ST.base) { const it = s.items && s.items.gants && window.ITEMS ? window.ITEMS.parseItem(s.items.gants) : null; ST.base = (it && it.base && baseBy[it.base.toLowerCase()]) ? it.base : 'Firm Bracers'; }
+    propose(s);
     const b = baseBy[ST.base.toLowerCase()];
     const G = b ? pools(b, ST.ilvl) : { P: {}, S: {} };
     const E = b ? essences(b) : [];
@@ -204,26 +214,27 @@
         <label>Filtrer les mods<input data-cb="q" value="${esc(ST.q)}" placeholder="vie, résistance…"></label>
         <div class="cfrom">${['arme', 'carquois', 'casque', 'torse', 'gants', 'bottes', 'ceinture', 'amulette', 'anneau1'].map(k => `<button data-cfrom="${k}">${{ arme: 'Arme', carquois: 'Carquois', casque: 'Casque', torse: 'Torse', gants: 'Gants', bottes: 'Bottes', ceinture: 'Ceinture', amulette: 'Amulette', anneau1: 'Anneau' }[k]}</button>`).join('')}</div>
         <label class="castrid"><span><input type="checkbox" data-castrid="1" ${ST.astrid ? 'checked' : ''}> J'ai la rune Astrid's Creativity (2 mods craftés, endgame)</span></label>
-        <button class="creset" data-creset="1">Tout décocher</button>
+        <p class="cnote">${srcTxt()}</p>${ST.auto ? '' : '<button class="creset" data-creset="1">Reprendre les propositions</button>'}
         <datalist id="cbDl">${C.bases.map(x => `<option value="${esc(x.n)}">${esc(x.c)}</option>`).join('')}</datalist>
         ${b ? `<p class="cinfo">${esc(b.c)}${b.s ? ' · ' + esc(b.s) : ''}</p>` : '<p class="miss">Base inconnue</p>'}
       </section>
       <section class="clivebox">${live(s) || '<h3>Craft en cours</h3><p class="cnote">En jeu : survole l\'objet et appuie sur <kbd>*</kbd> après chaque currency.</p>'}</section></div>
       ${col('P')}${col('S')}
-      <section class="cplan"><h3>Étapes dans l'ordre</h3>${stepsHtml}</section>
+      <section class="cplan"><h3>En partant d'une base blanche</h3>${stepsHtml}</section>
     </div>`;
   }
   function onInput(e, redraw) {
     const t = e.target;
-    if (t.dataset.cb) { if (t.dataset.cb === 'ilvl') ST.ilvl = Math.max(1, Math.min(86, +t.value || 1)); else if (t.dataset.cb === 'base') { if (!baseBy[t.value.toLowerCase()]) return; ST.base = t.value; ST.want = {}; } else ST.q = t.value; return redraw(t.dataset.cb); }
+    if (t.dataset.cb) { if (t.dataset.cb === 'ilvl') ST.ilvl = Math.max(1, Math.min(86, +t.value || 1)); else if (t.dataset.cb === 'base') { if (!baseBy[t.value.toLowerCase()]) return; ST.base = baseBy[t.value.toLowerCase()].n; ST.want = {}; ST.auto = true; } else ST.q = t.value; return redraw(t.dataset.cb); }
     if (t.dataset.castrid) { ST.astrid = t.checked; return redraw(); }
+    if (t.dataset.cw || t.dataset.ct) ST.auto = false;
     if (t.dataset.cw) { if (t.checked) { const [s, g] = t.dataset.cw.split('|'); const b = baseBy[ST.base.toLowerCase()]; const L = b && pools(b, ST.ilvl)[s][g]; ST.want[t.dataset.cw] = L ? L[Math.min(2, L.length - 1)].tier : 1; } else delete ST.want[t.dataset.cw]; return redraw(); }
     if (t.dataset.ct) { if (ST.want[t.dataset.ct] == null) ST.want[t.dataset.ct] = +t.value; else ST.want[t.dataset.ct] = +t.value; return redraw(); }
   }
   function onClick(e, s, redraw) {
-    const f = e.target.closest('[data-cfrom]'); if (f) { const txt = (s.items || {})[f.dataset.cfrom]; const it = txt && window.ITEMS ? window.ITEMS.parseItem(txt) : null; if (it && it.base && baseBy[it.base.toLowerCase()]) { ST.base = it.base; const il = +((txt.match(/^Item Level: (\d+)/m) || [])[1] || 0); if (il) ST.ilvl = il; ST.want = {}; } return redraw(), true; }
+    const f = e.target.closest('[data-cfrom]'); if (f) { const txt = (s.items || {})[f.dataset.cfrom]; const it = txt && window.ITEMS ? window.ITEMS.parseItem(txt) : null; if (it && it.base && baseBy[it.base.toLowerCase()]) { ST.base = it.base; const il = +((txt.match(/^Item Level: (\d+)/m) || [])[1] || 0); if (il) ST.ilvl = il; ST.want = {}; ST.auto = true; } return redraw(), true; }
     const pr = e.target.closest('[data-cprio]'); if (pr) { ST.prio = ST.prio === pr.dataset.cprio ? '' : pr.dataset.cprio; return redraw(), true; }
-    if (e.target.closest('[data-creset]')) { ST.want = {}; ST.prio = ''; return redraw(), true; }
+    if (e.target.closest('[data-creset]')) { ST.auto = true; ST.prio = ''; return redraw(), true; }
     return false;
   }
 
@@ -253,6 +264,7 @@
   const it0 = li => /^Rarity: Normal/m.test(li.text || '');
   function live(s, compact) {
     const li = s.lastItem; if (!li || !li.craft || !li.text) return '';
+    propose(s);
     const b = baseBy[ST.base.toLowerCase()]; const it = readItem(li.text);
     const G = b ? pools(b, ST.ilvl) : { P: {}, S: {} };
     // reconnaître chaque mod de l'objet
@@ -267,7 +279,7 @@
     const om = (sd, k) => `Omen of ${sd === 'P' ? 'Sinistral' : 'Dextral'} ${k}`;
     let next = '';
     if (it.corrupted) next = 'Objet corrompu : on ne peut plus le crafter.';
-    else if (!W.length) next = 'Choisis tes mods dans l\'onglet Craft (mode appli) pour que je te guide.';
+    else if (!W.length) next = 'Plus rien d\'utile à ajouter sur cet objet.';
     else if (it.rar === 'Normal') next = 'Utilise une Orb of Transmutation.';
     else if (it.rar === 'Magic') {
       if (rows.length === 1) { const other = rows[0].s === 'P' ? 'S' : 'P'; next = rows[0].ok || miss.length ? `Orb of Augmentation (pour le ${other === 'P' ? 'préfixe' : 'suffixe'}).` : 'Raté : nouvelle base blanche.'; if (!rows[0].ok && W.every(w => w.s !== rows[0].s || got.has(w.k))) next = 'Le mod n\'est pas bon : prends une nouvelle base, ou continue quand même.'; }
@@ -282,11 +294,15 @@
       else if (rows.some(r => r.des && !r.ok) && pm) next = `Le mod désacralisé n'est pas bon : Orb of Annulment + Omen of Light, puis redésacralise.`;
       else next = `Exalted Orb${cnt[other] >= 3 ? '' : ' + ' + om(sd, 'Exaltation')} (vise ${labl(pm || miss[0])}).`;
     }
+    // même conseil que « Améliorer un drop » tant que les lignes sont celles proposées
+    const slot = window.CP_SLOT && window.CP_SLOT(s, li), R = ST.auto && !it.corrupted && !it.unrev && slot && window.CRAFTP ? window.CP_PLAN(s, li.text, slot) : null, t0 = R && R.rec && R.rec.show[0];
+    if (R && R.no) next = `${R.title}. ${R.why}`;
+    else if (t0) next = `${t0.c}${t0.omen ? ` + ${t0.omen}` : ''} : ${t0.why}. ${R.rec.keep}`;
     const mrow = r => `<li class="${r.ok ? 'ok' : r.low ? 'low' : 'bad'}"><i>${r.s}${r.tier ? r.tier : ''}</i><span>${esc(r.txt)}${r.des || r.crafted || r.low ? `<em>${[r.des ? 'désacralisé' : '', r.crafted ? 'crafté' : '', r.low ? 'tier trop bas' : ''].filter(Boolean).join(' · ')}</em>` : ''}</span><b>${r.ok ? '✔' : r.low ? '~' : '✕'}</b></li>`;
     return `<div class="clive${compact ? ' compact' : ''}"><div class="clh"><b>Craft en cours</b><div class="clk"><span>${esc(it.rar)}</span><span><b>${got.size}</b>/${W.length} voulus</span><span>P <b>${cnt.P}</b>/3</span><span>S <b>${cnt.S}</b>/3</span></div></div>
       <ul>${rows.map(mrow).join('') || '<li>Aucun mod</li>'}</ul>
-      ${miss.length && W.length ? `<div class="clm"><h4>Il manque</h4><ul>${miss.map(w => `<li><i>${w.s}</i>${esc(labl(w))}</li>`).join('')}</ul></div>` : ''}
-      ${valLine(li)}<p class="cnext">➜ ${esc(next)}</p><small>Après chaque currency : survole l'objet et appuie sur <kbd>*</kbd> (pavé numérique).</small></div>`;
+      ${miss.length && W.length ? `<div class="clm"><h4>Lignes à viser</h4><ul>${miss.map(w => `<li><i>${w.s}</i>${esc(labl(w))}</li>`).join('')}</ul></div>` : ''}
+      <p class="cnote">${srcTxt()}${ST.auto ? ' Tu peux les changer dans la page Craft.' : ''}</p>${valLine(li)}<p class="cnext">➜ ${esc(next)}</p><small>Après chaque currency : survole l'objet et appuie sur <kbd>*</kbd> (pavé numérique).</small></div>`;
   }
 
   // ---- Note /100 d'un objet pour un Ice Shot Deadeye : utilité de chaque mod × qualité du tier et du jet ----

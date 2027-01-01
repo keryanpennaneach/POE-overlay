@@ -11,11 +11,11 @@ contextBridge.exposeInMainWorld('ov', {
   moveOff: () => ipcRenderer.send('move-off'), moveOn: () => ipcRenderer.send('move-on'), setZoom: z => ipcRenderer.send('set-zoom', z), place: c => ipcRenderer.send('place', c),
   tradeMeta: () => ipcRenderer.send('trade-meta'),
   onTradeMeta: fn => ipcRenderer.on('trade-meta', (e, m) => fn(m)),
-  setStage: st => ipcRenderer.send('set-stage', st), diag: () => ipcRenderer.send('diag'), tradeMore: () => ipcRenderer.send('trade-more'), tradeOpen: o => ipcRenderer.send('trade-open', o), tradeSearch: f => ipcRenderer.send('trade-search', f),
+  setStage: st => ipcRenderer.send('set-stage', st), diag: p => ipcRenderer.send('diag', p), tradeMore: () => ipcRenderer.send('trade-more'), tradeOpen: o => ipcRenderer.send('trade-open', o), tradeSearch: f => ipcRenderer.send('trade-search', f),
   statsList: () => ipcRenderer.send('stats-list'),
   onStatsList: fn => ipcRenderer.on('stats-list', (e, l) => fn(l)),
   tradeUpgrades: r => ipcRenderer.send('trade-upgrades', r),
-  upgradeMarket: sl => ipcRenderer.send('upgrade-market', sl),
+  upgradeMarket: (sl, p) => ipcRenderer.send('upgrade-market', sl, p), setWeap: (k, c) => ipcRenderer.send('set-weap', k, c),
   itemValue: sl => ipcRenderer.send('item-value', sl),
   wantIcon: b => ipcRenderer.send('want-icon', b),
   appMode: (on, t) => ipcRenderer.send('app-mode', on, t), appMax: () => ipcRenderer.send('app-max'),   // appWin

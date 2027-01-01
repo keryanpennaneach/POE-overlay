@@ -59,9 +59,9 @@ masque seulement l'overlay (F6 pour le revoir).
 CE QUI MARCHE POUR TOUS LES PERSOS
 Campagne, zones, boss, comparaison d'objets, prix, tableau de bord.
 
-CE QUI EST FAIT SURTOUT POUR L'ARC
-La note sur 100 et la recherche d'une meilleure arme. Avec une autre arme, fie-toi au pourcentage
-de dégâts, pas à la note.
+NOTE ET MARCHE
+La note sur 100 et la recherche au marché suivent le type de ton build (attaque, sort ou
+sbires). Seul le build Ice Shot a des réglages affinés à la main.
 
 TES DONNEES
 Rien n'est lié à un compte. L'overlay ne demande aucun mot de passe. Tes

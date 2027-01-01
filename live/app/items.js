@@ -82,7 +82,15 @@ const PLAN = {
   end: { arme: it => [C.phys(it), C.flat(it), C.as(it), C.proj(it, true)], carquois: it => [C.flat(it), C.as(it), C.proj(it)], gants: it => [C.flat(it), C.res(it), C.life(it, true)],
     torse: it => [C.eva(it), C.res(it), C.life(it, true)], casque: it => [C.es(it), C.res(it)], amulette: it => [C.proj(it), C.spirit(it), crit(it, true)], anneau: it => [C.flat(it), C.res(it), C.chaos(it, true)], ceinture: it => [C.life(it), C.str(it), C.res(it)] },
 };
-const pl = k => (it, lv) => (typeof window !== 'undefined' && window.GUIDE_WANT && window.GUIDE_WANT(k === 'anneau' ? 'anneau1' : k, it)) || (PLAN[STG()] || PLAN.camp)[k](it, lv);
+// sans fiche de build, ou build sans stuff : stats d'après l'arme et les sorts du perso (profil.js), jamais celles de l'arc
+const byProf = (k, it) => {
+  if (typeof window === 'undefined' || !window.PROFIL || (window.BUILD_CUR || 'none') !== 'none') return null;
+  const P = window.OV_PROF || {}, S = window.PROFIL.STAT, martial = k === 'arme' ? P.arme && !window.PROFIL.CASTER.test(P.arme) : false;
+  if (martial) return [C.phys(it), C.flat(it), C.as(it, true)];
+  const raw = String(it.raw || '').replace(/\([-\d.]+\)/g, '').split(/\r?\n/).map(l => l.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '').replace(/\s*\((implicit|rune|crafted|desecrated|fractured)\)\s*$/i, '').trim());
+  return window.PROFIL.want(k, P).slice(0, 4).map((x, i) => [S[x][2], raw.some(l => S[x][5].test(l)), i > 1]);
+};
+const pl = k => (it, lv) => byProf(k === 'anneau' ? 'anneau1' : k, it) || (typeof window !== 'undefined' && window.GUIDE_WANT && window.GUIDE_WANT(k === 'anneau' ? 'anneau1' : k, it)) || (PLAN[STG()] || PLAN.camp)[k](it, lv);
 const SLOTS = [
   ['arme', 'Arme', pl('arme')], ['casque', 'Casque', pl('casque')], ['carquois', 'Carquois', pl('carquois')], ['gants', 'Gants', pl('gants')], ['torse', 'Torse', pl('torse')],
   ['amulette', 'Amulette', pl('amulette')], ['anneau1', 'Anneau', pl('anneau')], ['ceinture', 'Ceinture', pl('ceinture')], ['anneau2', 'Anneau 2', pl('anneau')],

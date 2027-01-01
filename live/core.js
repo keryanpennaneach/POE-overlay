@@ -146,21 +146,22 @@ async function openMarket(it) {
 }
 // Équipement > À améliorer : ouvre le marché avec une recherche portable au niveau du perso et au-dessus de sa pièce.
 // Une recherche anonyme vérifie d'abord qu'il y a des annonces, et élargit un peu sinon.
-const BUILD_DMG = () => { const b = (cfg.charBuild || {})[cfg.curChar]; return !!b && b !== 'none'; };
+// profil du build envoyé par l'appli (type d'arme, main secondaire, attaque / sort / sbires)
+let lastProf = null; const profOf = p => { if (p && typeof p === 'object') lastProf = { arme: p.arme || null, off: p.off || null, kind: p.kind || '', el: String(p.el || ''), proj: !!p.proj, melee: !!p.melee }; return lastProf || {}; };
 // attributs du perso sans ceux de la pièce qu'on remplace
 function attrFor(slot) {
   const b = state.pob && state.pob.base; if (!b || b.Dex == null) return null; const t = (cfg.items || {})[slot] || '', o = {};
   for (const [k, p, n] of [['S', 'Str', 'Strength'], ['D', 'Dex', 'Dexterity'], ['I', 'Int', 'Intelligence']]) { let v = b[p] || 0; for (const m of t.matchAll(/^\+(\d+)(?:\([^)]*\))? to (.+?)(?: \((?:implicit|rune|crafted|desecrated|fractured)\))?\s*$/gm)) if (m[2].split(' and ').includes(n) || m[2] === 'all Attributes') v -= +m[1]; o[k] = Math.max(0, v); }
   return o;
 }
-async function upgradeFor(slot, slim) {
-  const t = (cfg.items || {})[slot] || '', a = (cfg.items || {}).arme || '', W = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0), cls = ((/^Item Class: (.+)$/m.exec(t) || [])[1] || 'Bows').trim();
-  return TC.upgrade(slot, t, { slim, lv: state.charLevel || 1, attr: attrFor(slot), ref: slot === 'arme' ? weaponRef(cls) : 0, dmg: BUILD_DMG(), hit: W && aps ? W.all / aps : 0 }, await loadTradeStats(), tradeCats());
+async function upgradeFor(slot, slim, prof, txt) {
+  const t = txt != null ? txt : (cfg.items || {})[slot] || '', a = (cfg.items || {}).arme || '', W = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0), cls = slot === 'arme' ? prof.arme : prof.off;
+  return TC.upgrade(slot, t, { slim, lv: state.charLevel || 1, attr: attrFor(slot), ref: /^(arme|carquois)$/.test(slot) && cls ? weaponRef(cls) : 0, prof, hit: W && aps ? W.all / aps : 0 }, await loadTradeStats(), tradeCats());
 }
 const upSlim = {};   // taille de recherche acceptée par le site, par famille de pièces
-async function upgradeSearch(slot) {
-  const fam = /^(arme|bottes)$/.test(slot) ? slot : /^(casque|torse|gants)$/.test(slot) ? 'armure' : 'bijou';
-  let U = await upgradeFor(slot, upSlim[fam] || 0); if (U.err) return { kind: 'err', slot, err: 'stats non reconnues' };
+async function upgradeSearch(slot, prof, txt) {
+  const fam = TC.famOf(slot, prof);
+  let U = await upgradeFor(slot, upSlim[fam] || 0, prof, txt); if (U.err) return { kind: 'err', slot, err: { choix: 'choisis d\'abord le type d\'arme, en haut de la page', rien: 'ton arme prend les deux mains' }[U.err] || 'stats non reconnues' };
   let r = null;
   if (Date.now() >= tradeBusyUntil) {
     tradeBusyUntil = Date.now() + 6000;
@@ -169,7 +170,7 @@ async function upgradeSearch(slot) {
         if (tries) await new Promise(k => setTimeout(k, 1500));
         const x = U.qs[i]; let s;
         try { s = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(x.q) }); }
-        catch (e) { if (!/too complex/i.test(e.message) || (upSlim[fam] || 0) >= 2) throw e; upSlim[fam] = (upSlim[fam] || 0) + 1; U = await upgradeFor(slot, upSlim[fam]); continue; }
+        catch (e) { if (!/too complex/i.test(e.message) || (upSlim[fam] || 0) >= 2) throw e; upSlim[fam] = (upSlim[fam] || 0) + 1; U = await upgradeFor(slot, upSlim[fam], prof, txt); continue; }
         r = { x, n: s.total || (s.result || []).length || 0 }; if (r.n >= 3) break; i++;
       }
     }
@@ -178,41 +179,36 @@ async function upgradeSearch(slot) {
   const x = r ? r.x : U.qs[0];
   return { kind: r && !r.n ? 'none' : 'ok', slot, slim: upSlim[fam] || 0, lv: U.lv, n: r ? r.n : null, txt: x.txt, url: TC.url(LEAGUE(), x.q, []) };
 }
-ipcMain.on('upgrade-market', async (e, slot) => {
-  if (!TCAT[slot] || (state.mk && state.mk.kind === 'wait' && Date.now() - state.mk.at < 20000)) return; state.mk = { kind: 'wait', slot, at: Date.now() }; send();
-  try { state.mk = { ...(await upgradeSearch(slot)), at: Date.now() }; dbg('amélioration ' + slot + ' : ' + state.mk.kind + ', ' + state.mk.n + ' annonces'); if (state.mk.kind === 'ok') shell.openExternal(state.mk.url); }
+ipcMain.on('set-weap', (e, slot, c) => { const n = cfg.curChar; if (!n || !/^(arme|off)$/.test(slot)) return; cfg.weap = cfg.weap || {}; const o = cfg.weap[n] = cfg.weap[n] || {}; if (c) o[slot] = String(c).slice(0, 30); else delete o[slot]; state.diag = null; state.mk = null; save(); send(); });
+ipcMain.on('upgrade-market', async (e, slot, pr) => {
+  if (!(slot in TCAT) || (state.mk && state.mk.kind === 'wait' && Date.now() - state.mk.at < 20000)) return; state.mk = { kind: 'wait', slot, at: Date.now() }; send();
+  try { state.mk = { ...(await upgradeSearch(slot, profOf(pr))), at: Date.now() }; dbg('amélioration ' + slot + ' : ' + state.mk.kind + ', ' + state.mk.n + ' annonces'); if (state.mk.kind === 'ok') shell.openExternal(state.mk.url); }
   catch (err) { dbg('amélioration erreur ' + err.message); state.mk = { kind: 'err', slot, err: 'marché injoignable', at: Date.now() }; }
   send();
 });
 // auto-test : test-amelioration.txt déposé (emplacements séparés par des espaces) → note les recherches, n'ouvre rien
 setInterval(async () => { const f = path.join(OV_ROOT, 'test-amelioration.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; }
-  dbg('TEST amélioration niv ' + state.charLevel + ' attributs ' + JSON.stringify(attrFor('arme')) + ' réf arme ' + weaponRef('Bows')); ipcMain.emit('diag', {});
-  for (const sl of t.trim().split(/\s+/)) { if (!TCAT[sl]) continue; try { const r = await upgradeSearch(sl); dbg('TEST amélioration ' + sl + ' → ' + JSON.stringify(r)); } catch (e) { dbg('TEST amélioration erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
+  // variante : [{ "slot", "prof", "text" }] en JSON, pour essayer le profil d'un autre build
+  if (/^\s*\[/.test(t)) { try { const map = await loadTradeStats(); dbg('TEST profils : stats inconnues du site : ' + (Object.entries(require(path.join(BASE, 'app', 'profil.js')).STAT).filter(([, v]) => !map[v[0]]).map(([k]) => k).join(' ') || 'aucune')); for (const x of JSON.parse(t)) { const r = await upgradeSearch(x.slot, x.prof, x.text || ''); dbg('TEST profil ' + x.nom + ' ' + x.slot + ' → ' + JSON.stringify(r)); await new Promise(k => setTimeout(k, 7000)); } } catch (e) { dbg('TEST profils erreur ' + e.message); } return; }
+  dbg('TEST amélioration niv ' + state.charLevel + ' attributs ' + JSON.stringify(attrFor('arme')) + ' profil ' + JSON.stringify(lastProf)); ipcMain.emit('diag', {});
+  for (const sl of t.trim().split(/\s+/)) { if (!(sl in TCAT)) continue; try { const r = await upgradeSearch(sl, lastProf || {}); dbg('TEST amélioration ' + sl + ' → ' + JSON.stringify(r)); } catch (e) { dbg('TEST amélioration erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
 // auto-test : test-trade.txt déposé → construit la recherche, la lance et note le résultat
 setInterval(async () => { const f = path.join(OV_ROOT, 'test-trade.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; }
   for (const x of t.split('=====')) { try { const B = TC.build(x.trim(), await loadTradeStats(), tradeCats()); dbg('TEST marché ' + JSON.stringify(B.q || B)); const r = await priceRare({ text: x.trim() }); dbg('TEST marché → ' + JSON.stringify(r)); } catch (e) { dbg('TEST marché erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
 // ---- Achat malin : objets du trade qui améliorent un emplacement pour un budget ----
-const TCAT = { arme: 'weapon.bow', carquois: 'armour.quiver', casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
+const TCAT = { arme: '', carquois: '', casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
 const TPOB = { arme: 'Weapon 1', carquois: 'Weapon 2', casque: 'Helmet', torse: 'Body Armour', gants: 'Gloves', bottes: 'Boots', amulette: 'Amulet', anneau1: 'Ring 1', anneau2: 'Ring 2', ceinture: 'Belt' };
-// poids des stats pour un Ice Shot Deadeye (ce qui compte le plus pour le build)
+// poids des stats d'après le profil du build
 function tradeWeights(map, slot) {
   // le site limite la complexité sans compte connecté : 3 stats pondérées maximum par recherche
   // résistance visée : celle qui est la plus loin du cap (75 %) d'après PoB
   const pb = (state.pob && state.pob.base) || {};
   const worst = [['fire', 'FireResist'], ['cold', 'ColdResist'], ['lightning', 'LightningResist']].sort((a, b) => (pb[a[1]] || 0) - (pb[b[1]] || 0))[0][0];
-  const L = 'pseudo|# total maximum life', R = 'pseudo|#% total to ' + worst + ' resistance', C = 'pseudo|#% total to chaos resistance';
-  const P = {
-    arme: [['explicit|adds # to # physical damage', 2.5], ['explicit|#% increased physical damage', 1], ['explicit|#% increased attack speed (local)', 3]],
-    carquois: [['explicit|# to level of all projectile skills', 40], ['explicit|adds # to # cold damage to attacks', 1.5], ['explicit|#% increased attack speed', 3]],
-    gants: [[L, 1], [R, 0.8], ['explicit|adds # to # cold damage to attacks', 1.5]],
-    casque: [[L, 1], [R, 0.8], ['explicit|#% increased evasion rating (local)', 0.6]],
-    torse: [[L, 1], [R, 0.8], ['explicit|#% increased evasion rating (local)', 0.6]],
-    bottes: [['pseudo|#% increased movement speed', 4], [L, 1], [R, 0.8]],
-    amulette: [['explicit|# to level of all projectile skills', 40], [L, 1], [R, 0.8]],
-    anneau1: [['explicit|adds # to # cold damage to attacks', 1.5], [L, 1], [R, 0.8]],
-    anneau2: [['explicit|adds # to # cold damage to attacks', 1.5], [L, 1], [R, 0.8]],
-    ceinture: [[L, 1], [R, 0.8], [C, 0.4]],
-  }[slot] || [[L, 1], [R, 0.8]];
+  const P0 = lastProf || {}, cl = slot === 'arme' ? P0.arme : slot === 'carquois' ? P0.off : '', R = 'pseudo|#% total to ' + worst + ' resistance';
+  const martial = /^weapon/.test(TC.catOf(slot, P0) || '') && !/^(Wands|Staves|Sceptres)$/.test(cl), a = (cfg.items || {}).arme || '', D = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0);
+  const K = TC.pick(slot, (cfg.items || {})[slot] || '', { prof: P0, hit: D && aps ? D.all / aps : 0 }, map, slot === 'bottes' ? 2 : 3), ST = require(path.join(BASE, 'app', 'profil.js')).STAT;
+  const P = martial ? [['explicit|adds # to # physical damage', 2.5], ['explicit|#% increased physical damage', 1], ['explicit|#% increased attack speed (local)', 3]]
+    : [...(slot === 'bottes' ? [['pseudo|#% increased movement speed', 4]] : []), ...K.L.map(k => [k === 'res' && map[R] ? R : ST[k][0], Math.round(K.w(k) * 10) / 10])];
   return P.map(([k, w]) => map[k] ? { id: map[k], value: { weight: w } } : null).filter(Boolean);
 }
 function tradeJsonToText(it) {
@@ -238,12 +234,12 @@ async function evalCands(results, slot) {
   return cands;
 }
 async function tradeUpgrades(slot, budget) {
-  if (!TCAT[slot]) throw new Error('emplacement inconnu');
+  const cat = TC.catOf(slot, lastProf); if (!(slot in TCAT)) throw new Error('emplacement inconnu'); if (!cat) throw new Error((lastProf || {})[slot === 'arme' ? 'arme' : 'off'] === 'none' ? 'ton arme prend les deux mains' : 'choisis le type d\'arme dans « À améliorer »');
   const map = await loadTradeStats();
   const W = tradeWeights(map, slot);
   const b = (state.pob && state.pob.base) || {};
   const q = { query: { status: { option: 'online' }, stats: [{ type: 'weight', filters: W, value: { min: 1 } }],
-    filters: { type_filters: { filters: { category: { option: TCAT[slot] } } }, trade_filters: { filters: { price: { max: budget } } },
+    filters: { type_filters: { filters: { category: { option: cat } } }, trade_filters: { filters: { price: { max: budget } } },
       req_filters: { filters: { lvl: { max: state.charLevel || 100 } } } } },
     sort: { 'statgroup.0': 'desc' } };
   const sr = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
@@ -391,9 +387,9 @@ ipcMain.on('stats-list', async e => {
   try { const map = await loadTradeStats(); const L = Object.entries(map).filter(([k]) => /^(explicit|pseudo)\|/.test(k)).map(([k, id]) => ({ t: (k.startsWith('pseudo') ? '(total) ' : '') + k.split('|')[1], id })); e.sender.send('stats-list', L); } catch (err) { dbg('stats erreur ' + err.message); }
 });
 let tradeBusy = false, tradeBusyAt = 0;
-ipcMain.on('trade-upgrades', async (e, req) => {
+ipcMain.on('trade-upgrades', async (e, req) => { profOf(req.prof);
   if (tradeBusy && Date.now() - tradeBusyAt < 90000) return; tradeBusy = true; tradeBusyAt = Date.now(); state.trade = { ...(state.trade || {}), busy: true, err: null }; send();
-  const slots = req.slot === '*' ? Object.keys(TCAT).filter(k => k !== 'anneau2') : [req.slot];
+  const slots = req.slot === '*' ? Object.keys(TCAT).filter(k => k !== 'anneau2' && TC.catOf(k, lastProf)) : [req.slot];
   const out = { ...((state.trade || {}).res || {}) };
   for (const sl of slots) {
     try { state.trade.cur = sl; send(); out[sl] = await tradeUpgrades(sl, +req.budget || 10); out[sl].at = Date.now(); }
@@ -425,8 +421,8 @@ function priceOf(text) {
 const CURLIST = ['Orb of Transmutation', 'Orb of Augmentation', 'Regal Orb', 'Orb of Alchemy', 'Exalted Orb', 'Greater Exalted Orb', 'Perfect Exalted Orb', 'Chaos Orb', 'Greater Chaos Orb', 'Orb of Annulment', 'Divine Orb', 'Vaal Orb', "Armourer's Scrap", "Blacksmith's Whetstone", "Artificer's Orb", 'Greater Regal Orb', 'Fracturing Orb'];
 function curPrices() { if (!prices.ok) return null; const o = {}; for (const n of CURLIST) { const d = prices.byName[n.toLowerCase()]; if (d != null) o[n] = d * prices.exalted; } return o; }
 let craftCur = null, craftCurAt = 0;
-function getCraftCur() { if (!prices.ok) return null; if (craftCurAt === prices.at && craftCur) return craftCur; const o = {}; for (const [k, v] of Object.entries(prices.byName)) if (/orb|essence|omen|scrap|whetstone|alloy/.test(k)) o[k] = v * prices.exalted; craftCur = o; craftCurAt = prices.at; return o; }
-function send() { const P = { ...state, craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null }; if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
+function getCraftCur() { if (!prices.ok) return null; if (craftCurAt === prices.at && craftCur) return craftCur; const o = {}; for (const [k, v] of Object.entries(prices.byName)) if (/orb|essence|omen|scrap|whetstone|alloy|jawbone|collarbone| rib$|crimson iron|scarlet hide|vermilion gold/.test(k)) o[k] = v * prices.exalted; craftCur = o; craftCurAt = prices.at; return o; }
+function send() { const P = { ...state, weap: (cfg.weap || {})[cfg.curChar] || {}, craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null }; if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
 // Presse-papiers : on ne garde que les textes d'objet PoE (Ctrl+C sur un objet en jeu)
 const DBG = path.join(OV_ROOT, 'debug.txt');
 function dbg(m) { try { fs.appendFileSync(DBG, new Date().toISOString().slice(11, 19) + ' ' + m + '\n'); } catch (e) {} }
@@ -613,32 +609,46 @@ function weaponRef(cls, lvl) {
   return wrefC[c];
 }
 const wrefs = () => { const o = {}; for (const t of [cfg.items && cfg.items.arme, lastItem && lastItem.text]) { const c = ((t || '').match(/^Item Class: (.+)$/m) || [])[1]; if (c) o[c.trim()] = weaponRef(c.trim()); } return o; };
-function bowBases() { try { const t = fs.readFileSync(path.join(OV_ROOT, 'pob', 'src', 'Data', 'Bases', 'bow.lua'), 'utf8'); const out = []; for (const b of t.split('itemBases[').slice(1)) { const n = (b.match(/name = "([^"]+)"/) || [])[1], mn = +((b.match(/PhysicalMin = (\d+)/) || [])[1] || 0), mx = +((b.match(/PhysicalMax = (\d+)/) || [])[1] || 0), r = +((b.match(/AttackRateBase = ([\d.]+)/) || [])[1] || 1), lv = +((b.match(/req = \{[^}]*level = (\d+)/) || [])[1] || 0); if (n && mx && !/Runeforged/.test(n) && canWear(reqOf(b), attrFor('arme'))) out.push({ n, dps: (mn + mx) / 2 * r, lv }); } return out; } catch (e) { return []; } }
-const DIAG = {
-  arme: { cls: 'Bows', c: 'Bow', P: [/increased Physical Damage$/i, /^Adds .* Physical Damage$/i, /^Adds .* Cold Damage$/i, /^Adds .* Lightning Damage$/i], S: [/increased Attack Speed/i, /level of all projectile/i, /Critical (Hit )?Chance/i] },
-  carquois: { cls: 'Quivers', c: 'Quiver', P: [/Physical Damage to Attacks/i, /Cold Damage to Attacks/i, /Lightning Damage to Attacks/i], S: [/level of all projectile/i, /increased Attack Speed/i, /Critical/i] },
-  gants: { cls: 'Gloves', c: 'Gloves', tag: 'dex_armour', P: [/Cold damage to Attacks/i, /Lightning damage to Attacks/i, /Physical Damage to Attacks/i], S: [/increased Attack Speed/i, /Critical/i, /Dexterity/i] },
-  anneau1: { cls: 'Rings', c: 'Ring', P: [/Cold damage to Attacks/i, /Lightning damage to Attacks/i, /increased Cold Damage/i], S: [/increased Attack Speed/i, /Critical/i, /Dexterity/i] },
-  amulette: { cls: 'Amulets', c: 'Amulet', P: [/increased (Elemental|Cold|Projectile) Damage/i, /Cold damage to Attacks/i], S: [/level of all projectile/i, /Critical/i, /Dexterity/i] },
-};
+function weaponBases(cls) { try { const t = fs.readFileSync(path.join(OV_ROOT, 'pob', 'src', 'Data', 'Bases', WFILE[cls] + '.lua'), 'utf8'); const out = []; for (const b of t.split('itemBases[').slice(1)) { if (!b.includes(`type = "${cls}"`)) continue; const n = (b.match(/name = "([^"]+)"/) || [])[1], mn = +((b.match(/PhysicalMin = (\d+)/) || [])[1] || 0), mx = +((b.match(/PhysicalMax = (\d+)/) || [])[1] || 0), r = +((b.match(/AttackRateBase = ([\d.]+)/) || [])[1] || 1), lv = +((b.match(/req = \{[^}]*level = (\d+)/) || [])[1] || 0); if (n && mx && !/Runeforged/.test(n) && canWear(reqOf(b), attrFor('arme'))) out.push({ n, dps: (mn + mx) / 2 * r, lv }); } return out; } catch (e) { return []; } }
+const ONE = c => ({ Quarterstaves: 'Quarterstaff', Staves: 'Staff', Foci: 'Focus' }[c] || String(c || '').replace(/s$/, ''));
+// pièces d'exemple du diagnostic, d'après le profil : attaques ou sorts (les sbires ne se calculent pas pièce par pièce)
+function diagDefs(p) {
+  const EL = { p: 'Physical', f: 'Fire', c: 'Cold', l: 'Lightning', x: 'Chaos' }, own = [...(p.el || '')].filter(x => x !== 'x'), flats = [...new Set([...own, ...'clpf'])], D = {}, lvl = p.proj ? [/level of all projectile/i] : p.melee ? [/level of all melee/i] : [];
+  if (p.kind === 'a') {
+    const R = flats.map(x => new RegExp(EL[x] + ' damage to Attacks', 'i'));
+    if (WFILE[ONE(p.arme)]) D.arme = { cls: p.arme, c: ONE(p.arme), P: [/increased Physical Damage$/i, /^Adds .* Physical Damage$/i, /^Adds .* (Cold|Lightning|Fire) Damage$/i], S: [/increased Attack Speed/i, /Critical (Hit )?Chance/i] };
+    if (p.off === 'Quivers') D.carquois = { cls: 'Quivers', c: 'Quiver', P: R, S: [/level of all projectile/i, /increased Attack Speed/i, /Critical/i] };
+    D.gants = { cls: 'Gloves', c: 'Gloves', tag: 1, P: R, S: [/increased Attack Speed/i, /Critical/i] };
+    D.anneau1 = { cls: 'Rings', c: 'Ring', P: [...R.slice(0, 2), ...own.map(x => new RegExp('increased ' + EL[x] + ' Damage', 'i'))], S: [/increased Attack Speed/i, /Critical/i, /Dexterity/i] };
+    D.amulette = { cls: 'Amulets', c: 'Amulet', P: [/increased (Elemental|Projectile) Damage/i], S: [...lvl, /Critical/i, /Dexterity/i] };
+  } else if (p.kind === 's') {
+    const LV = [...own, ...(/x/.test(p.el) ? ['x'] : [])].map(x => new RegExp('Level of all ' + EL[x] + ' Spell', 'i')), sp = { spell: 1, P: [/more Spell Damage$/i], S: [/Level of all Spell Skills/i, ...LV, /increased Cast Speed/i] };
+    if (/^(Wands|Staves)$/.test(p.arme)) D.arme = { cls: p.arme, c: ONE(p.arme), ...sp, no: own.map(x => 'no_' + EL[x].toLowerCase() + '_spell_mods') };
+    if (p.off === 'Foci') D.carquois = { cls: 'Foci', c: 'Focus', ...sp };
+    D.anneau1 = { cls: 'Rings', c: 'Ring', spell: 1, P: [...(p.el || '')].map(x => new RegExp('increased ' + EL[x] + ' Damage', 'i')), S: [/increased Cast Speed/i] };
+    D.amulette = { cls: 'Amulets', c: 'Amulet', spell: 1, P: [/increased Spell Damage/i], S: [/Level of all Spell/i, /increased Cast Speed/i] };
+  }
+  return D;
+}
 const midVal = x => x.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, (m, a, b) => { const v = (+a + +b) / 2; return String(/\./.test(a + b) ? Math.round(v * 10) / 10 : Math.round(v)); });
-function diagItem(slot, lv) {
-  const D = DIAG[slot], DB = loadCraftDB();
+function diagItem(slot, lv, DF) {
+  const D = DF[slot], DB = loadCraftDB();
   let base;
-  if (slot === 'arme') { const st = lv < 55 ? 'camp' : cfg.stage || 'camp'; const all = bowBases(); const B = (st !== 'camp' && all.filter(b => /Obliterator|Warmonger/.test(b.n) && b.lv <= lv).sort((a, c) => c.dps - a.dps)[0]) || all.filter(b => b.lv <= lv).sort((a, c) => c.dps - a.dps)[0]; base = B && DB.bases.find(x => x.n === B.n); }
-  else base = DB.bases.filter(b => b.c === D.c && (b.r || 0) <= lv && (!D.tag || b.tg.includes(D.tag))).sort((a, c) => (c.r || 0) - (a.r || 0))[0];
+  if (D.tag) { const at = attrFor(slot) || {}, k = Object.keys(at).sort((a, b) => at[b] - at[a])[0]; D.tag = { S: 'str_armour', D: 'dex_armour', I: 'int_armour' }[k] || 'dex_armour'; }
+  if (slot === 'arme' && !D.spell) { const st = lv < 55 ? 'camp' : cfg.stage || 'camp'; const all = weaponBases(D.c); const B = (st !== 'camp' && all.filter(b => /Obliterator|Warmonger/.test(b.n) && b.lv <= lv).sort((a, c) => c.dps - a.dps)[0]) || all.filter(b => b.lv <= lv).sort((a, c) => c.dps - a.dps)[0]; base = B && DB.bases.find(x => x.n === B.n); }
+  else base = DB.bases.filter(b => b.c === D.c && (b.r || 0) <= lv && !/^Rune(forged|mastered)/.test(b.n) && (!D.tag || b.tg.includes(D.tag)) && !(D.no || []).some(x => b.tg.includes(x))).sort((a, c) => (c.r || 0) - (a.r || 0))[0];
   if (!base) return null;
   const wOf = m => { for (const [k, v] of m.w) if (base.tg.includes(k)) return v; return 0; };
-  const pick = (side, res, max) => { const out = [], seen = new Set(); for (const re of res) { const C = Object.values(DB.mods).filter(m => m.t === side && m.l <= lv && !seen.has(m.g) && re.test(m.x) && !/Minion|Spell|Allies|Totem/i.test(m.x) && wOf(m)).sort((a, c) => c.l - a.l); if (!C.length) continue; const grp = C[0].g, T = C.filter(m => m.g === grp); const m = T[2] || T[1] || T[0]; seen.add(grp); out.push(midVal(m.x)); if (out.length >= max) break; } return out; };
+  const pick = (side, res, max) => { const out = [], seen = new Set(); for (const re of res) { const C = Object.values(DB.mods).filter(m => m.t === side && m.l <= lv && !seen.has(m.g) && re.test(m.x) && !(D.spell ? /Minion|Allies|Totem/i : /Minion|Spell|Allies|Totem/i).test(m.x) && wOf(m)).sort((a, c) => c.l - a.l); if (!C.length) continue; const grp = C[0].g, T = C.filter(m => m.g === grp); const m = T[2] || T[1] || T[0]; seen.add(grp); out.push(midVal(m.x)); if (out.length >= max) break; } return out; };
   const mods = [...pick('P', D.P, 2), ...pick('S', D.S, 1)];   // un bon rare trouvable, pas un objet parfait
   const text = `Item Class: ${D.cls}\nRarity: Rare\nDiagnostic\n${base.n}\n--------\nItem Level: ${lv}\n--------\n${mods.join('\n')}\n`;
   return { slot, base: base.n, mods, text };
 }
 ipcMain.on('set-stage', (e, st) => { cfg.stage = ['camp', 'maps', 'end'].includes(st) ? st : 'camp'; save(); state.diag = null; dbg('étape du build : ' + cfg.stage); send(); });
-ipcMain.on('diag', () => {
-  const lv = state.charLevel || 1;
+ipcMain.on('diag', (e, pr) => {
+  const lv = state.charLevel || 1, DF = diagDefs(profOf(pr));
   if (!pobBuilt) { state.diag = { err: 'PoB pas encore prêt, réessaie dans quelques secondes.' }; send(); return; }
-  const list = Object.keys(DIAG).map(sl => diagItem(sl, lv)).filter(Boolean);
+  const list = Object.keys(DF).map(sl => diagItem(sl, lv, DF)).filter(d => d && d.mods.length); if (!list.length) { state.diag = { lv, at: Date.now(), list: [] }; send(); return; }
   state.diag = { busy: true, lv }; send();
   const out = []; let n = list.length;
   for (const d of list) pobCall({ cmd: 'compare', slot: TPOB[d.slot], text: d.text }, r => {
