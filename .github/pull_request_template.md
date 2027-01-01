@@ -8,7 +8,9 @@ Closes #
 
 ## Vérifié
 - [ ] `python outils/publier.py --verifier` passe
-- [ ] Essayé en jeu (sinon, dire ce qui n'est pas testé)
+- [ ] `outils/essai.js` passe, si `live/` change
+- [ ] Relu par un autre Claude (`REVIEW.md`), résultat en commentaire
+- [ ] Ce qui n'est pas testé en jeu est écrit dans la note de patch
 - [ ] `main` est fusionné dans la branche
 - [ ] `live/VERSION.txt` et `mise-a-jour/` ne changent pas (sauf publication)
 - [ ] Note ajoutée dans `patchs/` (sauf publication)

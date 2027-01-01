@@ -8,7 +8,7 @@ Ce guide vaut pour les trois membres de l'équipe et pour leur Claude.
 
 1. **On réserve avant de commencer.** Une tâche = une issue, assignée à une seule personne. Pas d'issue à ton nom, pas de code.
 2. **On ne pousse jamais sur `main`.** Une tâche = une branche = une pull request, avec un seul sujet.
-3. **Un autre membre valide** avant la fusion.
+3. **Claude vérifie tout, personne n'approuve à la main.** Une pull request est fusionnée quand les vérifications automatiques et la relecture par un autre Claude passent.
 4. **Une pull request normale ne touche pas à la version** : ni `live/VERSION.txt`, ni `mise-a-jour/`. La publication se fait à part (voir plus bas). Sinon, deux pull requests ouvertes en même temps entrent toujours en conflit sur le zip.
 5. **Chaque changement laisse une note de patch** dans `patchs/`, pour savoir qui a changé quoi.
 6. **Rien de privé dans le dépôt**, car il est public : pas de mot de passe, de cookie, de clé, d'adresse e-mail, de `Client.txt` ni de chemin avec ton nom Windows.
@@ -22,11 +22,11 @@ Chaque chose a une seule place. On peut discuter ailleurs (Discord, en vocal), m
 | Un bug | Issue « Problème » |
 | Un retour après avoir joué, une idée | Issue « Retour de jeu ou idée », sans personne assignée |
 | Qui fait quoi | Les [issues assignées](https://github.com/keryanpennaneach/POE-overlay/issues?q=is%3Aissue+is%3Aopen+assignee%3A*) : pas d'autre liste à tenir |
-| Un avis sur un changement | La pull request concernée |
+| Un avis sur un changement | La pull request, ou une issue si elle est déjà fusionnée |
 | Un choix qui engage tout le monde | Une issue, puis une ligne dans [`DECISIONS.md`](DECISIONS.md) |
 
 - **Une idée n'est pas une tâche.** Chacun met 👍 ou 👎 sur l'issue. Celui qui veut la faire se l'assigne.
-- **Pour décider, deux avis sur trois suffisent.** Si personne n'est d'accord, on garde ce qui existe.
+- **Un changement ordinaire ne se vote pas** : on le fait. Deux avis sur trois ne servent que pour un choix qui engage tout le monde, comme supprimer une fonction. Sans accord, on garde ce qui existe.
 - **Un sujet par issue**, et on ferme celles qu'on ne fera pas, avec une phrase pour dire pourquoi.
 
 ## Faire un changement
@@ -79,15 +79,33 @@ git merge origin/main
 python outils/publier.py --verifier
 ```
 - En cas de conflit, garde le travail des deux. Si tu hésites, demande à l'auteur de l'autre partie.
-- Essaie l'overlay en jeu (voir ci-dessous), ou écris clairement que ce n'est pas testé.
 - Écris dans la description comment l'essayer en deux ou trois étapes, avec une capture si l'écran change.
 
-### 6. Valider et fusionner
-- Un autre membre lit, essaie si possible, puis approuve. Essaie de répondre dans les deux jours, même juste « je regarde ce week-end ».
-- Dans un avis, dis ce qui est **bloquant** (à corriger avant la fusion) et ce qui est une **idée** (au choix de l'auteur). On parle du changement, pas de la personne.
-- Juste avant de fusionner, récupère encore `main`. S'il a bougé, refais comme avant l'ouverture de la pull request.
-- L'approbation reste valable si `main` s'ajoute sans conflit et que rien d'autre ne change. S'il a fallu régler un conflit ou modifier le code, redemande-la.
-- Fusionne avec **Squash and merge**, puis supprime la branche.
+### 6. Vérifier et fusionner
+Personne n'a besoin d'approuver. Claude fusionne lui-même quand ces trois points sont remplis :
+
+1. **Les vérifications automatiques passent** sur le dernier commit, avec le dernier `main` dans la branche.
+2. **Un Claude qui n'a pas écrit le changement l'a relu** en suivant [`REVIEW.md`](REVIEW.md), sans point bloquant restant. Le résultat est en commentaire de la pull request.
+3. **Ce qui n'est pas testé en jeu est écrit** dans la note de patch.
+
+Si `main` a bougé, refais comme avant l'ouverture de la pull request. Un ajout de `main` sans conflit ne demande pas de nouvelle relecture, sauf s'il touche les mêmes fichiers.
+
+Fusionne avec **Squash and merge**, puis supprime la branche.
+
+**Ce que les vérifications automatiques testent vraiment**
+
+| Testé à chaque pull request | Pas testé |
+| --- | --- |
+| Le code se lit sans erreur de syntaxe | Le vrai jeu, son journal réel, la fenêtre par-dessus le jeu |
+| L'overlay se lance sous Windows et Linux, avec un faux journal de jeu | Le pavé numérique et la touche Alt |
+| Chaque page et chaque onglet s'ouvre sans erreur | Si un conseil, un prix ou un calcul est juste |
+| La zone et le niveau sont reconnus, un objet copié est équipé puis comparé | poe.ninja, le site de trade, Mobalytics |
+| L'installation, puis la mise à jour par `outils/lancer.ps1`, sous Windows | Path of Building |
+| La note de patch, la version, et l'absence de données privées évidentes | Si l'écran est lisible et agréable |
+
+**Quand seul le jeu peut le dire**, Claude fusionne quand même si tout le reste passe, et l'écrit dans « Pas testé en jeu ». Le changement attend alors un essai avant la prochaine publication.
+
+**Claude demande d'abord à la personne** quand le changement supprime une fonction, envoie des données à un nouveau site, touche aux fichiers du jeu, ou annule le travail d'un autre membre.
 
 ## Quand quelque chose casse
 1. **Cherche le changement suspect** dans les notes, puis dans l'historique : `git log --oneline -- live/app/craft.js`.
@@ -106,7 +124,7 @@ La branche doit avoir la même version que `main`. Sinon `LANCER.bat` remplace s
 Fusionner ne suffit pas : ceux qui ont déjà l'overlay ne reçoivent rien tant qu'une version n'est pas publiée.
 
 1. Vérifie qu'aucune autre publication n'est ouverte, puis réserve-la avec une issue « Publier la version 1.13 ».
-2. Essaie en jeu un `main` à jour avec la liste ci-dessous, puis crée la branche `version-1.13`.
+2. La personne qui demande la publication essaie en jeu un `main` à jour avec la liste ci-dessous. Claude lui donne la liste, puis crée la branche `version-1.13`.
 3. Lance `python outils/publier.py 1.13`. Le script écrit la version, refait le zip et sa somme de contrôle.
 4. Ouvre une pull request « Version 1.13 : résumé » qui ne contient que ça. Sa description résume les notes de patch ajoutées depuis la version précédente, avec leurs auteurs. Pour les lister (avant d'enregistrer la nouvelle version) :
    ```
@@ -136,6 +154,8 @@ Ne modifie jamais `mise-a-jour/` à la main.
 | `live/` | Le code de l'overlay : `core.js` (programme), `preload.js`, `app/` (l'interface) |
 | `live/filtre/` | Base du filtre de loot |
 | `outils/lancer.ps1` | Installation et mise à jour, lancé par `LANCER.bat` |
+| `outils/essai.js` | Essai automatique : lance l'overlay avec un faux journal de jeu |
+| `REVIEW.md` | Ce que vérifie la relecture avant fusion |
 | `outils/publier.py` | Vérification et publication (Python 3, et Node pour vérifier la syntaxe) |
 | `DECISIONS.md` | Les choix qui engagent tout le monde, et pourquoi |
 | `patchs/` | Une note par changement : auteur, effets, risques, comment annuler |

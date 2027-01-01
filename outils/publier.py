@@ -20,6 +20,12 @@ ZIP = RACINE / 'mise-a-jour/mise-a-jour.zip'
 INFO = RACINE / 'mise-a-jour/version.json'
 # Les fichiers que outils/lancer.ps1 exige avant d'installer une version.
 EXIGES = ['core.js', 'preload.js', 'VERSION.txt', 'app/index.html', 'app/renderer.js']
+PRIVE = {
+    'adresse e-mail': r'[\w.+-]+@(?!example\.)[\w-]+\.(?:com|fr|net|org|io|gg)\b',
+    'clé ou jeton': r'\b(?:gh[pousr]_\w{20,}|github_pat_\w{20,}|sk-[\w-]{20,}|AKIA[A-Z0-9]{16})',
+    'cookie du jeu': r'POESESSID\W{1,4}[0-9a-f]{32}',
+    'dossier Windows personnel': r'[A-Za-z]:\\{1,2}Users\\{1,2}(?!Public\b|\.\.\.)[\w.-]+',
+}
 A_PART = ('live/VERSION.txt', 'mise-a-jour/')
 
 
@@ -80,16 +86,27 @@ def verifier():
     return err
 
 
+def erreurs_prive(ref):
+    """Données privées dans les lignes ajoutées. Le texte trouvé n'est pas affiché."""
+    err, fichier = [], ''
+    for ligne in git('diff', '--unified=0', '--no-color', ref, 'HEAD').splitlines():
+        if ligne.startswith('+++ '):
+            fichier = ligne[6:]
+        elif ligne.startswith('+'):
+            err += [f'{quoi} dans {fichier}' for quoi, motif in PRIVE.items() if re.search(motif, ligne)]
+    return sorted(set(err))
+
+
 def comparer(ref):
     """Une publication ne contient que la version ; les autres ont une note de patch."""
     change = git('diff', '--name-only', ref, 'HEAD').splitlines()
     version = [f for f in change if f.startswith(A_PART)]
+    err = erreurs_prive(ref)
     if not version:
         ajouts = git('diff', '--name-only', '--diff-filter=A', ref, 'HEAD', '--', 'patchs').splitlines()
         if any(re.fullmatch(r'patchs/\d+-.+\.md', f) for f in ajouts):
-            return []
-        return ["il manque la note de patch : patchs/<numéro de l'issue>-<sujet>.md (voir patchs/MODELE.md)"]
-    err = []
+            return err
+        return err + ["il manque la note de patch : patchs/<numéro de l'issue>-<sujet>.md (voir patchs/MODELE.md)"]
     if len(version) != len(change):
         err.append('la version change avec autre chose : publie dans une pull request à part')
     if contenu() != contenu_zip():

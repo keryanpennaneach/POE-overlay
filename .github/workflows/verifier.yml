@@ -16,3 +16,29 @@ jobs:
         run: |
           git fetch --depth=1 origin "$GITHUB_BASE_REF"
           python3 outils/publier.py --comparer FETCH_HEAD
+  essai:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      # Même version que le programme livré dans installation/.
+      - run: npm install --no-save --prefix "$RUNNER_TEMP/electron" electron@38.2.0
+      - name: Lancer l'overlay avec un faux journal de jeu
+        run: |
+          lancer() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$@"; else "$@"; fi; }
+          lancer "$RUNNER_TEMP/electron/node_modules/.bin/electron" --no-sandbox outils/essai.js
+  mise-a-jour:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Installer, puis mettre à jour comme chez un joueur
+        shell: powershell
+        run: outils/essai-maj.ps1
