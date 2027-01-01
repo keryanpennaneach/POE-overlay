@@ -15,9 +15,23 @@ Ce guide vaut pour les trois membres de l'équipe et pour leur Claude.
 
 ## Faire un changement
 
+**On ne relit que ce qui a changé.** Si `main` n'a pas bougé depuis ta dernière lecture, inutile de relire les règles, les notes ou le code que tu connais.
+
+| Moment | Ce qu'on regarde |
+| --- | --- |
+| Nouveau sujet | Les nouveautés de `main`, puis les titres des issues et pull requests ouvertes |
+| Suite du même sujet | Rien : même issue, même branche |
+| Avant d'ouvrir la pull request, puis avant de fusionner | Les nouveautés de `main` seulement |
+
 ### 1. Vérifier et réserver
-- Lis les dernières notes dans [`patchs/`](patchs) pour savoir ce que les autres ont changé.
-- Regarde les [issues ouvertes](https://github.com/keryanpennaneach/POE-overlay/issues) et les [pull requests ouvertes](https://github.com/keryanpennaneach/POE-overlay/pulls).
+- Regarde si `main` a bougé depuis le dernier commit que tu as lu :
+```
+git fetch origin main
+git diff --name-only --diff-filter=A <dernier commit lu> origin/main -- patchs
+git diff --stat <dernier commit lu> origin/main -- CONTRIBUTING.md CLAUDE.md
+```
+- S'il a bougé, lis seulement les nouvelles notes de [`patchs/`](patchs), et les règles si elles ont changé. N'ouvre le détail d'un changement que s'il touche tes fichiers ou s'il est risqué.
+- Dans tous les cas, regarde les titres des [issues ouvertes](https://github.com/keryanpennaneach/POE-overlay/issues) et les [pull requests ouvertes](https://github.com/keryanpennaneach/POE-overlay/pulls) : le travail en cours ne se voit pas sur `main`.
 - Le sujet y est déjà : parle avec la personne assignée, n'ouvre pas de doublon.
 - Il n'y est pas : crée une issue (modèle « Tâche »), indique les fichiers que tu penses toucher et assigne-toi.
 - Deux personnes ont réservé la même chose : la première issue créée gagne, l'autre est fermée avec l'étiquette `duplicate`.
@@ -40,8 +54,8 @@ Donne-lui un nom court qui dit le sujet. Les branches `claude/...` créées par 
 Copie `patchs/MODELE.md` vers `patchs/<numéro de l'issue>-<sujet>.md`, par exemple `patchs/12-budget-craft.md`, et remplis-la dans la même pull request. Un fichier par changement : les notes n'entrent donc jamais en conflit. Ne modifie pas la note de quelqu'un d'autre.
 
 ### 5. Ouvrir la pull request
-- Ouvre-la tôt, en brouillon, avec `Closes #12` (le numéro de l'issue) dans la description. L'issue se fermera toute seule à la fusion.
-- Avant de demander une validation, récupère le dernier `main` et vérifie :
+- Ouvre-la en brouillon dès que le travail prend forme, avec `Closes #12` (le numéro de l'issue) dans la description. L'issue se fermera toute seule à la fusion.
+- Juste avant, récupère `main`. S'il a bougé, lis les nouvelles notes, fusionne-le dans ta branche et reteste ce qui est concerné :
 ```
 git fetch origin main
 git merge origin/main
@@ -52,6 +66,8 @@ python outils/publier.py --verifier
 
 ### 6. Valider et fusionner
 - Un autre membre lit, essaie si possible, puis approuve.
+- Juste avant de fusionner, récupère encore `main`. S'il a bougé, refais comme avant l'ouverture de la pull request.
+- L'approbation reste valable si `main` s'ajoute sans conflit et que rien d'autre ne change. S'il a fallu régler un conflit ou modifier le code, redemande-la.
 - Fusionne avec **Squash and merge**, puis supprime la branche.
 
 ## Quand quelque chose casse
