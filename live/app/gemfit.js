@@ -13,11 +13,12 @@
   }
   const ok = (S, T, M) => !(S[1].length && match(S[1], T)) && (!S[0].length || match(S[0], T, S[3] ? null : M));
   // avec : les autres supports posés au même endroit, car certains ajoutent un type à la compétence
-  function fits(sup, skill, avec) {
+  // hote : la gemme méta où la compétence est posée, qui peut aussi lui ajouter des types (Cast on Critical la rend « déclenchée »)
+  function fits(sup, skill, avec, hote) {
     const S = D.s[sup], C = D.c[skill]; if (!S || !C) return null;
     return C.some(c => {
       if (!c) return false;
-      const T = [...c[0]], rest = (avec || []).filter(x => x !== sup && D.s[x]).map(x => D.s[x]);
+      const T = [...c[0]], rest = [...(hote && D.h[hote]) || [], ...(avec || []).filter(x => x !== sup && D.s[x]).map(x => D.s[x])];
       for (let more = true; more;) { more = false; for (const r of rest) if (r[2].some(t => !T.includes(t)) && ok(r, T, c[1])) { T.push(...r[2]); more = true; } }
       return ok(S, T, c[1]);
     });

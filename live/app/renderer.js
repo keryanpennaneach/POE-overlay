@@ -340,7 +340,10 @@ function expected(lv) {
 const onW = g => g.t === 'S' ? 'sur' : 'dans';
 const inGem = (lv, n) => (bandOf(lv).in || {})[n] || '';
 // ce qui va dans les emplacements d'un sort, et à quelle gemme chaque pièce sert
-const slotsOf = (E, lv, key) => !key ? [] : [...Object.entries(bandOf(lv).in || {}).filter(([, h]) => h === key).flatMap(([k]) => [{ w: k.split(', dans ')[0], on: key, sk: true }, ...(E.sup[k] || []).map(w => ({ w, on: k, of: k.split(', dans ')[0] }))]), ...(E.sup[key] || []).map(w => ({ w, on: key }))];
+const slotsOf = (E, lv, key) => {
+  if (!key) return []; const K = Object.entries(bandOf(lv).in || {}).filter(([, h]) => h === key).map(([k]) => k), bare = k => k.split(', dans ')[0];
+  return [...K.map(k => ({ w: bare(k), on: key, sk: true })), ...[...new Set(K.flatMap(k => E.sup[k] || []))].map(w => { const F = K.filter(k => (E.sup[k] || []).includes(w)); return { w, on: F[0], of: F.map(bare).join(' et ') }; }), ...(E.sup[key] || []).map(w => ({ w, on: key }))];
+};
 const matchSkill = (name, list) => list.find(t => name === t || name.startsWith(t) || t.startsWith(name));
 function setupCard(s, lv, GL, GD) {
   const SU = s.setup || {}, names = [...new Set([...Object.keys(SU), ...[...new Set(GL.filter(g => (g.t === 'C' || g.t === 'E') && GD[g.k] && g.from <= lv).map(g => g.n))]])].filter(n => !(s.hid || []).includes(n) && (SU[n] || !inGem(lv, n)));
@@ -1299,7 +1302,7 @@ function buyPanel(s, slot) {
 }
 let offOpen = false;
 // support taillé pour CE sort (le même support peut servir à un autre)
-const cutFor = (GL, GD) => (w, n) => GL.some(g => g.n === w && GD[g.k] && targets(g.on).some(t => t === n || matchSkill(n, [t])));
+const cutFor = (GL, GD) => (w, n) => GL.some(g => g.n === w && GD[g.k] && targets(g.on).some(t => t === n || !/, dans /.test(t + n) && matchSkill(n, [t])));
 function appGems(s, lv) {
   const GL = gemList(), GD = gemDone(s, GL), E = expected(lv), cut = cutFor(GL, GD), HD = s.viewing ? [] : s.hid || [];
   const SU = s.setup || {}, SP = s.pobSup, names = [...new Set([...Object.keys(SU), ...[...new Set(GL.filter(g => (g.t === 'C' || g.t === 'E') && GD[g.k] && g.from <= lv).map(g => g.n))]])];

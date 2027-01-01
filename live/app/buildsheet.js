@@ -77,7 +77,7 @@
     for (const x of ord) {
       const host = x.g[0], S = x.sup.filter(u => u[1] === 'S'), N = S.map(u => u[0]), rest = [], own = [], put = [];
       S.forEach(u => (F.fits(u[0], host, N) === false ? rest : own).push(u));
-      x.sup.filter(u => u[1] !== 'S').forEach(u => { if (F.holds(host, u[0]) === false) { no.push([u[0], host]); return; } put.push({ g: u, in: host, sup: rest.filter(z => F.fits(z[0], u[0], N) !== false) }); });
+      x.sup.filter(u => u[1] !== 'S').forEach(u => { if (F.holds(host, u[0]) === false) { no.push([u[0], host]); return; } put.push({ g: u, in: host, sup: rest.filter(z => F.fits(z[0], u[0], N, host) !== false) }); });
       rest.forEach(u => { if (!put.some(y => y.sup.includes(u))) no.push([u[0], host]); });
       out.push({ g: x.g, k: host, sup: own });
       put.forEach(y => { y.k = top.has(y.g[0]) ? `${y.g[0]}, dans ${host}` : y.g[0]; top.add(y.g[0]); out.push(y); });
@@ -101,7 +101,10 @@
       // sort principal supposé : l'attaque ou le sort avec le plus de supports (à confirmer avec Packs / Boss)
       const pw = x => x.g[4] ? 10 + x.sup.length + (title.includes(flat(x.g[0])) ? 20 : 0) - (x.g[3] ? 3 : 0) : 0, first = [...W].sort((a, b) => pw(b) - pw(a))[0], ord = first && pw(first) ? [first, ...W.filter(x => x !== first)] : W;
       const w = {}, g = [], dans = {}, no = [], A = sortOut(ord, no); let n = 0;
-      A.forEach(x => { if (x.in) dans[x.k] = x.in; if (!x.g[3]) g.push(x.in ? [++n, x.g[0], x.g[1], x.in] : [++n, x.g[0], x.g[1]]); x.sup.forEach(u => { if (!u[3]) g.push([++n, u[0], 'S', x.k]); }); });
+      A.forEach(x => { if (x.in) dans[x.k] = x.in; if (!x.g[3]) g.push(x.in ? [++n, x.g[0], x.g[1], x.in] : [++n, x.g[0], x.g[1]]);
+        // plusieurs compétences dans la même gemme : un support qui sert à toutes ne se taille qu'une fois
+        const grp = x.in ? A.filter(y => y.in === x.in) : [x]; if (grp[grp.length - 1] !== x) return;
+        new Set(grp.flatMap(y => y.sup)).forEach(u => { if (!u[3]) g.push([++n, u[0], 'S', grp.filter(y => y.sup.includes(u)).map(y => y.k).join(' / ')]); }); });
       [...A.filter(x => x.k === x.g[0]), ...A.filter(x => x.k !== x.g[0])].forEach(x => { w[x.k] = x.sup.map(u => u[0]); });   // ton propre sort passe avant le même donné au Squire
       const key = JSON.stringify(Object.keys(w).sort().map(k => [k, [...w[k]].sort()])), last = out[out.length - 1];
       if (last && last.key === key) { last.to = to; return; }
