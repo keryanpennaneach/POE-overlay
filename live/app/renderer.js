@@ -429,12 +429,16 @@ function roleOf(s, lv, role) {
 const readLv = (s, k) => k.lv || ((s.lvT || []).filter(l => l[1] <= k.at).pop() || [])[0] || 0;
 function gemStale(s) { const lv = s.charLevel || 1, S = s.setup || {}; return [...new Set(['main', 'boss'].map(r => roleOf(s, lv, r)).filter(r => r && (r.est || (S[r.n] && readLv(s, S[r.n]) && lv - readLv(s, S[r.n]) >= 3))).map(r => r.n))]; }
 let pobT = 0, pobGuideSent = false;
+// l'allié qui tape : pièce portée d'un emplacement (« sq_arme » = celle du Squire), et ses compétences telles que lues
+const itOf = (s, sl) => window.ALLY && /^sq_/.test(sl || '') ? window.ALLY.st(s).items[sl.slice(3)] : (s.items || {})[sl];
+const sqOn = s => !!(window.ALLY && window.ALLY.st(s).on);
 // niveau de gemme le plus haut utilisable au niveau du perso (niveau requis par niveau de gemme, données PoB2)
 const GEMREQ = [0, 3, 6, 10, 14, 18, 22, 26, 31, 36, 41, 46, 52, 58, 64, 66, 72, 78, 84, 90], gemMax = lv => Math.max(1, GEMREQ.filter(x => x <= lv).length);
 function pobSync(s, lv) {
   if (!window.ov.pobBuild || Date.now() - pobT < 1500) return; pobT = Date.now();
   const items = {}; for (const [k, t] of Object.entries(s.items || {})) if (POBS[k]) items[POBS[k]] = t;
-  const E = expected(lv), skills = [], sk = [], names = Object.keys(s.setup || {}).filter(n => !/^Uncut/.test(n));
+  const E = expected(lv), skills = [], sk = [], AL = window.ALLY && window.ALLY.st(s), SQ = window.ALLY && window.ALLY.forPob(s, lv, n => { const z = (s.setup || {})[n] || {}, t = (s.gems || {})[n] || '', key = matchSkill(n, Object.keys(E.sup)); return { l: gemLevel(t) || 1, p: gemPlus(t), q: +((/^Quality: \+?(\d+)/m.exec(t) || [])[1] || 0), sup: z.sup || (key ? E.sup[key] : []).slice(0, z.sockets || 0), real: !!z.sup, at: z.at || 0, lv: z.lv || 0 }; }, gemMax),
+    names = Object.keys(s.setup || {}).filter(n => !/^Uncut/.test(n) && n !== 'Summon Squire' && !(SQ && AL.sk.includes(n)));
   for (const n of names) {
     if (/^Uncut/.test(n)) continue;
     const key = matchSkill(n, Object.keys(E.sup)), real = s.setup[n].sup, sup = real || (key ? E.sup[key] : []).slice(0, (s.setup[n].sockets || 0));
@@ -442,10 +446,13 @@ function pobSync(s, lv) {
     skills.push([`${n} ${L}/0  1`, ...sup.map(x => `${x} 1/0  1`)].join('\n'));
   }
   // sort du guide pas encore lu : on le suppose, au niveau du perso, et on le dit
-  const pk = roleOf(s, lv, 'main'), bs = roleOf(s, lv, 'boss');
-  for (const r of [pk, bs]) if (r && r.est && !names.includes(r.n)) { const sup = E.sup[r.n] || [], L = gemMax(lv); sk.push({ n: r.n, l: L, sup, est: true }); skills.push([`${r.n} ${L}/0  1`, ...sup.map(x => `${x} 1/0  1`)].join('\n')); names.push(r.n); }
-  const prefs = pk ? [pk.n] : [], boss = bs ? bs.n : '', cmp = boss ? [boss] : [];
-  const main = s.pob && names.includes(s.pob.main) ? s.pob.main : prefs[0] || names[0] || '';
+  // le Squire tape : les boutons Packs et Boss désignent ses compétences
+  const only = L => ({ ...s, setup: Object.fromEntries(Object.entries(s.setup || {}).filter(([n]) => L.includes(n))) }), sqR = role => { const S = only(AL.hit), B = bandOf(lv), g = role === 'boss' ? B.mb : Object.keys(B.w || {})[0], n = AL.hit.find(x => S.setup[x][role === 'boss' ? 'boss' : 'main']) || (g && matchSkill(g, AL.hit)) || (role === 'boss' ? null : AL.hit[0]); return n ? { n: window.ALLY.name(n) } : null; };
+  if (SQ) sk.push(...SQ.sk);
+  const on = SQ && AL.on, pk = on ? sqR('main') : roleOf(SQ ? only(names) : s, lv, 'main'), bs = on ? sqR('boss') : roleOf(SQ ? only(names) : s, lv, 'boss');
+  for (const r of on ? [] : [pk, bs]) if (r && r.est && !names.includes(r.n)) { const sup = E.sup[r.n] || [], L = gemMax(lv); sk.push({ n: r.n, l: L, sup, est: true }); skills.push([`${r.n} ${L}/0  1`, ...sup.map(x => `${x} 1/0  1`)].join('\n')); names.push(r.n); }
+  const prefs = pk ? [pk.n] : [], boss = bs ? bs.n : '', cmp = boss ? [boss] : []; if (SQ && !on) cmp.push(...AL.hit.map(window.ALLY.name));
+  const main = on ? pk.n : s.pob && names.includes(s.pob.main) ? s.pob.main : prefs[0] || names[0] || '';
   const resPenalty = resPen(s);
   const mods = [], NAME = { froid: 'Cold', foudre: 'Lightning', feu: 'Fire', chaos: 'Chaos' };
   ACTS.forEach(a => a.zones.forEach(z => (z.r || []).forEach((r, j) => {
@@ -457,7 +464,7 @@ function pobSync(s, lv) {
     else if (r[0] === 'mana' && (m = r[1].match(/\+(\d+) % mana max/))) mods.push(`${m[1]}% increased maximum Mana`);
   })));
   if (!pobGuideSent && window.ov.pobGuide) { pobGuideSent = true; window.ov.pobGuide(window.CAMPAIGN.GUIDE_TREE || []); }
-  const breq = { items, skills, sk, prefs, cmp, boss, main: prefs[0] || '', resPenalty, customMods: mods.join('\n') };
+  const breq = { ally: SQ ? SQ.req : undefined, sqEst: SQ ? SQ.est : undefined, items, skills, sk, prefs, cmp, boss, main: prefs[0] || '', resPenalty, customMods: mods.join('\n') };
   window.ov.pobBuild(breq);
   // supports : seulement quand l'onglet Gemmes est ouvert (calcul plus long)
   const mi = names.indexOf(main);
@@ -569,7 +576,8 @@ function pobCard(s, li, nw) {
   const SL = { 'Weapon 1': 'arc', 'Weapon 2': 'carquois', 'Helmet': 'casque', 'Body Armour': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Amulet': 'amulette', 'Ring 1': 'anneau 1', 'Ring 2': 'anneau 2', 'Belt': 'ceinture' };
   const SN = { 'Weapon 1': 'arme', 'Weapon 2': 'carquois', 'Helmet': 'casque', 'Body Armour': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Amulet': 'amulette', 'Ring 1': 'anneau1', 'Ring 2': 'anneau2', 'Belt': 'ceinture' };
   nameSlots(s, li.text); SL['Weapon 1'] = SLOTN.arme; SL['Weapon 2'] = SLOTN.carquois;
-  const scN = scoreOf(li.text), scC = scoreOf((s.items || {})[SN[x.slot]]);
+  for (const k in SN) SL['SQ ' + k] = 'Squire, ' + SL[k]; for (const k of Object.keys(SN)) SN['SQ ' + k] = 'sq_' + SN[k];
+  const scN = scoreOf(li.text, sqNote(s, SN[x.slot])), scC = scoreOf(itOf(s, SN[x.slot]), sqNote(s, SN[x.slot]));
   const note = scN ? `<span class="gnote ${scN.v > (scC ? scC.v : 0) ? 'p' : 'm'}">${scC ? scC.v + ' → ' : ''}${scN.v}<small>/100</small></span>` : '';
   r = body;
   return `<div class="ch2 ${v[0]}"><b>${v[1]}</b><span>vs ${SL[x.slot] || x.slot}</span></div><div class="cn gname">${esc(nw.name)}${note}</div>${r || '<div class="cr"><span>Aucune stat ne change</span></div>'}${warn.map(w => `<div class="cw">⚠ ${esc(w)}</div>`).join('')}${skillLine(s, x, s.charLevel || 1)}${adviceHtml(s, li, x, v[0])}${tierList(li.text)}`;
@@ -689,6 +697,7 @@ function nameSlots(s, t) {
     SLOTN[k] = w[0]; SLW[k] = w[1] + ' ' + w[0];
   }
 }
+const sqNote = (s, sl) => /^sq_/.test(sl || '') ? { ...s, noteCode: 'AmP' } : s;
 const isUnid = t => /^Unidentified\b/m.test(t || '');
 function pobDelta(li) {
   const P = li.pob; if (!P || !P.length) return null;
@@ -722,28 +731,29 @@ function adviceOf(s, li, o) {
   if (!slot) { let u = 0; if (/Jewel/.test(cls) && window.NOTE) for (const l of t.split(/\r?\n\{[^}]*(?:Prefix|Suffix)[^}]*\}\r?\n/).slice(1)) try { if (window.NOTE.weight(l.split(/\r?\n/)[0].trim(), '', s) >= 5) u++; } catch (e) {} return window.CONSEIL.advise({ ...C, useful: u }); }
   nameSlots(s, t);
   const P = profNow(s), OFFS = ['Quivers', 'Shields', 'Bucklers', 'Foci'], fit = slot === 'arme' ? !P.arme || P.arme === cls || P.off === cls : OFFS.includes(cls) ? !P.off || P.off === cls : true;
-  const d = unid || same ? null : pobDelta(li), x = d && li.pob.find(y => y.slot === d.slot), on = d ? SLOTN2[d.slot] : slot, wt = same ? t : slot === 'anneau1' && !d ? worn.find(Boolean) : (s.items || {})[on];
+  const d = unid || same ? null : pobDelta(li), x = d && li.pob.find(y => y.slot === d.slot), on = d ? SLOTN2[d.slot] : slot, wt = same ? t : slot === 'anneau1' && !d ? worn.find(Boolean) : itOf(s, on);
   const nx = slot === 'arme' ? nextWeapon(lv) : 0, E = window.ECH, B = (window.NOTEDATA || { bases: {} }).bases, b = window.CRAFTP && window.CRAFTP.findBase ? window.CRAFTP.findBase(t) : null, sc = unid ? null : scoreOf(t);
   // valeur de la base face aux meilleures que ce niveau peut porter
   const rel = b && B[b.n] ? (B[b.n][0] == null ? 1 : B[b.n][0] / Math.max(0.01, ...Object.values(B).filter(z => z[5] === B[b.n][5] && !z[3] && !z[4] && z[1] <= Math.max(lv, B[b.n][1])).map(z => z[0] || 0))) : 0;
   const craft = fit && !unid && !C.locked && /^(Normal|Magic|Rare)$/.test(rar);
+  if (/^sq_/.test(on) && d && d.dps > 1) { const need = +((/^Requires:?.*?Level (\d+)/m.exec(t) || /^Level: (\d+)/m.exec(t) || [])[1] || 0), ok = need <= lv - 1; return { k: ok ? 'porter' : 'garder', title: ok ? 'Pour ton Squire' : 'À garder', why: `${ok ? '' : `Ton Squire pourra le porter quand tu seras niveau ${need + 1}. `}+${d.dps.toFixed(0)} % de dégâts face à ${SLW[on]}.` }; }
   return window.CONSEIL.advise({ ...C, slot, fit, same, empty, d, diff: x ? E.diff(x.base, x.new) : [], fr: k => E.FR[k] || k, isRes: E.isRes, pobOn: !!s.pobOn, pobDone: !!li.pob, mine: SLW[on] || 'ta pièce', place: SLOTN3[slot], ms: wt ? E.gives(t).ms - E.gives(wt).ms : E.gives(t).ms,
     pk: craft && (same || empty || d || li.pob || !s.pobOn) ? bubblePlan(s, li, on, wt) : craft ? undefined : null, sim: li.sim, soon: nx && nx - lv <= 4 ? nx : 0, sc, scw: worn.filter(Boolean).map(w => scoreOf(w)).filter(Boolean).map(w => w.now), base: rel });
 }
 function peekCard(s, li) {
   const t = li.text, it = window.ITEMS.parseItem(t), rar = (t.match(/^Rarity: (\w+)/m) || [])[1] || 'Normal', cls = it.cls || '';
-  const slot = CLS2SLOT[cls], worn = slot ? (slot === 'anneau1' ? [s.items.anneau1, s.items.anneau2] : [s.items[slot]]) : [], same = worn.includes(t), empty = slot && worn.some(x => !x);
+  const slot = CLS2SLOT[cls], worn = slot ? (slot === 'anneau1' ? [s.items.anneau1, s.items.anneau2] : [s.items[slot]]) : [], same = worn.includes(t) || !!window.ALLY && Object.values(window.ALLY.st(s).items).includes(t), empty = slot && worn.some(x => !x);
   const pr = li.price, fmt = v => v >= 1 ? v.toFixed(v >= 10 ? 0 : 1) : v.toFixed(2);
   let info = [], est = '';
   if (pr && pr.kind === 'ok') est = `${pr.div >= 0.5 ? `<b>${fmt(pr.div)} div</b> · ` : ''}${fmt(pr.chaos)} chaos${pr.stack > 1 ? ` (×${pr.stack} = ${fmt(pr.chaos * pr.stack)})` : ''} <small>poe.ninja</small>`;
   if (slot && !isUnid(t)) { const sc = scoreOf(t), scw = worn.filter(Boolean).map(x => scoreOf(x)).filter(Boolean).map(x => x.v); if (sc) info.push(`Note <b>${sc.v}/100</b>${sc.pot ? ` = ${sc.now} maintenant + ${sc.pot} de potentiel` : ''}${scw.length && !same ? ` · la tienne ${scw.join(' / ')}/100` : ''}`); }
   const av = adviceOf(s, li, { it, rar, cls, slot, worn, same, empty });
   const canS = /^(Rare|Magic|Unique)$/.test(rar) || slot || !est || /Gem/.test(cls) && !/Uncut/.test(t), T = li.trade;
-  const se = !canS ? '<small>inutile pour cet objet, l\'estimation suffit</small>' : !T ? '<button data-pk="price" class="pxb">Chercher <kbd>3</kbd></button>' : T.kind === 'wait' ? '<small>recherche…</small>' : T.kind === 'busy' ? '<small>attends quelques secondes, puis</small> <kbd>3</kbd>' : T.kind === 'err' ? `<small>${mktErr(T.err, T.at) || 'site injoignable'}</small>` : T.kind === 'unid' ? '<small>identifie l\'objet d\'abord</small>' : /^(nostat|ligne)$/.test(T.kind) ? `<small>${mktNo(T)}</small>` : !T.total ? '<small>aucune annonce semblable</small>' : !T.n ? `<small>${T.total} annonces, sans prix lisible</small>` : `<b class="mkp">${esc(T.mk.lbl)}</b> <small>${mktNote(T)}${T.mk.next ? `<br><i class="iso">${mktIso(T)}</i>` : ''}${mktCmp(T) ? '<br>' + mktCmp(T) : ''}${T.hadForge || T.rune ? `<br>${[T.rune ? 'sans compter ta socket' : '', T.hadForge ? (T.forge ? 'avec la même ligne de forge' : 'forge comptée dans les stats') : ''].filter(Boolean).join(', ')}` : ''}</small>`;
+  const se = !canS ? '<small>inutile pour cet objet, l\'estimation suffit</small>' : !T ? '<button data-pk="price" class="pxb">Chercher <kbd>3</kbd></button>' : T.kind === 'wait' ? '<small>recherche…</small>' : T.kind === 'busy' ? '<small>attends quelques secondes, puis</small> <kbd>3</kbd>' : T.kind === 'err' ? `<small>${mktErr(T.err, T.at) || 'site injoignable'}</small>` : T.kind === 'unid' ? '<small>identifie l\'objet d\'abord</small>' : /^(nostat|ligne)$/.test(T.kind) ? `<small>${mktNo(T)}</small>` : !T.total ? '<small>aucune annonce semblable</small>' : !T.n ? T.rawNo ? `<small>${T.total} annonces, mais aucune des ${T.rawNo} moins chères n'a ses stats sans qualité ni sockets</small>` : `<small>${T.total} annonces, sans prix lisible</small>` : `<b class="mkp">${esc(T.mk.lbl)}</b> <small>${mktNote(T)}${T.mk.next ? `<br><i class="iso">${mktIso(T)}</i>` : ''}${mktCmp(T) ? '<br>' + mktCmp(T) : ''}${T.hadForge || T.rune ? `<br>${[T.rune ? 'sans compter qualité ni sockets' : '', T.hadForge ? (T.forge ? 'avec la même ligne de forge' : 'forge comptée dans les stats') : ''].filter(Boolean).join(', ')}` : ''}</small>`;
   const pxs = `<div class="pxs"><div><span>Prix estimé</span><p>${est || `<small>${rar === 'Rare' || rar === 'Magic' || rar === 'Normal' ? 'aucun pour un objet ' + { Rare: 'rare', Magic: 'magique', Normal: 'normal' }[rar] : 'inconnu de poe.ninja'}</small>`}</p></div><div><span>Prix du marché</span><p>${se}</p></div></div>`;
   const wikiName = rar === 'Unique' || rar === 'Currency' || /Gem|Currency|Stackable|Omen|Rune|Essence/.test(cls) || !it.base ? it.name : it.base;
   const btn = (a, l, arg) => `<button data-pk="${a}"${arg ? ` data-arg="${esc(arg)}"` : ''}>${l}</button>`;
-  const btns = [slot && !same ? btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper') : '', slot === 'anneau1' && !same ? btn('equip2', 'Anneau 2') : '', slot && !same ? btn('compare', 'Comparer en détail') : '', slot && /^(Normal|Magic|Rare)$/.test(rar) && !isUnid(t) && !/^Corrupted$/m.test(t) ? btn('craft', li.craft ? 'Craft suivi ✓' : 'Craft en cours <kbd>*</kbd>') : '', canS ? btn('market', li.mkt ? 'Relâche Alt : le marché s\'ouvre' : 'Ouvrir le marché <kbd>4</kbd>') : '', wikiName ? btn('url', 'Wiki', 'https://poe2db.tw/us/' + encodeURIComponent(wikiName.replace(/ /g, '_'))) : '', btn('close', '✕')].join('');
+  const btns = [slot && !same ? btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper') : '', slot === 'anneau1' && !same ? btn('equip2', 'Anneau 2') : '', slot && !same && window.ALLY && window.ALLY.can(s, t) ? btn('squire', 'Donner au Squire') : '', slot && !same ? btn('compare', 'Comparer en détail') : '', slot && /^(Normal|Magic|Rare)$/.test(rar) && !isUnid(t) && !/^Corrupted$/m.test(t) ? btn('craft', li.craft ? 'Craft suivi ✓' : 'Craft en cours <kbd>*</kbd>') : '', canS ? btn('market', li.mkt ? 'Relâche Alt : le marché s\'ouvre' : 'Ouvrir le marché <kbd>4</kbd>') : '', wikiName ? btn('url', 'Wiki', 'https://poe2db.tw/us/' + encodeURIComponent(wikiName.replace(/ /g, '_'))) : '', btn('close', '✕')].join('');
   return `<div class="pk"><header class="${RAR[rar] || ''}"><b>${esc(it.name)}</b>${it.base && it.base !== it.name ? `<span>${esc(it.base)}</span>` : ''}<small>${esc(cls)}</small></header>${window.CONSEIL.html(av)}${info.map(x => `<p>${x}</p>`).join('')}${pxs}<div class="pkb">${btns}</div></div>`;
 }
 function cmpPopCard(s, li) {
@@ -751,7 +761,7 @@ function cmpPopCard(s, li) {
   const it = parseItem(li.text), slot = CLS2SLOT[it.cls];
   const btn = (a, l, c) => `<button data-pk="${a}" class="${c || ''}">${l}</button>`;
   const done = li.pinned ? '<div class="pkv go">✓ Équipé</div>' : '';
-  return `<div class="pk pkc"><header><b>Comparaison</b><small>${esc(it.name)} · ${esc(it.base || it.cls)}</small></header>${done}${appCompare(s, items, li, s.charLevel || 1)}<div class="pkb">${li.pinned ? '' : btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper', 'main') + (slot === 'anneau1' ? btn('equip2', 'Anneau 2') : '')}${btn('close', 'Fermer')}</div></div>`;
+  return `<div class="pk pkc"><header><b>Comparaison</b><small>${esc(it.name)} · ${esc(it.base || it.cls)}</small></header>${done}${appCompare(s, items, li, s.charLevel || 1)}<div class="pkb">${li.pinned ? '' : btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper', 'main') + (slot === 'anneau1' ? btn('equip2', 'Anneau 2') : '') + (window.ALLY && window.ALLY.can(s, li.text) ? btn('squire', 'Donner au Squire') : '')}${btn('close', 'Fermer')}</div></div>`;
 }
 let peekK = '', peekSent = '';
 const peekMeasure = () => { const root = document.getElementById('peekRoot'); if (!root || !peekK || !root.firstChild) return; const h = root.scrollHeight, m = h + '|' + peekK; if (m === peekSent) return; peekSent = m; window.ov.peekSize && window.ov.peekSize(h, peekK); };
@@ -868,6 +878,7 @@ function pobSummary(s, compact) {
 const DOLL = [['arme', 'Arme', '1/3', '1/5'], ['casque', 'Casque', '4/6', '1/3'], ['carquois', 'Carquois ou bouclier', '7/9', '1/5'], ['amulette', 'Amulette', '6/7', '3/4'], ['torse', 'Torse', '4/6', '3/6'], ['anneau1', 'Anneau', '3/4', '4/5'], ['anneau2', 'Anneau', '6/7', '4/5'], ['gants', 'Gants', '1/3', '5/7'], ['ceinture', 'Ceinture', '4/6', '6/7'], ['bottes', 'Bottes', '7/9', '5/7']];
 // ---- comparaison (mode appli) : porté vs nouveau, note /100, barres de différence ----
 const SLOTN2 = { 'Weapon 1': 'arme', 'Weapon 2': 'carquois', 'Helmet': 'casque', 'Body Armour': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Amulet': 'amulette', 'Ring 1': 'anneau1', 'Ring 2': 'anneau2', 'Belt': 'ceinture' };
+for (const k of ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots']) SLOTN2['SQ ' + k] = 'sq_' + SLOTN2[k];
 // dégâts par seconde affichés sur l'arme (physiques + élémentaires)
 function weaponDps(t) {
   const a = +((/^Attacks per Second: ([\d.]+)/m.exec(t || '') || [])[1] || 0); let d = 0;
@@ -879,13 +890,13 @@ function scoreOf(t, s) { s = s || S0; try { return window.NOTE && t ? window.NOT
 const mixTxt = x => x.dps > x.ehp ? 'Plus de dégâts, moins solide' : 'Plus solide, moins de dégâts';
 function ring(sc) { const v = sc ? sc.v : null; const c = v == null ? '#3a3a40' : { g: '#3fd68c', m: '#e7c27d', b: '#ff6767' }[sc.col]; return `<div class="ring" style="--v:${v || 0};--n:${sc ? sc.now : 0};--c:${c}"${sc && sc.pot ? ` title="${sc.now} maintenant + ${sc.pot} de potentiel"` : ''}><b>${v == null ? '—' : v}</b><small>/100</small></div>`; }
 // ---- lignes perdues / gagnées et conseil ----
-const SLW = { arme: 'ton arme', carquois: 'ton carquois', casque: 'ton casque', torse: 'ton torse', gants: 'tes gants', bottes: 'tes bottes', amulette: 'ton amulette', anneau1: 'ton anneau', anneau2: 'ton anneau', ceinture: 'ta ceinture' };
+const SLW = { arme: 'ton arme', carquois: 'ton carquois', casque: 'ton casque', torse: 'ton torse', gants: 'tes gants', bottes: 'tes bottes', amulette: 'ton amulette', anneau1: 'ton anneau', anneau2: 'ton anneau', ceinture: 'ta ceinture', sq_arme: 'l\'arme du Squire', sq_carquois: 'la main secondaire du Squire', sq_casque: 'le casque du Squire', sq_torse: 'le torse du Squire', sq_gants: 'les gants du Squire', sq_bottes: 'les bottes du Squire' };
 // déjà visibles ailleurs dans la fenêtre : stats du perso, ou dégâts de l'arme
 const SHOWN = /maximum (Life|Mana|Energy Shield)|Resistances?$|to (Strength|Dexterity|Intelligence|all Attributes|Spirit|Armour|Evasion Rating|Accuracy Rating)|increased (Armour|Evasion Rating|Energy Shield|Physical Damage)|^Adds .* Damage$/i;
 const WSTAT = /increased Attack Speed|Critical Hit Chance/i; // sur une arme : déjà dans la ligne « vitesse / critique »
 const LFR = [[/^([\d.]+)% increased Attack Speed/i, '$1 % de vitesse d\'attaque', 1], [/^([\d.]+)% increased Critical Hit Chance.*/i, '$1 % de chance de critique', 1], [/^([\d.]+)% increased Critical Damage Bonus.*/i, '$1 % de dégâts critiques', 1], [/^Projectile Attacks have ([\d.]+)% chance to Chain.*/i, '$1 % de chance de rebond (Chain)', 1], [/^Grants ([\d.]+) Life per Enemy Hit/i, '$1 vie par ennemi touché', 1], [/^Gain ([\d.]+) Life per enemy killed/i, '$1 vie par ennemi tué', 1], [/^\+?([\d.]+) to Level of all (.+?) Skills/i, '+$1 niveau aux sorts $2', 0], [/^([\d.]+)% increased Movement Speed/i, '$1 % de vitesse de déplacement', 1], [/^([\d.]+)% increased Rarity of Items found/i, '$1 % de rareté', 1], [/^([\d.]+) Life Regeneration per second/i, '$1 vie par seconde', 1]];
 function modLines(t) {
-  const M = {}, wp = /^Attacks per Second/m.test(t || ''); for (const x of modTiers(t || '')) { const l = x.line.replace(/\s*\((implicit|rune|crafted|desecrated|fractured)\)$/i, ''); if (SHOWN.test(l) || (wp && WSTAT.test(l))) continue; const k = l.replace(/[\d.]+/g, '#'); M[k] = M[k] || { l, v: 0 }; M[k].v += +((l.match(/[\d.]+/) || [0])[0]); }
+  const M = {}, wp = /^Attacks per Second/m.test(t || ''); for (const x of modTiers(t || '')) { if (/\(rune\)$/.test(x.line)) continue; const l = x.line.replace(/\s*\((implicit|rune|crafted|desecrated|fractured)\)$/i, ''); if (SHOWN.test(l) || (wp && WSTAT.test(l))) continue; const k = l.replace(/[\d.]+/g, '#'); M[k] = M[k] || { l, v: 0 }; M[k].v += +((l.match(/[\d.]+/) || [0])[0]); }
   return M;
 }
 function lineDiff(nw, cur) {
@@ -896,27 +907,22 @@ function lineDiff(nw, cur) {
 // arme : dégâts, vitesse, critique et précision, avant et après
 function weaponChips(nw, cur) {
   const g = (t, re) => +((re.exec(t || '') || [])[1] || 0), f = (v, d) => v.toFixed(d).replace('.', ','), C = [];
-  const A = weaponDps(nw), B = weaponDps(cur); if (!A || !B) return '';
+  nw = window.BRUT.raw(nw); cur = window.BRUT.raw(cur); const A = weaponDps(nw), B = weaponDps(cur); if (!A || !B) return '';
   const add = (a, b, d, u) => { if (Math.abs(a - b) >= 0.005) C.push(`<span class="${a > b ? 'p' : 'm'}">${f(b, d)} → ${f(a, d)} ${u}</span>`); };
   add(A, B, 0, 'dégâts/s de l\'arme seule'); add(g(nw, /^Attacks per Second: ([\d.]+)/m), g(cur, /^Attacks per Second: ([\d.]+)/m), 2, 'attaques/s'); add(g(nw, /^Critical Hit Chance: ([\d.]+)/m), g(cur, /^Critical Hit Chance: ([\d.]+)/m), 2, '% critique');
   const ac = t => modTiers(t || '').reduce((a, x) => a + +((/^\+([\d.]+) to Accuracy Rating/.exec(x.line) || [])[1] || 0), 0), d = ac(nw) - ac(cur); if (d) C.push(`<span class="${d > 0 ? 'p' : 'm'}">${d > 0 ? '+' : ''}${d} précision</span>`);
   return C.join('');
 }
-// ce qui vient de la socket et de la forge, à part ; déjà compté dans les chiffres au-dessus
+// forge (comptée) et nombre de sockets (jamais comptées : on compare les objets eux-mêmes)
 const FRL = [[/increased Physical Damage$/, 'dégâts physiques'], [/increased Attack Speed$/, 'vitesse d\'attaque'], [/increased Critical Hit Chance$/, 'chance de critique'], [/increased Spell Damage$/, 'dégâts des sorts'], [/to maximum Life$/, 'vie'], [/to maximum Mana$/, 'mana'], [/to Fire Resistance$/, 'rés. feu'], [/to Cold Resistance$/, 'rés. froid'], [/to Lightning Resistance$/, 'rés. foudre'], [/to Chaos Resistance$/, 'rés. chaos'], [/to Dexterity$/, 'Dextérité'], [/to Strength$/, 'Force'], [/to Intelligence$/, 'Intelligence']];
 const frl = l => { const f = FRL.find(x => x[0].test(l)); return f ? l.replace(f[0], f[1]).replace('% ', ' % ') : l; };
 function extrasHtml(s, x, slot) {
   const E = x.ex; if (!E || !E.nw) return '';
-  const dd = (e, k) => e.dps && e[k] && e[k].dps && e.dps.all - e[k].dps.all >= 0.5 ? ` <em>(+${Math.round(e.dps.all - e[k].dps.all)} dégâts/s)</em>` : '', L = [], mine = SLW[slot] || 'ta pièce';
-  if (E.nw.runes.length) L.push(`<b>Socket</b> ${E.nw.runes.map(l => esc(frl(l))).join(', ')}${dd(E.nw, 'noRune')}`);
+  const dd = (e, k) => e.dps && e[k] && e[k].dps && e.dps.all - e[k].dps.all >= 0.5 ? ` <em>(+${Math.round(e.dps.all - e[k].dps.all)} dégâts/s)</em>` : '', L = [], n = e => e ? Math.max(e.sockets, e.runes.length ? 1 : 0) : 0, a = n(E.nw), b = E.worn ? n(E.cur) : 0, t = k => k ? `${k} socket${k > 1 ? 's' : ''}` : 'aucune';
   if (E.nw.forge.length) L.push(`<b>Forge</b> ${E.nw.forge.map(l => esc(frl(l))).join(', ')}${dd(E.nw, 'noForge')}`);
-  let p = '';
-  if (E.fair) {
-    const pct = (a, b) => b ? (a / b - 1) * 100 : 0, f = v => `${v >= 0 ? '+' : ''}${v.toFixed(0)} %`, A = E.fair.a, B = E.fair.b, bn = (s.pob || {}).boss, sk = z => (z.skills || []).find(k => k.n === bn), d = pct(A.new.CombinedDPS, B.new.CombinedDPS), sa = sk(A), sb = sk(B), h = pct(A.new.TotalEHP, B.new.TotalEHP);
-    const st = e => e.runes.length ? 'remplie' : e.sockets ? 'vide' : '', c = st(E.cur), n = st(E.nw), why = !c ? `${mine[0].toUpperCase() + mine.slice(1)} n'a pas de socket` : !n && !E.nw.sockets ? 'Le nouveau n\'a pas de socket' : c === 'vide' ? `La socket de ${mine} est vide` : n === 'vide' ? 'La socket du nouveau est vide' : 'Les sockets sont différentes';
-    p = `<p>${esc(why)}. Sans les sockets : ${sa && sb && bn !== (s.pob || {}).main ? `${f(d)} packs, ${f(pct(sa.new, sb.new))} boss` : f(d) + ' dégâts'}${Math.abs(h) >= 0.5 ? `, ${f(h)} survie` : ''}.</p>`;
-  }
-  return L.length || p ? `<div class="exs">${L.map(y => `<span>${y}</span>`).join('')}${p}</div>` : '';
+  const qa = E.nw.q || 0, qb = E.worn && E.cur ? E.cur.q || 0 : 0;
+  if (a || b || qa || qb) L.push(`<b>Pas compté</b> ${[a || b ? `sockets : ${t(a)} contre ${t(b)}` : '', qa || qb ? `qualité : ${qa} % contre ${qb} %` : ''].filter(Boolean).join(', ')}. <em>On compare les stats brutes des deux objets.</em>`);
+  return L.length ? `<div class="exs">${L.map(y => `<span>${y}</span>`).join('')}</div>` : '';
 }
 // où sont les lignes libres, et ce qui peut y venir
 function freeTxt(f, slot) {
@@ -938,15 +944,15 @@ const pathsHtml = (s, text, slot, worn, mode) => { const C = window.CRAFTP; retu
 // la fenêtre principale prépare les versions complétées, le moteur les calcule
 function askSim(s) {
   const li = s.lastItem; if (PEEK || !li || !li.compare || !li.pob || !li.pob.length || li.sim || li.pinned || !window.CRAFTUI || !window.ov.craftSim) return;
-  const x = bestSlot(li), slot = SLOTN2[x.slot], worn = (s.items || {})[slot], k = li.at + '|' + x.slot; if (!worn || simAsked === k) return;
+  const x = bestSlot(li), slot = SLOTN2[x.slot], worn = itOf(s, slot), k = li.at + '|' + x.slot; if (!worn || simAsked === k) return;
   const P = potOf(s, li.text, worn, slot, 24); simAsked = k; if (P) window.ov.craftSim({ at: li.at, k, slot: x.slot, texts: P.texts });
 }
 function bestSlot(li) { const pct = (a, b) => b ? (a / b - 1) * 100 : 0; return li.pob.map(x => { const dps = dmgOf(x).dps, ehp = pct(x.new.TotalEHP || 0, x.base.TotalEHP || 0); return { ...x, dps, ehp, sc: dps + ehp }; }).sort((a, c) => c.sc - a.sc)[0]; }
 const odds = p => p >= 0.9 ? 'presque toujours' : p >= 0.6 ? `environ ${Math.round(p * 10)} fois sur 10` : p >= 0.42 ? 'environ 1 fois sur 2' : p >= 0.28 ? 'environ 1 fois sur 3' : p >= 0.12 ? 'environ 1 fois sur 5' : 'très rarement';
 function adviceHtml(s, li, x, v) {
-  const slot = SLOTN2[x.slot], worn = (s.items || {})[slot], mine = SLW[slot] || 'ta pièce', U = window.CRAFTUI; if (!U || li.pinned) return '';
+  const slot = SLOTN2[x.slot], worn = itOf(s, slot), mine = SLW[slot] || 'ta pièce', U = window.CRAFTUI; if (!U || li.pinned) return '';
   const card = (c, t, d) => `<div class="adv2 ${c}"><small>CONSEIL</small><b>${t}</b>${d ? `<p>${d}</p>` : ''}</div>`;
-  if (!worn) return card('go', 'Équipe-le', 'Cet emplacement est vide.');
+  if (!worn) return /^sq_/.test(slot) ? card('go', 'Donne-le au Squire', 'Il n\'a rien à cet emplacement.') : card('go', 'Équipe-le', 'Cet emplacement est vide.');
   const f = U.freeOf(li.text), w = U.freeOf(worn), P = potOf(s, li.text, worn, slot, 0), S = li.sim, C = s.cur || {};
   const pl = n => `${n} ligne${n > 1 ? 's' : ''} libre${n > 1 ? 's' : ''}`, bn = U.baseDps(li.text), bw = U.baseDps(worn), weak = bn && bw && bn < bw * 0.9 ? Math.round((1 - bn / bw) * 100) : 0;
   const steps = P ? P.steps.map(([n, q]) => (q > 1 ? q + ' × ' : '') + n).join(', puis ') : '', cost = P && P.cost != null ? P.cost : P && P.steps.every(([n]) => C[n] != null) ? P.steps.reduce((a, [n, q]) => a + C[n] * q, 0) : null;
@@ -980,14 +986,19 @@ function skillLine(s, x, lv) {
 // dégâts d'un objet : moyenne du sort de packs et du sort de boss quand il y en a deux
 function bossOf(s, x) { const P = (s && s.pob) || {}; return P.boss && P.boss !== P.main ? (x.skills || []).find(k => k.n === P.boss && k.base > 0) : null; }
 function dmgOf(x) { const p = (a, b) => b ? (a / b - 1) * 100 : 0, a = p(x.new.CombinedDPS || 0, x.base.CombinedDPS || 0), k = bossOf(S0, x), b = k ? p(k.new, k.base) : null; return { packs: a, boss: b, dps: b == null ? a : (a + b) / 2 }; }
+// la même pièce peut aller à toi ou au Squire : ce que donne l'autre choix, et le bouton pour la lui donner
+function sqOther(s, li, ev) {
+  const f = v => `${v > 0 ? '+' : ''}${v.toFixed(0)} %`, o = ev.find(y => /^SQ/.test(y.slot) !== /^SQ/.test(ev[0].slot)), q = o && /^SQ/.test(o.slot); if (!o) return '';
+  return `<p class="sqo">${q ? 'Sur le Squire' : 'Sur toi'} : ${f(o.dps)} dégâts${q ? '' : `, ${f(o.ehp)} survie`}.${li.pinned ? '' : ' <button class="ghost" data-sqa="wear">Donner au Squire</button>'}</p>`;
+}
 function appCompare(s, items, li, lv) {
   const { parseItem } = window.ITEMS; const nw = parseItem(li.text); nameSlots(s, li.text);
   const P = li.pob || [];
   const pct = (a, b) => b ? (a / b - 1) * 100 : 0;
   const ev = P.map(x => ({ ...x, dps: dmgOf(x).dps, ehp: pct(x.new.TotalEHP || 0, x.base.TotalEHP || 0) })).map(x => ({ ...x, sc: x.dps + x.ehp })).sort((a, c) => c.sc - a.sc);
   const x = ev[0]; const slot = x ? SLOTN2[x.slot] : (SLOTC[nw.cls] || [])[0];
-  const curT = slot && (s.items || {})[slot], cur = curT ? parseItem(curT) : null;
-  const sN = isUnid(li.text) ? null : scoreOf(li.text), sC = scoreOf(curT);
+  const curT = slot && itOf(s, slot), cur = curT ? parseItem(curT) : null;
+  const sN = isUnid(li.text) ? null : scoreOf(li.text, sqNote(s, slot)), sC = scoreOf(curT, sqNote(s, slot));
   const rar = t => t ? (t.match(/^Rarity: (\w+)/m) || [])[1] : '';
   const card = (t, it, sc, lbl) => { const ic = it ? iconOf(s, it, rar(t)) : ''; return `<div class="icard ${RAR[rar(t)] || ''}"><small>${lbl}</small>${ic ? `<img src="${esc(ic)}" alt="">` : '<div class="noimg"></div>'}<b>${esc(it ? it.name : 'Vide')}</b><span>${esc(it && it.base && it.base !== it.name ? it.base : '')}</span>${sc ? ring(sc) : `<i class="nosc">${!t ? '' : isUnid(t) ? 'à identifier' : { Unique: 'Unique', Magic: 'Magique', Normal: 'Blanc' }[rar(t)] || ''}</i>`}</div>`; };
   const un = isUnid(li.text);
@@ -999,10 +1010,10 @@ function appCompare(s, items, li, lv) {
     const bar = (lbl, d) => `<div class="dbar ${d >= 0 ? 'p' : 'm'}"><span>${lbl}</span><div><i style="width:${Math.abs(d) / top * 100}%"></i></div><b>${d > 0 ? '+' : ''}${d.toFixed(1)} %</b></div>`;
     const est = n => ((s.pob || {}).sk || []).some(k => k.est && k.n === n) ? ' ≈' : '';
     if (G.boss != null && Math.sign(G.packs) !== Math.sign(G.boss) && Math.min(Math.abs(G.packs), Math.abs(G.boss)) > 1 && x.ehp > -1) verdict = ['mix', G.packs > 0 ? 'Mieux sur les packs, moins bien sur les boss' : 'Mieux sur les boss, moins bien sur les packs'];
-    bars = (G.boss == null ? bar('Dégâts' + est(s.pob && s.pob.main), x.dps) : bar('Packs · ' + esc(s.pob.main) + est(s.pob.main), G.packs) + bar('Boss · ' + esc(s.pob.boss) + est(s.pob.boss), G.boss)) + bar('Survie', x.ehp);
+    bars = (G.boss == null ? bar('Dégâts' + est(s.pob && s.pob.main), x.dps) : bar('Packs · ' + esc(s.pob.main) + est(s.pob.main), G.packs) + bar('Boss · ' + esc(s.pob.boss) + est(s.pob.boss), G.boss)) + (/^sq_/.test(slot) ? '' : bar('Survie', x.ehp));
     const C = [['Life', 'Vie'], ['Evasion', 'Évasion'], ['EnergyShield', 'Bouclier'], ['Armour', 'Armure'], ['FireResist', 'Rés. feu', '%'], ['ColdResist', 'Rés. froid', '%'], ['LightningResist', 'Rés. foudre', '%'], ['ChaosResist', 'Rés. chaos', '%'], ['Dex', 'Dextérité'], ['Str', 'Force'], ['Int', 'Intel.'], ['Mana', 'Mana'], ['Spirit', 'Spirit']];
     chips = C.filter(([k]) => !/Resist$/.test(k)).map(([k, l, u]) => { const d = Math.round(D(k)); return d ? `<span class="${d > 0 ? 'p' : 'm'}">${d > 0 ? '+' : ''}${d}${u || ''} ${l}</span>` : ''; }).join('');
-    const EC = window.ECH.diff(b, n), bad = EC.filter(y => y.bad), rs = EC.filter(y => window.ECH.isRes(y.k));
+    const isQ = /^sq_/.test(slot), EC = isQ ? [] : window.ECH.diff(b, n), bad = EC.filter(y => y.bad), rs = EC.filter(y => window.ECH.isRes(y.k));
     if (rs.length) chips = `<p class="ecl">${rs.map(y => `<span class="${y.bad ? 'm' : y.to > y.from ? 'p' : ''}">${esc(window.ECH.say(y))}</span>`).join('')}</p>` + chips;
     warn = bad.filter(y => window.ECH.isAttr(y.k)).map(y => `Il manque ${y.miss} ${window.ECH.FR[y.k]} pour porter cette pièce, le reste de ton stuff ou tes gemmes`);
     const fall = bad.filter(y => !window.ECH.isAttr(y.k)); if (fall.length && verdict[0] === 'up') verdict = ['mix', 'Mieux, mais ' + fall.map(y => `${window.ECH.FR[y.k]} tombe à ${y.to}${window.ECH.isRes(y.k) ? ' %' : ''}`).join(' et ')];
@@ -1012,12 +1023,12 @@ function appCompare(s, items, li, lv) {
   return `<div class="cmp3"><div class="verdict ${verdict[0]}"><b>${verdict[1]}</b>${slot ? `<span>remplace ${SLW[slot] || slot}</span>` : ''}</div>
     <div class="vsrow">${card(curT, cur, sC, 'Porté')}<div class="vs">VS</div>${card(li.text, nw, sN, 'Nouveau')}</div>
     ${sN && sC && (verdict[0] === 'up' && sN.v < sC.v - 2 || verdict[0] === 'down' && sN.v > sC.v + 2) ? `<p class="ndiff">${verdict[0] === 'down' && sN.pot && sN.now <= sC.now + 2 ? `Sa note est plus haute grâce à ses places libres : ${sN.pot} points sont du potentiel, à gagner en le craftant.</p>` : verdict[0] === 'up' && sC.pot && sN.now >= sC.now - 2 ? `La note de ta pièce est plus haute grâce à ses places libres (${sC.pot} points de potentiel), mais celle-ci te donne plus tout de suite.</p>` : `${verdict[0] === 'up' ? 'Sa note est plus basse, mais il te donne plus tout de suite' : 'Sa note est plus haute, mais il te donne moins tout de suite'} : la note juge ses lignes, le verdict calcule tes dégâts et ta survie.</p>`}` : ''}
-    ${bars ? `<div class="dbars${bossOf(s, x) ? ' two' : ''}">${bars}</div>${skillLine(s, x, lv)}` : ''}${(z => z ? `<div class="dchips">${z}</div>` : '')((x && slot === 'arme' && curT ? weaponChips(li.text, curT) : '') + chips)}${x ? extrasHtml(s, x, slot) : ''}${x && curT ? diffHtml(li.text, curT) : ''}${x ? adviceHtml(s, li, x, verdict[0]) : ''}${x && !un ? pathsHtml(s, li.text, slot, curT, 'short') : ''}
+    ${bars ? `<div class="dbars${bossOf(s, x) ? ' two' : ''}">${bars}</div>${skillLine(s, x, lv)}${ev.length > 1 && /^sq_/.test(slot + SLOTN2[ev[1].slot]) ? sqOther(s, li, ev) : ''}` : ''}${(z => z ? `<div class="dchips">${z}</div>` : '')((x && /^(sq_)?arme$/.test(slot) && curT ? weaponChips(li.text, curT) : '') + chips)}${x ? extrasHtml(s, x, slot) : ''}${x && curT ? diffHtml(li.text, curT) : ''}${x ? adviceHtml(s, li, x, verdict[0]) : ''}${x && !un ? pathsHtml(s, li.text, slot, curT, 'short') : ''}
     ${warn.map(w => `<p class="cw">⚠ ${esc(w)}</p>`).join('')}
     ${sN ? `<details class="seeit"><summary>Pourquoi ${sN.v}/100 ?</summary>${window.NOTE.why(sN, li.text)}</details>` : ''}<details class="seeit"><summary>Voir le nouvel objet</summary>${itemTooltip(li.text)}</details></div>`;
 }
-const EQV = () => `<nav class="eqview">${[['mine', 'Mon stuff'], ['diag', 'À améliorer'], ['rec', 'Conseillé']].map(([k, n]) => `<button data-eqv="${k}" class="${eqView === k ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
-function appStuff(s, lv) { return EQV() + (eqView === 'diag' ? appDiag(s) : appStuffMine(s, lv, eqView === 'rec')); }
+const EQV = s => `<nav class="eqview">${[['mine', 'Mon stuff'], ['diag', 'À améliorer'], ['rec', 'Conseillé'], ...(window.ALLY && window.ALLY.st(s).show ? [['sq', 'Squire']] : [])].map(([k, n]) => `<button data-eqv="${k}" class="${eqView === k ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
+function appStuff(s, lv) { if (eqView === 'sq' && window.ALLY && window.ALLY.st(s).show) return EQV(s) + (s.viewing ? '' : budBar() + mkNote(s)) + window.ALLY.page(s, lv, { score: scoreOf, mk: id => mkBtn(s, id, 'smk') }); return EQV(s) + (eqView === 'diag' ? appDiag(s) : appStuffMine(s, lv, eqView === 'rec')); }
 // stuff conseillé : même poupée que ton stuff, en grand, avec les stats à prioriser pour l'étape choisie
 function recDoll(s, lv) {
   const { parseItem, SLOTS } = window.ITEMS, R = window.CAMPAIGN.REC, cur = s.stage || 'camp', blank = parseItem('Item Class: Rings\nRarity: Rare\nX\nY');
@@ -1142,7 +1153,7 @@ function toggleRes(k) {
 }
 function fillFromSlot(slot, s) {
   if (!META) return;
-  const { parseItem } = window.ITEMS; const t = (s.items || {})[slot], it = t ? parseItem(t) : null;
+  const { parseItem } = window.ITEMS; const t = (s.items || {})[slot] && window.BRUT.raw(s.items[slot]), it = t ? parseItem(t) : null;
   const cur = it ? { life: it.life, res: it.res.fire + it.res.cold + it.res.light, ms: it.ms, proj: it.projLv, flat: Math.round(it.flat || 0), pdps: it.wdmg && it.aps ? Math.round(it.wdmg * it.aps) : 0 } : {};
   TV = { open: TV.open, resAsk: null, status: TV.status || 'securable', 'type_filters.category': { option: SCAT[slot] || '' }, 'req_filters.lvl': { max: s.charLevel || '' }, ...(TV['trade_filters.price'] ? { 'trade_filters.price': TV['trade_filters.price'] } : {}) };
   const rows = [], PR = profNow(s), ST = window.PROFIL.STAT;
@@ -1309,13 +1320,13 @@ function appGems(s, lv) {
   const SU = s.setup || {}, SP = s.pobSup, names = [...new Set([...Object.keys(SU), ...[...new Set(GL.filter(g => (g.t === 'C' || g.t === 'E') && GD[g.k] && g.from <= lv).map(g => g.n))]])];
   const guideOnly = E.sk.filter(k => !inGem(lv, k) && !names.some(n => matchSkill(n, [k]))); names.push(...guideOnly);
   const offs = [], rows = names.filter(n => !HD.includes(n) && (SU[n] || !inGem(lv, n))).map(n => {
-    const key = matchSkill(n, Object.keys(E.sup)), want = slotsOf(E, lv, key), real = (SU[n] || {}).sup, isM = s.pob && s.pob.main === n, nS = SU[n] ? (SU[n].sockets || 0) : want.length;
+    const key = matchSkill(n, Object.keys(E.sup)), want = slotsOf(E, lv, key), real = (SU[n] || {}).sup, isM = s.pob && (s.pob.main === n || s.pob.main === 'Squire : ' + n), isSq = window.ALLY && window.ALLY.st(s).sk.includes(n), nS = SU[n] ? (SU[n].sockets || 0) : want.length;
     const inGuide = !!matchSkill(n, E.sk) || !!key, lvl = gemLevel((s.gems || {})[n] || '') || '?';
     const spirit = GL.some(g => g.n === n && g.t === 'E');
     const sockets = real ? real.map(w => `<div class="sock have"><i></i><span>${esc(w)}<small>✓ lu</small></span></div>`).join('') + Array.from({ length: Math.max(0, nS - real.length) }, () => '<div class="sock free"><i></i><span>libre<small>ou support pas encore lu</small></span></div>').join('') : Array.from({ length: Math.max(nS, 1) }, (_, i) => { const w = want[i]; if (!nS) return ''; return w ? `<div class="sock ${cut(w.w, w.on) ? 'have' : 'cut'}"><i></i><span>${esc(w.w)}<small>${w.sk ? 'compétence · ' : w.of ? `pour ${esc(w.of)} · ` : ''}${cut(w.w, w.on) ? '✓ taillé' : 'à tailler'}</small></span></div>` : '<div class="sock free"><i></i><span>libre<small>rien de conseillé</small></span></div>'; }).join('');
     const next = want[nS] ? `<div class="sock next"><i></i><span>${esc(want[nS].w)}<small>prochain emplacement</small></span></div>` : '';
     const best = SP && SP.skill === n ? (SP.list || []).filter(x => x.dps > 0.5)[0] : null;
-    const plus = gemPlus((s.gems || {})[n] || ''), art = `<article class="skill ${inGuide ? '' : 'off'}"><div class="gem ${spirit ? 'sp' : ''}"><i></i><div><b>${esc(n)}</b><small>${guideOnly.includes(n) ? 'pas encore lu' : `niveau ${lvl}${plus ? ` <i class="gp1">+${plus} du stuff</i>` : ''}`}</small></div>${SU[n] && !spirit ? `<button class="star ${isM ? 'on' : ''}" data-ms="${esc(n)}" title="Mon sort pour les packs">Packs</button><button class="star ${s.pob && s.pob.boss === n ? 'on' : ''}" data-ms="${esc(n)}" data-role="boss" title="Mon sort pour les boss">Boss</button>` : ''}${s.viewing ? '' : `<button class="x" data-ds="${esc(n)}" title="Retirer de la liste">✕</button>`}</div><div class="socks">${sockets}${next}</div>${best ? `<p class="pobtip">Path of Building : <b>${esc(best.name)}</b> ajoute ${best.dps.toFixed(1)} % de dégâts${best.replace ? ` à la place de ${esc(best.replace)}` : ''}.</p>` : ''}</article>`;
+    const plus = gemPlus((s.gems || {})[n] || ''), art = `<article class="skill ${inGuide ? '' : 'off'}"><div class="gem ${spirit ? 'sp' : ''}"><i></i><div><b>${esc(n)}</b><small>${guideOnly.includes(n) ? 'pas encore lu' : `niveau ${lvl}${plus ? ` <i class="gp1">+${plus} du stuff</i>` : ''}`}${isSq ? ' · ton Squire' : ''}</small></div>${SU[n] && !spirit ? `<button class="star ${isM ? 'on' : ''}" data-ms="${esc(n)}" title="Mon sort pour les packs">Packs</button><button class="star ${s.pob && (s.pob.boss === n || s.pob.boss === 'Squire : ' + n) ? 'on' : ''}" data-ms="${esc(n)}" data-role="boss" title="Mon sort pour les boss">Boss</button>` : ''}${s.viewing ? '' : `<button class="x" data-ds="${esc(n)}" title="Retirer de la liste">✕</button>`}</div><div class="socks">${sockets}${next}</div>${best ? `<p class="pobtip">Path of Building : <b>${esc(best.name)}</b> ajoute ${best.dps.toFixed(1)} % de dégâts${best.replace ? ` à la place de ${esc(best.replace)}` : ''}.</p>` : ''}</article>`;
     if (inGuide) return art; offs.push(art); return '';
   }).join('') || '<p class="empty-note">En jeu : survole un sort + 1</p>';
   const ul = s.lastItem, unc = ul && ul.uncut && Date.now() - ul.at < 60000 ? uncutCard(s, lv, GL, GD, ul.text) : '';
@@ -1347,7 +1358,8 @@ const DSL = { arme: 'Arme', carquois: 'Carquois', gants: 'Gants', anneau1: 'Anne
 let diagAsked = 0;
 // « Aller au marché » : recherche officielle déjà remplie (niveau du perso, mieux que la pièce portée)
 const frArm = (s, id) => { const P = profNow(s), c = id === 'arme' ? P.arme : P.off; return c && c !== 'none' ? window.PROFIL.FR[c] : id === 'arme' ? 'Arme' : 'Main secondaire'; };
-const slotName = (s, id) => id === 'arme' || id === 'carquois' ? frArm(s, id) : DSL[id] || { casque: 'Casque', torse: 'Torse', bottes: 'Bottes', ceinture: 'Ceinture' }[id] || id;
+const SQN = { sq_arme: 'Arme du Squire', sq_carquois: 'Main secondaire du Squire', sq_casque: 'Casque du Squire', sq_torse: 'Torse du Squire', sq_gants: 'Gants du Squire', sq_bottes: 'Bottes du Squire' };
+const slotName = (s, id) => SQN[id] ? SQN[id] : id === 'arme' || id === 'carquois' ? frArm(s, id) : DSL[id] || { casque: 'Casque', torse: 'Torse', bottes: 'Bottes', ceinture: 'Ceinture' }[id] || id;
 // type d'arme recherché : celui du build, sinon celui de l'objet porté ; la personne peut le changer, et le choisit quand rien ne le dit
 function weapPick(s) {
   const P = profNow(s), F = window.PROFIL.FR, M = s.weap || {}, A = { ...profAuto(s), off: window.PROFIL.profil({ ...s, weap: { arme: M.arme } }, s.charLevel || 1).off }, opt = (L, m, a) => `<option value="">${a ? 'Auto : ' + esc(F[a]) : 'À choisir'}</option>` + L.map(c => `<option value="${c}" ${m === c ? 'selected' : ''}>${esc(F[c])}</option>`).join('');
@@ -1355,7 +1367,7 @@ function weapPick(s) {
   return `<div class="wpick"><label class="${P.arme ? '' : 'ask'}">${P.arme ? 'Arme du build' : 'Quelle arme pour ce build ?'} <select data-wp="arme">${opt(P.opts, M.arme, A.arme)}</select></label><label class="${P.off ? '' : 'ask'}">${P.off ? 'Main secondaire' : 'Et dans l\'autre main ?'} <select data-wp="off">${opt([...new Set(M.off ? [...offs, M.off] : offs)], M.off, A.off)}</select></label></div>`;
 }
 // ---- le perso après l'échange (echange.js) ----
-const echOf = (s, id) => window.ECH.plan(id, s.items || {}, s.pob && s.pob.ok !== false && s.pob.base);
+const echOf = (s, id) => window.ECH.plan(id, { ...(s.items || {}), ...((s.items || {})[id] ? { [id]: window.BRUT.raw(s.items[id]) } : {}) }, s.pob && s.pob.ok !== false && s.pob.base);
 const EAB = { S: 'Force', D: 'Dex', I: 'Int' };
 // pièces jamais lues, ou pas identifiées : leurs lignes manquent dans les totaux
 const unread = s => DOLL.filter(([id]) => !(id === 'carquois' && ['none', null].includes(profNow(s).off)) && (!(s.items || {})[id] || isUnid(s.items[id]))).map(([id]) => id === 'anneau1' ? 'Anneau 1' : slotName(s, id));
@@ -1389,27 +1401,28 @@ function mkNote(s) {
 // résultat d'une recherche : ce qu'elle demande et pourquoi, puis les annonces meilleures que la pièce portée
 function mkList(s, M, n) {
   const H = window.ECH, B = M.b ? ' pour ' + esc(window.BUD.txt(M.b)) + ' maximum' : '', g = w => [w.dps >= 0.5 ? `+${w.dps.toFixed(0) === '0' ? '1' : w.dps.toFixed(0)} % dégâts` : '', w.ehp >= 0.5 ? `+${w.ehp.toFixed(0) === '0' ? '1' : w.ehp.toFixed(0)} % survie` : ''].filter(Boolean).join(', ');
-  const why = `Je cherche${B}, niveau ${M.lv} au plus : ${M.mode === 'arme' ? `plus de dégâts par seconde que les ${M.have} de ton arme` : M.used.map(w => `<b>${esc(w.name)}</b>${g(w) ? ` (${g(w)})` : ''}`).join(', ')}${M.keep.length ? `, en gardant ${esc(H.keepTxt(M.keep))}` : ''}. ${M.mode === 'arme' ? 'Chaque arme est ensuite essayée sur ton perso.' : 'Ce sont les lignes qui rapportent le plus à ton perso sur cette pièce.'}`;
+  const why = `Je cherche${B}, niveau ${M.lv} au plus : ${M.mode === 'arme' ? `plus de dégâts par seconde que les ${M.have} de ${SLW[M.slot] || 'ton arme'}, sans qualité ni sockets` : M.used.map(w => `<b>${esc(w.name)}</b>${g(w) ? ` (${g(w)})` : ''}`).join(', ')}${M.keep.length ? `, en gardant ${esc(H.keepTxt(M.keep))}` : ''}. ${M.mode === 'arme' ? 'Chaque arme est ensuite essayée sur ' + (/^sq_/.test(M.slot) ? 'ton Squire.' : 'ton perso.') : 'Ce sont les lignes qui rapportent le plus à ton perso sur cette pièce.'}`;
   const open = `<button class="ghost" data-mkurl="1" title="Ouvre cette recherche sur le site officiel, dans ton navigateur">Voir la recherche sur le site</button>`;
-  const T = M.top, no = !M.total ? 'Aucune annonce ne dépasse ta pièce sur ces lignes.' : !M.calc ? 'Le calcul n\'a pas répondu, réessaie.' : `J'ai essayé les ${M.seen} annonces les plus prometteuses sur ${M.total >= 10000 ? 'plus de 10 000' : nf(M.total)} : aucune n'améliore ton perso.${T && T.ech.length ? ` La meilleure ferait tomber : ${esc(T.ech.map(H.say).join(', '))}.` : T ? ` La meilleure donne ${T.dps >= 0 ? '+' : ''}${T.dps.toFixed(0)} % dégâts et ${T.ehp >= 0 ? '+' : ''}${T.ehp.toFixed(0)} % survie.` : ''}`;
+  const T = M.top, no = !M.total ? 'Aucune annonce ne dépasse ta pièce sur ces lignes.' : !M.calc ? 'Le calcul n\'a pas répondu, réessaie.' : `J'ai essayé les ${M.seen} annonces les plus prometteuses sur ${M.total >= 10000 ? 'plus de 10 000' : nf(M.total)} : aucune n'améliore ${/^sq_/.test(M.slot) ? 'ton Squire' : 'ton perso'}.${T && T.ech.length ? ` La meilleure ferait tomber : ${esc(T.ech.map(H.say).join(', '))}.` : T ? ` La meilleure donne ${T.dps >= 0 ? '+' : ''}${T.dps.toFixed(0)} % dégâts et ${T.ehp >= 0 ? '+' : ''}${T.ehp.toFixed(0)} % survie.` : ''}`;
   return `<section class="mknote mkl"><h3>${n} : ${M.list.length ? `${M.list.length} annonce${M.list.length > 1 ? 's' : ''} mieux que ta pièce` : 'rien de mieux' + (M.b ? ' dans ton budget' : '')}</h3><p class="mkw">${why}</p>${M.list.length ? `<div class="offers">${M.list.map(c => offerRow(c, M.slot)).join('')}</div>` : `<p class="mkw">${no}${M.b && M.total ? ' Monte le budget ou garde ta pièce.' : ''}</p>`}<div class="mkf">${open}</div></section>`;
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-mkurl]') && S0 && S0.mk && S0.mk.url) window.ov.tradeOpen && window.ov.tradeOpen({ mk: S0.mk.slot }); });
 function diagCard(s) {
   const PR = profNow(s);
-  if (PR.kind === 'm') return '<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">Pas calculé pour un build de sbires : leurs dégâts ne se mesurent pas pièce par pièce. Les notes et le marché suivent bien ton build.</p></section>';
-  if (!PR.kind || !PR.arme || (!PR.main && !(((window.BUILDS || {})[window.BUILD_CUR] || {}).data || {}).diag)) return '';
+  const ally = PR.sq || PR.kind === 'm';
+  if (ally && !((s.pob || {}).ally > 0)) return `<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">${s.pob ? 'Le moteur ne trouve pas encore de dégâts pour ton allié. Survole sa compétence en jeu et appuie sur 1, puis choisis-la avec le bouton Packs de la page Gemmes. Certains alliés ne sont pas calculables : dans ce cas, aucun chiffre n\'est affiché.' : 'Calcul en cours…'}</p></section>`;
+  if (!ally && (!PR.kind || !PR.arme || (!PR.main && !(((window.BUILDS || {})[window.BUILD_CUR] || {}).data || {}).diag))) return '';
   const D = s.diag;
-  const lv0 = s.charLevel || 1, key0 = lv0 + '|' + PR.arme + PR.off + PR.kind + PR.el + '|' + Object.entries(s.items || {}).map(([k, t]) => k + String(t).length + String(t).slice(0, 60)).sort().join('|');
+  const lv0 = s.charLevel || 1, key0 = lv0 + '|' + PR.arme + PR.off + PR.kind + PR.el + (ally ? JSON.stringify([s.pob.main, (s.squire || {}).sk, PR.sq]) : '') + '|' + Object.entries({ ...s.items, ...(PR.sq ? window.ALLY.st(s).items : {}) }).map(([k, t]) => k + String(t).length + String(t).slice(0, 60)).sort().join('|');
   if (s.pobOn && diagAsked !== key0 && !(D && D.busy)) { const wait = diagAsked && D ? 3000 : 50; diagAsked = key0; setTimeout(() => window.ov.diag && window.ov.diag(PR), wait); }
-  const head = `<h3>Où gagner des dégâts</h3><p class="dnote">Comparé à un bon objet que tu peux porter au niveau ${lv0}.</p>`;
+  const head = `<h3>Où gagner des dégâts</h3><p class="dnote">Comparé à un bon objet que ${PR.sq ? 'toi ou ton Squire pouvez' : 'tu peux'} porter au niveau ${lv0}.${ally ? ` Calculé sur les dégâts de ton allié (${esc((s.pob || {}).main || '')}), pas sur les tiens.` : ''}</p>`;
   if (!D) return `<section class="diag">${head}<button class="dgo" data-diag="1">Analyser mes dégâts</button></section>`;
   if (D.busy) return `<section class="diag">${head}<p class="wait">Calcul PoB en cours…</p></section>`;
   if (D.err) return `<section class="diag">${head}<p class="miss">${esc(D.err)}</p><button class="dgo" data-diag="1">Réessayer</button></section>`;
   const L = (D.list || []).filter(x => x.dps >= 1);   // sans gain : la pièce portée est déjà meilleure
   const row = (x, i) => { const lvl = x.dps >= 40 ? 'hi' : x.dps >= 15 ? 'mid' : 'lo'; return `<li class="${lvl}"><div class="dl1"><b>${i + 1}. ${esc(slotName(s, x.slot))}</b><em>${x.dps > 0 ? '+' : ''}${x.dps.toFixed(0)} % dégâts</em></div><div class="dbar2"><i style="width:${Math.max(2, Math.min(100, x.dps))}%"></i></div><small>Exemple : ${esc(x.base)} avec ${esc(x.mods.join(' · '))}</small>${keepLine(s, x.slot)}${x.dps >= 8 ? mkBtn(s, x.slot, 'dfix') : ''}</li>`; };
   const top = L[0];
-  const verdict = !top ? 'Ton stuff est bon pour ton niveau.' : top.dps >= 40 ? `La pièce la plus en retard : <b>${esc(slotName(s, top.slot).toLowerCase())}</b>. C'est là que tu gagneras le plus (+${top.dps.toFixed(0)} %).` : top.dps >= 15 ? `Ton stuff est correct. Le meilleur gain possible : ${esc(slotName(s, top.slot).toLowerCase())} (+${top.dps.toFixed(0)} %).` : 'Ton stuff est bon pour ton niveau. Si tu manques de dégâts, regarde plutôt tes gemmes.';
+  const verdict = !top ? 'Ton stuff est bon pour ton niveau.' : top.dps >= 40 ? `La pièce la plus en retard : <b>${esc(slotName(s, top.slot).toLowerCase().replace('squire', 'Squire'))}</b>. C'est là que tu gagneras le plus (+${top.dps.toFixed(0)} %).` : top.dps >= 15 ? `Ton stuff est correct. Le meilleur gain possible : ${esc(slotName(s, top.slot).toLowerCase().replace('squire', 'Squire'))} (+${top.dps.toFixed(0)} %).` : 'Ton stuff est bon pour ton niveau. Si tu manques de dégâts, regarde plutôt tes gemmes.';
   return `<section class="diag">${head}<p class="dverd">${verdict}</p><ol class="dlist">${L.map(row).join('')}</ol>
     <button class="dgo" data-diag="1">Recalculer (niveau ${D.lv})</button></section>`;
 }
@@ -1457,7 +1470,7 @@ function viewed(s) {
   const v = viewName && L.find(c => c.name === viewName); return v && !v.active ? v : null;
 }
 // même forme que l'état normal, avec les données du perso regardé : rien n'est écrit dans le perso en jeu
-const viewState = (s, c) => ({ ...s, charName: c.name, charClass: c.cls, charLevel: c.lv, build: c.build || 'none', items: c.items, gems: c.gems, setup: c.setup, weap: c.weap || {}, done: c.done, stage: c.stage, passives: c.passives, alloc: c.passives.filter(p => !/^Ascendancy/i.test(p)).length, speakers: c.sp || {}, pts: c.pts, born: c.born, zone: c.zone, pob: c.pob, wref: c.wref || {}, pobNodes: null, pobSup: null, diag: null, lastItem: null, newChar: null, charAsk: null, itemVal: {}, viewing: true });
+const viewState = (s, c) => ({ ...s, charName: c.name, charClass: c.cls, charLevel: c.lv, build: c.build || 'none', items: c.items, gems: c.gems, setup: c.setup, weap: c.weap || {}, done: c.done, stage: c.stage, squire: c.squire || {}, passives: c.passives, alloc: c.passives.filter(p => !/^Ascendancy/i.test(p)).length, speakers: c.sp || {}, pts: c.pts, born: c.born, zone: c.zone, pob: c.pob, wref: c.wref || {}, pobNodes: null, pobSup: null, diag: null, lastItem: null, newChar: null, charAsk: null, itemVal: {}, viewing: true });
 function withBuild(id, f, lv, stage) {
   const BS = window.BUILDS || {}, k = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', C = window.CAMPAIGN, keep = {}, cur = window.BUILD_CUR, lv0 = window.OV_LV, st0 = window.OV_STAGE;
   const N = buildData(BS[k], lv || 1); window.OV_LV = lv || 1; if (stage) window.OV_STAGE = stage;
