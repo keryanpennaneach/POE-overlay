@@ -760,7 +760,10 @@ function charSwitch(name, cls) {
 ipcMain.on('set-build', (e, name, id) => { cfg.charBuild = cfg.charBuild || {}; const who = name || cfg.curChar; if (who === cfg.curChar && cfg.charBuild[who] !== id) buildReset(); cfg.charBuild[who] = id; state.newChar = null; save(); dbg('build choisi : ' + id); send(); });
 // ---- builds ajoutés par la personne : elle télécharge le fichier du guide, l'overlay le lit et le range dans %APPDATA% ----
 const BST = new BF.Store(path.join(app.getPath('userData'), 'builds'));
-const bsend = m => { const P = { list: BST.list(), ...m }; for (const w of [gameWin, appWin, peek]) if (w && !w.isDestroyed()) w.webContents.send('builds', w === win ? P : { list: P.list }); };
+// ce que le build demande de poser dans le dossier du jeu (Build Planner, filtre) : poser.js n'écrit que nos propres fichiers
+let pzr = null; const PZ = () => pzr = pzr || new (require(path.join(BASE, 'poser.js')).Poser)({ dir: path.join(app.getPath('documents'), 'My Games', 'Path of Exile 2'), live: BASE, mem: () => cfg.posed = cfg.posed || {}, bases: () => loadCraftDB().bases || [], dbg }), lastSpec = {};
+const bview = () => { try { return { posed: PZ().view(), fact: PZ().active(), fbase: cfg.filtBase || '', roles: cfg.gRole || {} }; } catch (e) { dbg('état des fichiers posés : ' + e.message); return {}; } };
+const bsend = m => { const P = { list: BST.list(), ...bview(), ...m }; for (const w of [gameWin, appWin, peek]) if (w && !w.isDestroyed()) w.webContents.send('builds', w === win ? P : { list: P.list, posed: P.posed, fact: P.fact, fbase: P.fbase, roles: P.roles }); };
 let bWait = null;
 const bDirs = () => [app.getPath('downloads'), path.join(app.getPath('documents'), 'My Games', 'Path of Exile 2', 'BuildPlanner')];
 function bStop() { if (bWait) { clearInterval(bWait.t); bWait = null; } }
@@ -774,10 +777,15 @@ ipcMain.on('builds', async (e, a, v) => {
   if (a === 'list') return bsend({});
   if (a === 'open') {
     const u = BF.mobaLink(v); if (!u) return bsend({ st: 'badlink' });
-    bStop(); const seen = {}, since = Date.now() - 2000, W = bWait = { t: setInterval(() => { if (Date.now() - since > 20 * 60000) { bStop(); return bsend({ st: 'late' }); } for (const f of BF.fresh(bDirs(), since, seen)) if (bWait === W && bAdd(f)) return; }, 1500) };
+    bStop(); const seen = {}, since = Date.now() - 2000, W = bWait = { t: setInterval(() => { if (Date.now() - since > 20 * 60000) { bStop(); return bsend({ st: 'late' }); } for (const f of BF.fresh(bDirs(), since, seen)) if (bWait === W && !(/BuildPlanner$/.test(path.dirname(f)) && PZ().ours(path.basename(f))) && bAdd(f)) return; }, 1500) };
     shell.openExternal(u); return bsend({ st: 'wait' });
   }
   if (a === 'pick') { const r = await dialog.showOpenDialog(win, { title: 'Fichier du build', defaultPath: app.getPath('downloads'), filters: [{ name: 'Build Path of Exile 2', extensions: ['build', 'zip'] }], properties: ['openFile'] }); if (!r.canceled && r.filePaths[0]) bAdd(r.filePaths[0], true); return; }
+  if (a === 'apply' || a === 'redo' || a === 'base') {
+    if (a === 'apply') lastSpec[v && v.id] = v; else if (a === 'base') cfg.filtBase = v && v.mode === 'ns' ? 'ns' : ''; const D = a === 'apply' ? v : lastSpec[v && v.id]; if (!D) return;
+    try { if (a !== 'apply') { const o = PZ().mem()[D.id]; if (o) { o.key = ''; if (o.filt) o.filt.mode = 'ns'; } } if (PZ().apply(D, cfg.filtBase)) { save(); bsend({}); } } catch (e) { dbg('build non posé : ' + e.message); } return;
+  }
+  if (a === 'role') { const id = String(v && v.id || ''), n = String(v && v.n || '').slice(0, 60), r = v && v.role === 'boss' ? 'boss' : 'main'; if (!/^g-[a-z0-9.-]+$/.test(id)) return; const R = cfg.gRole = cfg.gRole || {}; R[id] = { ...(R[id] || {}) }; if (n) R[id][r] = n; else delete R[id][r]; for (const k in cfg.setup || {}) delete cfg.setup[k][r]; buildReset(); save(); bsend({}); return send(); }
   if (a === 'stop') { bStop(); return bsend({ st: '' }); }
   if (a === 'del') { const id = String(v || ''); BST.del(id); for (const o of [cfg.charBuild || {}]) for (const n in o) if (o[n] === id || String(o[n]).startsWith(id + '.')) { o[n] = 'none'; if (n === cfg.curChar) buildReset(); } save(); bsend({ st: '' }); send(); }
 });

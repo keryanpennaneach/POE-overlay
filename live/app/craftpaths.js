@@ -87,7 +87,7 @@
 
   const cache = new Map();
   function plan(text, o) {
-    o = o || {}; const P = o.prices || null, key = [text, o.worn || '', o.lv, o.slot, window.OV_STAGE, window.BUILD_CUR, (o.pk || ''), o.market || '', o.soon || '', o.want ? JSON.stringify(o.want) : '', o.manual ? 1 : 0, o.limit || 0].join('\u0001');
+    o = o || {}; const P = o.prices || null, key = [text, o.worn || '', o.lv, o.slot, window.OV_STAGE, window.BUILD_CUR, (o.pk || ''), o.market || '', o.soon || '', o.want ? JSON.stringify(o.want) : '', o.budx || 1, o.manual ? 1 : 0, o.limit || 0].join('\u0001');
     if (cache.has(key)) return cache.get(key);
     let r = null; try { r = compute(text, o, P); } catch (e) { if (window.__cpDebug) throw e; }
     if (cache.size > 40) cache.clear(); cache.set(key, r); return r;
@@ -95,18 +95,19 @@
   function compute(text, o, P) {
     const rar = (/^Rarity: (\w+)/m.exec(text) || [])[1], b = findBase(text); if (!b || !/^(Normal|Magic|Rare)$/.test(rar) || !window.NOTE) return null;
     if (/^Unidentified/m.test(text)) return { no: 1, title: 'Identifie-le d\'abord', why: '', paths: [], lines: [] };
-    if (/^(Corrupted|Mirrored)$/m.test(text)) return { no: 1, title: 'Craft normal terminé', why: 'Un objet corrompu ou copié au miroir ne se modifie presque plus.', paths: [], lines: (i => i ? readLines(text, i) : [])(baseInfo(b, 100)), base: b, rar };
+    if (/^(Corrupted|Mirrored|Sanctified)$/m.test(text)) return { no: 1, title: 'Craft normal terminé', why: 'Un objet corrompu, sanctifié ou copié au miroir ne se modifie presque plus.', paths: [], lines: (i => i ? readLines(text, i) : [])(baseInfo(b, 100)), base: b, rar };
     const lv = o.lv || 1, ilvl = +((/^Item Level: (\d+)/m.exec(text) || [])[1] || 1), I = baseInfo(b, ilvl); if (!I || !I.G.length) return null;
     // stats visées dans « Craft en cours » : choisies à la main, elles seules comptent ; sinon les lignes utiles au build comptent aussi
     const want = o.want || {}, man = !!o.manual, wn = Object.keys(want).length, isW = (g, m) => { const w = want[g.s + '|' + g.g]; return w != null && m.tier <= w; }, fine = (g, m) => isW(g, m) || (!man && good(g, m));
     const start = readLines(text, I, fine); if (rar !== 'Normal' && !start.length) return { no: 1, title: 'Copie l\'objet avec les touches de l\'overlay', why: 'Il manque le détail préfixe / suffixe.', paths: [], lines: [] };
-    const val = man ? L => L.reduce((a, l) => a + (l.o ? (isW(l.o, l.m) ? Math.max(l.o.w, 7) : l.o.w * 0.1) * window.NOTE.q(l.o.all, l.m.tier, l.r) : 0), 0) : valuer(text), atk = isAtk(text), price = priceIn(P), bud = budgetOf(lv) / (o.soon ? 3 : 1), rnd = rng(text);
+    if (/Unrevealed/i.test(text)) return { no: 1, title: 'Révèle d\'abord la ligne désacralisée', why: 'Au Puits des âmes (acte 2), tu choisis la meilleure des 3. La suite dépend d\'elle.', paths: [], lines: start, base: b, rar };
+    const val = man ? L => L.reduce((a, l) => a + (l.o ? (isW(l.o, l.m) ? Math.max(l.o.w, 7) : l.o.w * 0.1) * window.NOTE.q(l.o.all, l.m.tier, l.r) : 0), 0) : valuer(text), atk = isAtk(text), price = priceIn(P), bud = budgetOf(lv) * (o.budx || 1) / (o.soon ? 3 : 1), rnd = rng(text);
     // ce qu'il faut battre
     let goal = 0; const worn = o.worn && !/^Rarity: Unique/m.test(o.worn) && o.worn !== text ? o.worn : null;
     if (worn) { const wb = findBase(worn), wi = wb && baseInfo(wb, 100); if (!man && wi && isAtk(worn) === atk) goal = valuer(worn)(readLines(worn, wi)) * 1.03; }
     // s'il fait déjà mieux (ou si c'est la pièce portée), on vise un vrai gain de 25 %
     const v0 = val(start), mine = o.worn === text, ahead = !man && (mine || (goal > 0 && v0 >= goal)); if (ahead) goal = v0 * 1.25;
-    const have0 = start.filter(l => l.good).length, need = man ? Math.min(wn, Math.max(3, have0 + 1)) : 3;
+    const have0 = start.filter(l => l.good).length, big = (o.budx || 1) >= 10, need = man ? (big ? wn : Math.min(wn, Math.max(3, have0 + 1))) : big ? 4 : 3;
 
     // ---- simulation ----
     const cap = S => S.rar === 'Magic' ? 1 : 3, cnt = (S, s) => S.L.filter(l => l.s === s).length;
@@ -182,6 +183,9 @@
       if (best) push('sur', 'Ligne garantie', [...opening(), st('ess', best.n, `passe en rare avec « ${best.o.fr.toLowerCase()} » à coup sûr`, { e: best }), ...EX(3)], loseNone, stopTxt);
       const amb = [...opening(), best ? st('ess', best.n, `passe en rare avec « ${best.o.fr.toLowerCase()} » à coup sûr`, { e: best }) : st('regal', gR.c, 'passe en rare, +1 ligne', { floor: gR.floor }), ...(canBone ? [bn()] : []), ...(sideBest && (hi || lv >= 60) ? [exS(sideBest)] : EX(1)), ...EX(1, { stop: tooBad(limit) }), ...(canForge ? [fg()] : [])];
       push('amb', 'Ambitieux', amb, canForge ? 'La reforge ne marche qu\'une fois par objet, et tu ne choisis pas ce qui arrive.' : loseNone, `${stopTxt}${canForge ? ' Ne reforge que s\'il reste 1 ou 2 lignes à changer.' : ''}`);
+      // à haut niveau : la Regal laisse libre la place de la ligne craftée, prise ensuite par une ligne bien plus forte qu'une essence normale
+      if (ilvl >= 60 && lv >= 60 && !start.some(l => l.ess)) { const z = strongFor(b, ilvl).filter(e => (!man || want[e.o.s + '|' + e.o.g] != null) && !has(S0, e.o) && !start.some(l => l.o && l.o.fr === e.o.fr)).map(e => ({ e, g: val([...start, { s: e.o.s, o: e.o, m: e.m, r: 0.5, good: true }]) - v0, p: price(e.n).v })).filter(z => z.g > 0 && z.p <= bud).sort((a, c) => c.g / (c.p + bud * 0.2) - a.g / (a.p + bud * 0.2))[0];
+        if (z) push('haut', 'Viser le maximum', [...opening(), st('regal', gR.c, 'passe en rare, +1 ligne, sans prendre la place de la ligne craftée', { floor: gR.floor }), st('exalt', exN, 'ajoute une ligne au hasard', { ...gEx, stop: tooBad(limit) }), st('strong', z.e.n, `enlève une ligne au hasard et ajoute « ${z.e.o.fr.toLowerCase()} »`, { e: z.e, stop: S => off(S).every(l => l.good) && !open(S).length }), ...(canBone ? [bn()] : []), ...[1, 2].map(() => st('exalt', exN, 'remplit une place libre', { ...gEx, stop: S => !open(S).length || tooBad(limit)(S) })), ...(canForge ? [fg()] : [])], 'La ligne forte enlève une ligne au hasard, même une bonne. Une seule reforge par objet.', stopTxt); }
       if (rar === 'Magic' && g0 === 1 && b0 === 1) push('tri', 'Refaire la mauvaise ligne', [st('annul', 'Orb of Annulment', 'enlève 1 des 2 lignes au hasard'), st('aug', gr('Aug').c, 'remet une ligne', { floor: gr('Aug').floor }), best ? st('ess', best.n, `passe en rare avec « ${best.o.fr.toLowerCase()} » à coup sûr`, { e: best }) : st('regal', gR.c, 'passe en rare, +1 ligne', { floor: gR.floor }), ...EX(2)], 'Une chance sur deux de perdre la bonne ligne.', stopTxt);
       if (g0 === 0) push('zero', 'Repartir de zéro', [st('alch', 'Orb of Alchemy', 'passe en rare avec 4 lignes neuves'), ...EX(1)], rar === 'Magic' ? 'Les lignes actuelles sont perdues. Ici ce n\'est pas grave.' : loseNone, 'Arrête si moins de 2 lignes sur 4 sont utiles.');
     } else {
@@ -203,14 +207,13 @@
       if (canForge && ilvl <= 35 && start.some(l => l.good && l.m && !l.des && !l.ess && l.m.tier > 1)) push('tiers', 'Monter tes bonnes lignes', [...(free ? EX(1) : []), st('up', /Ring|Amulet/.test(b.c) ? 'Sanguar Oil' : mark === 'Scarlet Hide' || /Hide/.test(mark) ? 'Sanguar Thread' : 'Sanguar Resin', 'une par bonne ligne, puis reforge chez Varric (acte 1) : chacune gagne un tier', { stop: S => !S.L.some(l => l.good) })], 'Aucun pour tes lignes, mais une seule reforge par objet.', 'Fais-le en dernier, juste avant de le porter.');
       if (canForge && ilvl >= 65 && lv >= 65 && start.filter(l => !l.des).length >= 4 && start.some(l => l.good && l.m && l.m.tier <= 2)) push('fixe', 'Fixer une ligne puis relancer', [st('lock', 'Fracturing Orb', `fixe une ligne au hasard (1 chance sur ${start.filter(l => !l.des).length})`), ...[1, 2, 3, 4].map(() => st('chaos', gr('Chaos').c, 'remplace une ligne au hasard, jamais la fixée', { floor: gr('Chaos').floor, stop: S => !S.L.some(l => l.frac && l.good) || risky()(S) }))], 'Si une mauvaise ligne est fixée, l\'objet est perdu.', 'Si la ligne fixée est inutile, arrête tout.');
       if (free && sideBest && price(exS(sideBest).omen).v <= bud * 0.5) push('cote', 'Viser le bon côté', [exS(sideBest), ...(free > 1 ? EX(1) : [])], loseNone, stopTxt);
-      if (canBone && (free || b0)) for (const v of boneX()) push('os', 'Choisir parmi 3', [bn(v), ...(free > 1 ? EX(1) : [])], free ? loseNone : 'L\'objet est plein : une ligne au hasard saute, même une bonne.', stopTxt);
-      if (0) push('os', 'Choisir parmi 3', [bn(), ...(free > 1 ? EX(1) : [])], loseNone, 'Une seule ligne désacralisée par objet.');
+      if (canBone && (free || b0)) for (const v of boneX()) push('os', 'Choisir parmi 3', [bn(v), ...(free > 1 ? EX(1) : [])], free ? loseNone : 'L\'objet est plein : une ligne au hasard saute, même une bonne.', stopTxt + (lv >= 65 && canForge ? ' Si tu veux utiliser une Fracturing Orb, fais-le avant : la ligne désacralisée ne compte pas dans les 4.' : ''));
     }
     for (const p of paths) {
       const r = run(p.steps); Object.assign(p, r); p.approx = p.steps.some((t, i) => r.use[i] > 0 && (unk.has(t.c) || unk.has(t.omen) || !price(t.c).ok));
       // regroupe les étapes identiques
       const M = []; p.steps.forEach((t, i) => { const q = M[M.length - 1]; if (q && q.c === t.c && q.omen === t.omen) { q.max++; q.avg += r.use[i]; } else M.push({ ...t, max: 1, avg: r.use[i] }); }); p.show = M.filter(t => t.avg > 0.02);
-      p.util = p.win + 0.3 * p.good / (man ? Math.max(1, wn) : 6) - (man ? 0.12 : 0.3) * p.cost / bud;
+      p.util = p.win + (big ? 1.2 : 0.3) * p.good / (man ? Math.max(1, wn) : 6) - (man ? 0.12 : 0.3) * p.cost / bud;
     }
     const byId = {}; for (const p of paths) if (p.show.length && (!byId[p.id] || p.util > byId[p.id].util)) byId[p.id] = p;
     const top = Object.values(byId).sort((a, c) => c.util - a.util).slice(0, 5), seen = new Set(), good1 = paths.filter(p => { if (!top.includes(p)) return false; const k = p.show.map(t => t.c + t.max).join(); if (seen.has(k)) return false; seen.add(k); return true; });
@@ -226,17 +229,18 @@
     else if (weak && rec.win < 0.35) { no = 1; title = 'Ne le craft pas'; why = `Sa base fait ${weak} % de dégâts en moins que celle de ton arme.`; }
     else if (man && Math.max(...good1.map(p => p.win)) < 0.07) { no = 1; title = 'Presque aucune chance'; why = `Même avec le meilleur chemin, tu obtiens rarement ${need} de ces stats. Vises-en moins, ou accepte un tier plus bas.`; }
     else if (rec.win < 0.15 && ahead) { no = 1; title = mine ? 'Garde-le comme ça' : 'Porte-le comme ça'; why = 'Le crafter apporterait rarement un vrai gain.'; }
-    else if (!man && rec.win < 0.15) { no = 1; title = 'Ne le craft pas'; why = allBad ? 'Aucune de ses lignes n\'aide ton build.' : 'Même bien crafté, il passe rarement devant ta pièce.'; }
+    else if (!man && rec.win < (big ? 0.03 : 0.15)) { no = 1; title = 'Ne le craft pas'; why = allBad ? 'Aucune de ses lignes n\'aide ton build : repars d\'une autre base.' : goal ? 'Même bien crafté, il passe rarement devant ta pièce.' : `Même bien crafté, il a rarement ${need} lignes utiles.`; }
     else if (mk && per > mk * 1.3) { no = 1; title = 'Achète plutôt'; why = `Il faut en moyenne ${nf(per)} ex pour réussir, et le marché propose mieux dès ${nf(mk)} ex.`; }
     else if (rec.cost > bud * 1.5) { no = 1; title = 'Trop cher pour ton niveau'; why = `Compte ${nf(rec.cost)} ex pour une pièce que tu vas vite remplacer${o.soon ? ` (ton guide change d'arme au niveau ${o.soon})` : ''}.`; }
     else if (rec.win >= 0.45 || (ahead && !mine)) { title = ahead && !mine ? 'Il bat déjà ta pièce, et il peut monter' : 'Il vaut le coup'; why = `${g0 ? `${g0} ligne${g0 > 1 ? 's' : ''} ${man ? 'voulue' : 'utile'}${g0 > 1 ? 's' : ''} sur ${k0}` : 'Bonne base'}. Chemin conseillé : ${rec.name.toLowerCase()}.`; }
     else { title = 'Pari possible'; why = `Chemin conseillé : ${rec.name.toLowerCase()}. Ne dépasse pas ${nf(Math.max(1, rec.cost * 1.5))} ex.`; }
+    if (!no && start.some(l => l.frac && !l.good)) why += ' Une ligne inutile y est fixée pour toujours : il ne sera jamais parfait.';
     const sh = shareOf(S0, ['P', 'S'].filter(s => cnt(S0, s) < 3));
     return { no, title, why, rar, ilvl, lines: start, g0, k0, paths: good1.map(p => ({ ...p, rec: p === rec })), rec, share: sh, goal: goal > 0, man, need, wn, limit, b0, ahead, mine, per, wear: ahead || mine || (man && g0 >= wn) || g0 >= 3, market: mk, sell: atk && rar === 'Magic' && ilvl >= 75 && start.some(l => l.m && l.m.tier === 1 && /increased Physical Damage$/.test(l.txt)), base: b };
   }
 
   const odds = p => p >= 0.9 ? 'presque toujours' : p >= 0.6 ? `environ ${Math.round(p * 10)} fois sur 10` : p >= 0.42 ? 'environ 1 fois sur 2' : p >= 0.28 ? 'environ 1 fois sur 3' : p >= 0.17 ? 'environ 1 fois sur 5' : p >= 0.07 ? 'environ 1 fois sur 10' : 'presque jamais';
-  const oddsOf = (R, p) => R.man ? `${R.need > 1 ? `Au moins ${R.need} de tes stats` : 'La stat voulue'} ${odds(p.win)} · ${String(Math.round(p.good * 10) / 10).replace('.', ',')} sur ${R.wn} en moyenne` : (R.ahead ? 'Gagne 25 % ou plus ' : R.goal ? 'Mieux que ta pièce ' : 'Au moins 3 lignes utiles ') + odds(p.win) + ` · ${String(Math.round(p.good * 10) / 10).replace('.', ',')} lignes utiles en moyenne`;
+  const oddsOf = (R, p) => R.man ? `${R.need > 1 ? `Au moins ${R.need} de tes stats` : 'La stat voulue'} ${odds(p.win)} · ${String(Math.round(p.good * 10) / 10).replace('.', ',')} sur ${R.wn} en moyenne` : (R.ahead ? 'Gagne 25 % ou plus ' : R.goal ? 'Mieux que ta pièce ' : `Au moins ${R.need} lignes utiles `) + odds(p.win) + ` · ${String(Math.round(p.good * 10) / 10).replace('.', ',')} lignes utiles en moyenne`;
   const costOf = p => `${p.approx ? '~ ' : '≈ '}${nf(p.cost)} ex`;
   function pathHtml(R, p, open) {
     return `<details class="cpath${p.rec && !R.no ? ' best' : ''}" ${open ? 'open' : ''}><summary><b>${esc(p.name)}</b>${p.rec && !R.no ? '<em>conseillé</em>' : ''}<i>${costOf(p)}</i><span>${oddsOf(R, p)}</span></summary>
@@ -298,24 +302,25 @@
   // effet d'une rune sur cette base, ou rien si elle n'y va pas
   const runeFx = (n, c) => { const R = X.runes[n]; if (!R) return null; const f = R.f, k = c.toLowerCase(), s = runeSlot(c); return f[k] || (/ (sword|mace|axe)$/.test(k) && f[k.split(' ').pop()]) || (/shield|targe|buckler/.test(k) && f.shield) || (/Wand|Staff|Sceptre|Focus/.test(c) && f.caster) || (s && f[s]) || ''; };
   function finish(text, R, o) {
-    const b = R.base, lv = o.lv || 1, P = priceIn(o.prices || null), out = [], opt = [], push = (c, why, x) => (x && x.opt ? opt : out).push({ c, why, ...x }), q = +((/^Quality(?: \([^)]*\))?: \+?(\d+)/m.exec(text) || [])[1] || 0), c = b.c;
+    const b = R.base, lv = o.lv || 1, bdg = budgetOf(lv) * (o.budx || 1), P = priceIn(o.prices || null), out = [], opt = [], push = (c, why, x) => (x && x.opt ? opt : out).push({ c, why, ...x }), q = +((/^Quality(?: \([^)]*\))?: \+?(\d+)/m.exec(text) || [])[1] || 0), c = b.c;
+    const rs = runeSlot(c), sk = ((/^Sockets: (.+)$/m.exec(text) || [])[1] || '').split(/[\s-]+/).filter(Boolean).length, mx = rs ? TWO.test(c) ? 2 : 1 : 0, rl = String(text).split('\n').filter(l => /\(rune\)\s*$/i.test(l.trim())).length;
+    const rune = () => { if (rs && !rl) { const res = o.res || {}, E = [['Desert Rune', 'FireResist', 'feu'], ['Glacial Rune', 'ColdResist', 'froid'], ['Storm Rune', 'LightningResist', 'foudre']].map(e => [...e, res[e[1]] == null ? 75 : res[e[1]]]).sort((a, z) => a[3] - z[3])[0];
+      const [n0, w] = rs === 'armour' ? E[3] < 75 ? [E[0], `ta résistance ${E[2]} est la plus basse (${E[3]} %)`] : ['Body Rune', 'tes résistances sont pleines, prends de la vie'] : rs === 'weapon' ? isAtk(text) && /^Physical Damage/m.test(text) ? ['Iron Rune', 'plus de dégâts physiques'] : ['Storm Rune', 'des dégâts en plus'] : rs === 'sceptre' ? [null] : ['Iron Rune', 'plus de dégâts de sorts'];
+      if (n0) { const G = [['Perfect ', 50], ['Greater ', 30], ['', 15], ['Lesser ', 0]].filter(g => g[1] <= lv), z = G.find(g => P(g[0] + n0).ok && P(g[0] + n0).v <= bdg * 0.3) || G.find(g => g[0] === '' || g[0] === 'Lesser '); push(z[0] + n0, `dans la socket vide : ${w}`, { fx: runeFx(z[0] + n0, c) }); } } };
     if (/^(Corrupted|Mirrored|Sanctified)$/m.test(text)) {
-      if (/^Corrupted$/m.test(text)) { const e = /\(enchant\)/i.test(text); if (e && R.rar === 'Rare') push(/Ring|Amulet|Belt/.test(c) ? 'Kamasa\'s Orb of Sacrifice' : ARM.test(c) ? 'Kopec\'s Orb of Sacrifice' : 'Yaomac\'s Orb of Sacrifice', 'améliore l\'enchantement de corruption, mais enlève une ligne au hasard', { opt: 1, risk: 1 }); push('Architect\'s Orb', 'change encore l\'objet au hasard, et peut le détruire', { opt: 1, risk: 1 }); }
+      if (/^Corrupted$/m.test(text)) { if (sk) rune(); const e = /\(enchant\)/i.test(text); if (e && R.rar === 'Rare') push(/Ring|Amulet|Belt/.test(c) ? 'Kamasa\'s Orb of Sacrifice' : ARM.test(c) ? 'Kopec\'s Orb of Sacrifice' : 'Yaomac\'s Orb of Sacrifice', 'améliore l\'enchantement de corruption, mais enlève une ligne au hasard', { opt: 1, risk: 1 }); push('Architect\'s Orb', 'change encore l\'objet au hasard, et peut le détruire', { opt: 1, risk: 1 }); }
       return { out, opt };
     }
     const gE = R.lines.filter(l => l.good), rf = ARM.test(c) && !/^Rune(forged|mastered)/.test(b.n) && baseBy['runeforged ' + b.n.toLowerCase()];
     if (rf && lv >= 45 && (b.r || 0) <= 55) push('Verisium', 'à l\'enclume de Farrow (acte 4) : ajoute du Runic Ward sans rien perdre, les lignes restent', { tool: 1 });
     else if (rf && lv >= 45) push('Verisium', 'enclume de Farrow (acte 4) : ajoute du Runic Ward contre une part des défenses. Regarde l\'aperçu avant de payer', { opt: 1 });
-    const rs = runeSlot(c), sk = ((/^Sockets: (.+)$/m.exec(text) || [])[1] || '').split(/[\s-]+/).filter(Boolean).length, mx = rs ? TWO.test(c) ? 2 : 1 : 0, rl = String(text).split('\n').filter(l => /\(rune\)\s*$/i.test(l.trim())).length;
     if (sk < mx) push('Artificer\'s Orb', `ajoute une socket (${sk} sur ${mx})`);
-    if (rs && (sk || mx) && !rl) { const res = o.res || {}, E = [['Desert Rune', 'FireResist', 'feu'], ['Glacial Rune', 'ColdResist', 'froid'], ['Storm Rune', 'LightningResist', 'foudre']].map(e => [...e, res[e[1]] == null ? 75 : res[e[1]]]).sort((a, z) => a[3] - z[3])[0];
-      const [n0, w] = rs === 'armour' ? E[3] < 75 ? [E[0], `ta résistance ${E[2]} est la plus basse (${E[3]} %)`] : ['Body Rune', 'tes résistances sont pleines, prends de la vie'] : rs === 'weapon' ? isAtk(text) && /^Physical Damage/m.test(text) ? ['Iron Rune', 'plus de dégâts physiques'] : ['Storm Rune', 'des dégâts en plus'] : rs === 'sceptre' ? [null] : ['Iron Rune', 'plus de dégâts de sorts'];
-      if (n0) { const G = [['Perfect ', 50], ['Greater ', 30], ['', 15], ['Lesser ', 0]].filter(g => g[1] <= lv), z = G.find(g => P(g[0] + n0).ok && P(g[0] + n0).v <= budgetOf(lv) * 0.3) || G.find(g => g[0] === '' || g[0] === 'Lesser '); push(z[0] + n0, `dans la socket vide : ${w}`, { fx: runeFx(z[0] + n0, c) }); } }
+    if (sk || mx) rune();
     const J = /^(Ring|Amulet)$/.test(c), tool = ARM.test(c) ? 'Armourer\'s Scrap' : CAST.test(c) ? 'Arcanist\'s Etcher' : J ? '' : /Belt|Quiver/.test(c) ? '' : 'Blacksmith\'s Whetstone';
     if (tool && q < 20) push(tool, `qualité ${q} sur 20`, { many: 1 });
     if (J && lv >= 60 && !q) { const T = {}; for (const l of gE) { const d = l.m && Object.values(DB.mods).find(m => m.x === l.m.x); for (const g of (d && d.tg) || []) if (CAT[g]) T[g] = (T[g] || 0) + l.o.w; } const k = Object.keys(T).sort((a, z) => T[z] - T[a])[0]; if (k) push(CAT[k], 'augmente tes meilleures lignes, jusqu\'à 20 de qualité', { many: 1 }); }
     const rolls = gE.map(l => { const M = [...l.a.lines.join(' ').matchAll(/(-?[\d.]+)\((-?[\d.]+)-(-?[\d.]+)\)/g)].filter(m => +m[3] !== +m[2]); return M.length ? M.reduce((a, m) => a + (m[1] - m[2]) / (m[3] - m[2]), 0) / M.length : null; }).filter(x => x != null), av = rolls.length ? rolls.reduce((a, x) => a + x, 0) / rolls.length : 1;
-    if (av < 0.4 && rolls.length > 1) push('Divine Orb', `relance les valeurs, les tiennes sont basses (${Math.round(av * 100)} % du maximum)`, { opt: P('Divine Orb').v > budgetOf(lv) * 0.5 ? 1 : 0 });
+    if (av < 0.4 && rolls.length > 1) push('Divine Orb', `relance les valeurs, les tiennes sont basses (${Math.round(av * 100)} % du maximum)`, { opt: P('Divine Orb').v > bdg * 0.5 ? 1 : 0 });
     if (lv >= 65) {
       const inf = ARM.test(c) ? 'Vaal Armourer\'s Infuser' : CAST.test(c) ? 'Vaal Arcanist\'s Infuser' : J ? 'Vaal Catalysing Infuser' : /Belt|Quiver/.test(c) ? '' : 'Vaal Blacksmith\'s Infuser';
       push('Hinekora\'s Lock', 'montre le résultat de la prochaine currency avant de l\'utiliser', { opt: 1 });
