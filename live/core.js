@@ -84,22 +84,22 @@ async function loadPrices() {
   const H = { 'User-Agent': 'OverlayDeadeye/1.0 (overlay perso)' };
   const ex = ['Currency', 'Fragments', 'Runes', 'Essences', 'SoulCores', 'Expedition', 'UncutGems', 'Idols', 'LineageSupportGems', 'Verisium', 'Ritual', 'Delirium', 'Breach', 'Abyss'];
   const st = ['UniqueWeapons', 'UniqueArmours', 'UniqueAccessories', 'UniqueFlasks', 'UniqueCharms', 'UniqueJewels', 'UniqueTablets', 'PrecursorTablets'];
-  const byName = {}; let chaos = 0, exalted = 0, n = 0;
+  const byName = {}, raw = {}; let chaos = 0, exalted = 0, n = 0;
   for (const t of ex) {
     try {
       const j = await (await fetch(`https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${L}&type=${t}`, { headers: H, signal: AbortSignal.timeout(NETMAX) })).json();
       if (j.core?.rates) { chaos = j.core.rates.chaos || chaos; exalted = j.core.rates.exalted || exalted; }
       const names = {}; (j.items || []).forEach(i => names[i.id] = i.name);
-      (j.lines || []).forEach(l => { if (names[l.id]) { byName[names[l.id].toLowerCase()] = l.primaryValue; n++; } });
+      (j.lines || []).forEach(l => { if (names[l.id]) { byName[names[l.id].toLowerCase()] = l.primaryValue; n++; } }); const q = FI.rawOf(t, j); if (q.length) raw[t] = q;
     } catch (e) {}
   }
   for (const t of st) {
     try {
       const j = await (await fetch(`https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${L}&type=${t}`, { headers: H, signal: AbortSignal.timeout(NETMAX) })).json();
-      (j.lines || []).forEach(l => { const k = (l.name || '').toLowerCase(); if (!byName[k] || l.listingCount > 3) byName[k] = l.primaryValue; n++; });
+      (j.lines || []).forEach(l => { const k = (l.name || '').toLowerCase(); if (!byName[k] || l.listingCount > 3) byName[k] = l.primaryValue; n++; }); const q = FI.rawOf(t, j); if (q.length) raw[t] = q;
     } catch (e) {}
   }
-  if (n) prices = { byName, chaos, exalted, at: Date.now(), ok: true };
+  if (n) { prices = { byName, chaos, exalted, at: Date.now(), ok: true }; try { FL().prices(raw, { chaos, exalted }); } catch (e) { dbg('prix du filtre : ' + e.message); } }
 }
 // ---- Prix des objets rares : recherche d'objets semblables sur le trade officiel (trade2) ----
 const TRADE = 'https://www.pathofexile.com/api/trade2';
@@ -811,8 +811,15 @@ ipcMain.on('set-build', (e, name, id) => { cfg.charBuild = cfg.charBuild || {}; 
 const BST = new BF.Store(path.join(app.getPath('userData'), 'builds'));
 // ce que le build demande de poser dans le dossier du jeu (Build Planner, filtre) : poser.js n'écrit que nos propres fichiers
 let pzr = null; const PZ = () => pzr = pzr || new (require(path.join(BASE, 'poser.js')).Poser)({ dir: path.join(app.getPath('documents'), 'My Games', 'Path of Exile 2'), live: BASE, mem: () => cfg.posed = cfg.posed || {}, bases: () => loadCraftDB().bases || [], dbg }), lastSpec = {};
-const bview = () => { try { return { posed: PZ().view(), fact: PZ().active(), fbase: cfg.filtBase || '', roles: cfg.gRole || {} }; } catch (e) { dbg('état des fichiers posés : ' + e.message); return {}; } };
-const bsend = m => { const P = { list: BST.list(), ...bview(), ...m }; for (const w of [gameWin, appWin, peek]) if (w && !w.isDestroyed()) w.webContents.send('builds', w === win ? P : { list: P.list, posed: P.posed, fact: P.fact, fbase: P.fbase, roles: P.roles }); };
+// filtre de loot : couleurs, prix, légende, rappel de rechargement (filtre.js)
+const FI = require(path.join(BASE, 'filtre.js')); let flt = null, fltCur = '';
+const FL = () => flt = flt || new FI.Filtre({ cfg: () => cfg, pz: PZ, file: path.join(app.getPath('userData'), 'filtre-prix.json'), league: LEAGUE, cur: () => fltCur, save, dbg, out: m => { for (const w of [gameWin, appWin]) if (w && !w.isDestroyed()) w.webContents.send('filtre', m); } });
+ipcMain.on('filtre', (e, a, v) => { try { if (a === 'cur') { fltCur = String(v || '').slice(0, 90); return FL().send(); } FL().on(a, v); if (a === 'std') bsend({}); } catch (err) { dbg('filtre : ' + err.message); } });
+// le jeu relit son filtre à chaque lancement : son journal le dit
+function filtStart(text) { const i = text.lastIndexOf('LOG FILE OPENING'); if (i < 0) return; const m = /(\d{4})\/(\d\d)\/(\d\d) (\d\d):(\d\d):(\d\d)[^\n]*$/.exec(text.slice(Math.max(0, i - 80), i)); if (m) fltStart = +new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]); }
+let fltStart = 0; setInterval(() => { if (closing || !fltCur) return; try { const f = (PZ().mem()[fltCur] || {}).filt; if (f && f.lu !== f.h && fltStart > (f.at || 0) && FL().ini().sel === f.f) return FL().loaded(); FL().check(); } catch (e) {} }, 15000);
+const bview = () => { try { return { posed: PZ().view(), fact: PZ().active(), fbase: cfg.filtBase || '', roles: cfg.gRole || {}, fstd: cfg.filtStd || {} }; } catch (e) { dbg('état des fichiers posés : ' + e.message); return {}; } };
+const bsend = m => { const P = { list: BST.list(), ...bview(), ...m }; for (const w of [gameWin, appWin, peek]) if (w && !w.isDestroyed()) w.webContents.send('builds', w === win ? P : { list: P.list, posed: P.posed, fact: P.fact, fbase: P.fbase, roles: P.roles, fstd: P.fstd }); };
 let bWait = null;
 const bDirs = () => [app.getPath('downloads'), path.join(app.getPath('documents'), 'My Games', 'Path of Exile 2', 'BuildPlanner')];
 function bStop() { if (bWait) { clearInterval(bWait.t); bWait = null; } }
@@ -832,7 +839,7 @@ ipcMain.on('builds', async (e, a, v) => {
   if (a === 'pick') { const r = await dialog.showOpenDialog(win, { title: 'Fichier du build', defaultPath: app.getPath('downloads'), filters: [{ name: 'Build Path of Exile 2', extensions: ['build', 'zip'] }], properties: ['openFile'] }); if (!r.canceled && r.filePaths[0]) bAdd(r.filePaths[0], true); return; }
   if (a === 'apply' || a === 'redo' || a === 'base') {
     if (a === 'apply') lastSpec[v && v.id] = v; else if (a === 'base') cfg.filtBase = v && v.mode === 'ns' ? 'ns' : ''; const D = a === 'apply' ? v : lastSpec[v && v.id]; if (!D) return;
-    try { if (a !== 'apply') { const o = PZ().mem()[D.id]; if (o) { o.key = ''; if (o.filt) o.filt.mode = 'ns'; } } if (PZ().apply(D, cfg.filtBase)) { save(); bsend({}); } } catch (e) { dbg('build non posé : ' + e.message); } return;
+    try { if (a !== 'apply') { const o = PZ().mem()[D.id]; if (o) { o.key = ''; if (o.filt) o.filt.mode = 'ns'; } } if (a === 'apply') fltCur = D.id; if (FL().apply(D, cfg.filtBase, 'build')) { save(); bsend({}); } FL().send(); } catch (e) { dbg('build non posé : ' + e.message); } return;
   }
   if (a === 'role') { const id = String(v && v.id || ''), n = String(v && v.n || '').slice(0, 60), r = v && v.role === 'boss' ? 'boss' : 'main'; if (!/^g-[a-z0-9.-]+$/.test(id)) return; const R = cfg.gRole = cfg.gRole || {}; R[id] = { ...(R[id] || {}) }; if (n) R[id][r] = n; else delete R[id][r]; for (const k in cfg.setup || {}) delete cfg.setup[k][r]; buildReset(); save(); bsend({}); return send(); }
   if (a === 'stop') { bStop(); return bsend({ st: '' }); }
@@ -1029,7 +1036,7 @@ function readLog(initial) {
       // on ne traite que des lignes complètes : la fin coupée attend la lecture suivante
       const all = Buffer.concat([logRest, buf]), cut = all.lastIndexOf(10) + 1; logRest = all.subarray(cut);
       const text = all.subarray(0, cut).toString('utf8');
-      parse(text); if (initial) LC.load(text); else for (const l of text.split(/\r?\n/)) LC.line(l);
+      filtStart(text); parse(text); if (initial) LC.load(text); else for (const l of text.split(/\r?\n/)) LC.line(l);
       syncChar();
       if (initial) dbg('journal relu : ' + (state.charName || '?') + ' niv ' + state.charLevel + ', ' + state.alloc + ' points, derniers : ' + (state.passives || []).slice(-4).join(', '));
       send(initial ? '' : 'log');

@@ -11,9 +11,10 @@
   }
   // fichier Build Planner et filtre : posés dès que le build est suivi, refaits seulement si le guide ou l'arme choisie change
   function pose() {
-    if (!state || state.newChar || !state.curChar && !state.charName || !X.list) return; const id = resolve(state.build), B = own[id]; if (!B || window.BUILD_CUR !== id) return;
-    const W = state.weap || {}, k = [id, W.arme, W.off, loads].join('|'); if (k === sent) return; sent = k;
-    try { window.ov.builds('apply', window.POSE.spec(B, state)); } catch (e) { console.error('build non posé', e); }
+    if (!state || state.newChar || !state.curChar && !state.charName || !X.list) return; const id = resolve(state.build), B = own[id]; if (window.BUILD_CUR !== id) return;
+    const W = state.weap || {}, sid = B ? '' : window.POSE.stdId(state), on = !B && (X.fstd || {})[sid], k = [id, W.arme, W.off, loads, state.charClass, sid, on].join('|'); if (k === sent) return; sent = k;
+    if (!B && !on) return window.ov.filtre && window.ov.filtre('cur', sid);   // pas de fichier importé : le filtre n'est créé que sur demande (page Filtre)
+    try { window.ov.builds('apply', B ? window.POSE.spec(B, state) : window.POSE.std(BS[id] || BS.none, state)); } catch (e) { console.error('build non posé', e); }
   }
   function load(list) {
     for (const k in own) { delete BS[k]; delete TIPS[k]; } own = {};
@@ -45,7 +46,7 @@
     return `<ul class="bfk">
       ${li('ok', `<b>Fiche du build</b> ${ok}`)}
       ${p ? li(p.ok ? 'ok' : 'no', p.ok ? `<b>Build Planner</b> dans le jeu, choisis « ${esc(p.f.replace(/\.build$/i, ''))} »` : '<b>Build Planner</b> le fichier a été effacé', p.ok ? '' : redo) : ''}
-      ${f ? li(f.ok ? 'ok' : 'no', f.ok ? `<b>Filtre de loot</b> dans le jeu : Options, UI, filtre d'objets, choisis « ${esc(f.f.replace(/\.filter$/i, ''))} ». Rose = pour ton build.${f.lost.length ? ` Absent du filtre : ${f.lost.map(esc).join(', ')}.` : ''}` : '<b>Filtre de loot</b> le fichier a été effacé', f.ok ? '' : redo) : ''}
+      ${f ? li(f.ok ? 'ok' : 'no', f.ok ? `<b>Filtre de loot</b> dans le jeu : Options, filtre d'objets, choisis « ${esc(f.f.replace(/\.filter$/i, ''))} ». Couleurs, prix et légende : page Filtre.${f.lost.length ? ` Absent du filtre : ${f.lost.map(esc).join(', ')}.` : ''}` : '<b>Filtre de loot</b> le fichier a été effacé', f.ok ? '' : redo) : ''}
       ${D.err ? li('no', esc(ERR[D.err] || D.err), redo) : !p && !f ? li('no', 'Fichiers du jeu en cours de préparation') : ''}
       ${P.arme ? li('ok', `<b>Note, comparaison, marché et craft</b> ${esc([FR[P.arme] + (/^(porté|classe)$/.test(P.src) ? ' (supposé)' : ''), P.off && P.off !== 'none' ? FR[P.off] : '', KIND[P.kind] || ''].filter(Boolean).join(', '))}`) : li('no', '<b>Arme inconnue</b> choisis-la juste en dessous')}
       ${sup.includes('armure') ? li('sp', "<b>Supposé</b> le type d'armure du filtre pour la campagne : le guide ne le dit pas") : ''}</ul>

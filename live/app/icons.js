@@ -7,6 +7,7 @@
     'shield': '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
     'gem': '<path d="M10.5 3 8 9l4 13 4-13-2.5-6"/><path d="M17 3a2 2 0 0 1 1.6.8l3 4a2 2 0 0 1 .013 2.382l-7.99 10.986a2 2 0 0 1-3.247 0l-7.99-10.986A2 2 0 0 1 2.4 7.8l2.998-3.997A2 2 0 0 1 7 3z"/><path d="M2 9h20"/>',
     'git-fork': '<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9"/><path d="M12 12v3"/>',
+    'filter': '<path d="M10 20a1 1 0 0 0 .553.895l2 1A1 1 0 0 0 14 21v-7a2 2 0 0 1 .517-1.341L21.74 4.67A1 1 0 0 0 21 3H3a1 1 0 0 0-.742 1.67l7.225 7.989A2 2 0 0 1 10 14z"/>',
     'hammer': '<path d="m15 12-9.373 9.373a1 1 0 0 1-3.001-3L12 9"/><path d="m18 15 4-4"/><path d="m21.5 11.5-1.914-1.914A2 2 0 0 1 19 8.172v-.344a2 2 0 0 0-.586-1.414l-1.657-1.657A6 6 0 0 0 12.516 3H9l1.243 1.243A6 6 0 0 1 12 8.485V10l2 2h1.172a2 2 0 0 1 1.414.586L18.5 14.5"/>',
     'map': '<path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/><path d="M15 5.764v15"/><path d="M9 3.236v15"/>',
     'refresh-cw': '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
@@ -109,7 +110,7 @@
 
   // icône ajoutée au début d'un élément : sélecteur -> nom
   const ADD = [
-    ['#appNav [data-ap=dash]', 'layout-dashboard'], ['#appNav [data-ap=stuff]', 'shield'], ['#appNav [data-ap=gems]', 'gem'], ['#appNav [data-ap=tree]', 'git-fork'], ['#appNav [data-ap=craft]', 'hammer'], ['#appNav [data-ap=camp]', 'map'],
+    ['#appNav [data-ap=dash]', 'layout-dashboard'], ['#appNav [data-ap=stuff]', 'shield'], ['#appNav [data-ap=gems]', 'gem'], ['#appNav [data-ap=tree]', 'git-fork'], ['#appNav [data-ap=craft]', 'hammer'], ['#appNav [data-ap=filt]', 'filter'], ['#appNav [data-ap=camp]', 'map'],
     ['#appTop .mswitch span:nth-of-type(1)', 'layout-dashboard'], ['#appTop .mswitch span:nth-of-type(2)', 'gamepad-2'],
     ['.resl .fire>span', 'flame'], ['.resl .cold>span', 'snowflake'], ['.resl .light>span', 'zap'], ['.resl .chaos>span', 'biohazard'],
     ['.pools .life>span', 'heart'], ['.pools .es>span', 'shield'], ['.pools .ev>span', 'wind'], ['.pools .ehp>span', 'shield-check'],
