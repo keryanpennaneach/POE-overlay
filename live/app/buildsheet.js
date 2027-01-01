@@ -70,6 +70,20 @@
       return { id: tail(x.id), g, dated: !!own, from: Math.max(lo, R[0]), to: Math.min(own ? own[1] : 100, R[1]), sup: arr(x.support_skills).map(obj).map(y => { const q = iv(y); return { id: tail(y.id), g: gem(y.id), from: q ? q[0] : 1, to: q ? q[1] : 100 }; }) };
     }).filter(x => x.from <= x.to);
   }
+  // le fichier range au même endroit les supports d'un sort et les compétences mises dans une gemme méta (Summon Squire, Cast on…) :
+  // on les sépare, et on écarte ce qui ne peut pas aller là
+  function sortOut(ord, no) {
+    const F = window.GEMFIT, top = new Set(ord.map(x => x.g[0])), out = [];
+    for (const x of ord) {
+      const host = x.g[0], S = x.sup.filter(u => u[1] === 'S'), N = S.map(u => u[0]), rest = [], own = [], put = [];
+      S.forEach(u => (F.fits(u[0], host, N) === false ? rest : own).push(u));
+      x.sup.filter(u => u[1] !== 'S').forEach(u => { if (F.holds(host, u[0]) === false) { no.push([u[0], host]); return; } put.push({ g: u, in: host, sup: rest.filter(z => F.fits(z[0], u[0], N) !== false) }); });
+      rest.forEach(u => { if (!put.some(y => y.sup.includes(u))) no.push([u[0], host]); });
+      out.push({ g: x.g, k: host, sup: own });
+      put.forEach(y => { y.k = top.has(y.g[0]) ? `${y.g[0]}, dans ${host}` : y.g[0]; top.add(y.g[0]); out.push(y); });
+    }
+    return out;
+  }
   function bandsOf(rows, unk, title) {
     const cuts = new Set([1]);
     rows.forEach(r => { cuts.add(r.from); cuts.add(r.to + 1); r.sup.forEach(u => { const a = Math.max(u.from, r.from), z = Math.min(u.to, r.to); if (a <= z) { cuts.add(a); cuts.add(z + 1); } }); });
@@ -86,13 +100,14 @@
       }
       // sort principal supposé : l'attaque ou le sort avec le plus de supports (à confirmer avec Packs / Boss)
       const pw = x => x.g[4] ? 10 + x.sup.length + (title.includes(flat(x.g[0])) ? 20 : 0) - (x.g[3] ? 3 : 0) : 0, first = [...W].sort((a, b) => pw(b) - pw(a))[0], ord = first && pw(first) ? [first, ...W.filter(x => x !== first)] : W;
-      const w = {}, g = []; let n = 0;
-      ord.forEach(x => { w[x.g[0]] = x.sup.map(u => u[0]); if (!x.g[3]) g.push([++n, x.g[0], x.g[1]]); x.sup.forEach(u => { if (!u[3]) g.push([++n, u[0], 'S', x.g[0]]); }); });
+      const w = {}, g = [], dans = {}, no = [], A = sortOut(ord, no); let n = 0;
+      A.forEach(x => { if (x.in) dans[x.k] = x.in; if (!x.g[3]) g.push(x.in ? [++n, x.g[0], x.g[1], x.in] : [++n, x.g[0], x.g[1]]); x.sup.forEach(u => { if (!u[3]) g.push([++n, u[0], 'S', x.k]); }); });
+      [...A.filter(x => x.k === x.g[0]), ...A.filter(x => x.k !== x.g[0])].forEach(x => { w[x.k] = x.sup.map(u => u[0]); });   // ton propre sort passe avant le même donné au Squire
       const key = JSON.stringify(Object.keys(w).sort().map(k => [k, [...w[k]].sort()])), last = out[out.length - 1];
       if (last && last.key === key) { last.to = to; return; }
-      out.push({ from, to, t: `Niveaux ${from} à ${to}`, key, w, g, spirit: ord.filter(x => x.g[1] === 'E').map(x => x.g[0]), lin: ord.flatMap(x => x.sup.filter(u => u[3]).map(u => [u[0], x.g[0]])), main: first && pw(first) ? first.g[0] : '', note: '' });
+      out.push({ from, to, t: `Niveaux ${from} à ${to}`, key, w, g, spirit: ord.filter(x => x.g[1] === 'E').map(x => x.g[0]), lin: A.flatMap(x => x.sup.filter(u => u[3]).map(u => [u[0], x.k])), in: dans, no, main: first && pw(first) ? first.g[0] : '', note: '' });
     });
-    return out.length ? out : [{ from: 1, to: 100, t: 'Tous niveaux', w: {}, g: [], spirit: [], lin: [], main: '', note: '' }];
+    return out.length ? out : [{ from: 1, to: 100, t: 'Tous niveaux', w: {}, g: [], spirit: [], lin: [], in: {}, no: [], main: '', note: '' }];
   }
   const list = (L, n = 3) => L.length <= n ? L.join(', ') : L.slice(0, n).join(', ') + ` et ${L.length - n} de plus`;
   function swapsOf(B) {
@@ -102,7 +117,7 @@
       if (!Object.keys(a).length || !Object.keys(b).length) continue;
       Object.keys(b).forEach(k => { if (!a[k]) return; const p = b[k].filter(x => !a[k].includes(x)), m = a[k].filter(x => !b[k].includes(x)); if (p.length || m.length) ch.push(`${k} : ${[p.length ? 'ajoute ' + p.join(' + ') : '', m.length ? 'retire ' + m.join(' + ') : ''].filter(Boolean).join(', ')}`); });
       if (!add.length && !rem.length && !ch.length) continue;
-      S[B[i].from] = [add.length ? `Ajoute ${list(add, 2)}` : rem.length ? `Retire ${list(rem, 2)}` : 'Change tes supports', [...add.map(k => `${k}${b[k].length ? ` (${b[k].join(' + ')})` : ''}`), ...ch, ...(rem.length ? ['Retire ' + rem.join(', ')] : [])]];
+      S[B[i].from] = [add.length ? `Ajoute ${list(add, 2)}` : rem.length ? `Retire ${list(rem, 2)}` : 'Change tes supports', [...add.map(k => `${k}${B[i].in[k] && !k.includes(', dans ') ? `, dans ${B[i].in[k]}` : ''}${b[k].length ? ` (${b[k].join(' + ')})` : ''}`), ...ch, ...(rem.length ? ['Retire ' + rem.join(', ')] : [])]];
     }
     return S;
   }
@@ -157,7 +172,9 @@
     if (!end && !camp) miss.push('le stuff'); else if (camp < 3) miss.push('le stuff pour la campagne'); else if (end < 3) miss.push("le stuff d'endgame");
     B.forEach(x => {
       const no = !Object.keys(x.w).length;
-      x.note = (no ? `Cette version du guide ne donne pas de gemmes pour ces niveaux. S'il y en a une autre, prends-la dans « Changer de build ».` : `Gemmes du guide (${src}).${x.main ? ` Sort principal supposé : ${x.main}.` : ''}`) + (x.lin.length ? ` Supports de lignée, à acheter ou trouver : ${x.lin.map(l => `${l[0]} (sur ${l[1]})`).join(', ')}.` : '');
+      x.note = (no ? `Cette version du guide ne donne pas de gemmes pour ces niveaux. S'il y en a une autre, prends-la dans « Changer de build ».` : `Gemmes du guide (${src}).${x.main ? ` Sort principal supposé : ${x.main}.` : ''}`) + (x.lin.length ? ` Supports de lignée, à acheter ou trouver : ${x.lin.map(l => `${l[0]} (sur ${l[1]})`).join(', ')}.` : '')
+        + Object.entries(x.in).map(([k, h]) => ` ${k.split(', dans ')[0]} est une compétence à mettre dans ${h}${x.w[k].length ? `, avec ${x.w[k].join(' et ')}` : ''}.`).join('')
+        + (x.no.length ? ` Laissé de côté, car incompatible : ${x.no.map(l => `${l[0]} (sur ${l[1]})`).join(', ')}.` : '');
     });
     const S = swapsOf(B), treeAt = lv => { const now = T.filter(p => lv >= p.from && lv <= p.to), next = T.filter(p => p.from > lv); return [...new Set([...now, ...next].map(p => p.id))]; };
     const none = window.BUILDS && window.BUILDS.none, gen = 'Le fichier donne des pièces exemples, pas un ordre de priorité. Vise 75 % de résistances élémentaires.';
@@ -165,7 +182,7 @@
       at: lv => ({ rec: recFor(G, lv), tree: treeAt(lv) }), piece: (s, st, lv) => pieceAt(G, s, (STAGE_LV[st] || STAGE_LV.camp)(lv)) };
     const uq = f => new Set(rows.flatMap(f)).size;
     return { id: E.id + (k ? '.' + k : ''), name: label, src, link: E.link || '', cls: D ? D.c : '', ascN: D ? D.n : '', asc: A.asc || undefined, ascU: !!A.asc && !A.order, own: E.id, parts, data,
-      got: { c: uq(r => r.g && r.g[1] !== 'S' ? [r.g[0]] : []), s: uq(r => r.sup.filter(u => u.g).map(u => u.g[0])), a: A.asc ? A.asc.length : 0, n: new Set(T.map(p => p.id)).size, g: new Set(G.filter(x => x.s && (x.base || x.w.length)).map(x => x.s)).size, lv: dated ? B.filter(x => Object.keys(x.w).length).length : 0 }, miss, unk: [...unk].map(x => x.slice(0, 60)), badN };
+      got: { c: uq(r => [r.g, ...r.sup.map(u => u.g)].filter(g => g && g[1] !== 'S').map(g => g[0])), s: uq(r => r.sup.filter(u => u.g && u.g[1] === 'S').map(u => u.g[0])), a: A.asc ? A.asc.length : 0, n: new Set(T.map(p => p.id)).size, g: new Set(G.filter(x => x.s && (x.base || x.w.length)).map(x => x.s)).size, lv: dated ? B.filter(x => Object.keys(x.w).length).length : 0 }, miss, unk: [...unk].map(x => x.slice(0, 60)), badN };
   }
   function sheets(E) {
     const N = names(E), R = N.map(RANGE), lv = E.files.map((f, i) => ({ i, R: R[i] })).filter(x => x.R).sort((a, b) => a.R[0] - b.R[0]), clash = lv.some((x, j) => j && x.R[0] <= lv[j - 1].R[1]);
