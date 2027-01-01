@@ -307,3 +307,14 @@ body.appmode #winb,body.appmode #appTop button,body.appmode #appTop input,body.a
 #peekRoot{max-width:100vw;max-height:100vh;overflow-x:hidden;overflow-y:auto;scrollbar-width:thin}#peekRoot header{position:relative;padding-right:24px!important;cursor:grab;user-select:none}body.drag #peekRoot header{cursor:grabbing}
 #peekRoot .pkm{position:absolute;right:0;top:0;display:flex;align-items:center;gap:6px}#peekRoot .pkm i{font-style:normal;color:var(--mute);font-size:15px;line-height:1}#peekRoot .pkm button{background:var(--fill2);border:0;border-radius:8px;padding:3px 8px;font:600 11px "Inter",sans-serif;color:var(--t2);cursor:pointer}#peekRoot .pkm button:hover{background:var(--g2);color:#16120a}#peekRoot header:has(.pkm button){padding-right:104px!important}
 .pkset{display:grid;gap:6px;margin:4px 0}.pkset>span{font-weight:600}.pkset small{color:var(--mute);line-height:1.4}.pkset a{color:var(--g);cursor:pointer;text-decoration:underline}#p-set .fin{background:#0c0c0f}#p-set{scrollbar-width:thin;scrollbar-color:#3a3a40 transparent}#p-set .pkset button.on{background:var(--g);color:#16120a;border-color:transparent}
+/* ---- images des currencies (curicons.js) ---- */
+cu-n,cu-l{display:inline}
+cu-r{white-space:nowrap}
+cu-i{display:inline-block;position:relative;width:1.9em;height:1.9em;margin:-.5em .25em -.5em 0;vertical-align:0}
+cu-i[hidden]{display:none}
+cu-i img{display:block;width:100%!important;height:100%!important;object-fit:contain;margin:0;padding:0;border:0;background:none;filter:drop-shadow(0 1px 2px rgba(0,0,0,.6))}
+cu-i[data-r]::after{content:attr(data-r);position:absolute;right:-2px;bottom:-2px;padding:0 2px;border-radius:3px;background:#0b0b0d;color:#e7c27d;font:700 9px/11px Inter,sans-serif;letter-spacing:0}
+cu-n.px cu-i{width:1.35em;height:1.35em;margin:-.3em .15em -.3em 0;vertical-align:.05em}
+/* la currency à utiliser, en titre d'étape : assez grande pour la retrouver dans le stash */
+.csteps .ch>b cu-i,.cpath li>b cu-i,.craft .steps li>b cu-i{width:30px;height:30px;margin:-4px 7px -4px 0;vertical-align:middle}
+.cim{display:inline-flex}.cim cu-i{width:var(--cur,30px);height:var(--cur,30px);margin:0;vertical-align:middle}

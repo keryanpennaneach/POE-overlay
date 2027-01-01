@@ -18,6 +18,7 @@ contextBridge.exposeInMainWorld('ov', {
   upgradeMarket: (sl, p) => ipcRenderer.send('upgrade-market', sl, p), setWeap: (k, c) => ipcRenderer.send('set-weap', k, c),
   itemValue: sl => ipcRenderer.send('item-value', sl),
   wantIcon: b => ipcRenderer.send('want-icon', b),
+  curImg: l => ipcRenderer.send('cur-img', l), onCurImg: fn => ipcRenderer.on('cur-img', (e, u, f) => fn(u, f)),
   appMode: (on, t) => ipcRenderer.send('app-mode', on, t), appMax: () => ipcRenderer.send('app-max'),   // appWin
   copyText: t => ipcRenderer.send('copy-text', t),
   pobGuide: g => ipcRenderer.send('pob-guide', g),

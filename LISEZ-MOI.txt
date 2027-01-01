@@ -67,7 +67,7 @@ sbires). Seul le build Ice Shot a des réglages affinés à la main.
 
 TES DONNEES
 Rien n'est lié à un compte. L'overlay ne demande aucun mot de passe. Tes
-données restent sur ton PC. Il contacte poe.ninja (prix) et le site trade
+données restent sur ton PC. Il contacte poe.ninja (prix), web.poecdn.com (images du jeu) et le site trade
 officiel (recherches).
 
 DESINSTALLER

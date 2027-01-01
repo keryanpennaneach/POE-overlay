@@ -407,6 +407,7 @@ ipcMain.on('item-value', async (e, slot) => {
   try { const r = await priceRare({ text: t }); state.itemVal[slot] = r; } catch (err) { state.itemVal[slot] = { kind: 'err', err: err.message }; }
   send();
 });
+require(path.join(BASE, 'curimg.js'))({ ipcMain, dir: path.join(app.getPath('userData'), 'currency'), get: u => (net && net.fetch ? net.fetch : fetch)(u), dbg });   // images des currencies
 ipcMain.on('want-icon', (e, b) => iconFor(b.base, b.unique, b.name));
 function priceOf(text) {
   if (!prices.ok) return null;
