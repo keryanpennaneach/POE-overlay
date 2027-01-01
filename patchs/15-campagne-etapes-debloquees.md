@@ -23,7 +23,7 @@ Une étape déjà finie peut se rouvrir si une action y a été ajoutée : il su
 
 ## Pas testé en jeu
 L'ordre vient de guides 1.0 recoupés (poeguru, rankedboost, pathofexile.gg, ConquestCapped, overgear). Points à confirmer en jeu :
-- acte 2 : qui ouvre le Trial. La plupart des guides citent Zarka après Jamanra, d'autres Asala, et ConquestCapped dit que battre Balbala suffit. L'overlay dit de parler aux deux ;
+- acte 2 : qui ouvre le Trial. Certains guides citent Zarka après Jamanra, d'autres Asala, et ConquestCapped dit que battre Balbala suffit. L'overlay dit de parler aux deux ;
 - acte 5 : Valora's Diary avant le Den of Pleasure (KeenGamer ne parle que de l'entrée).
 
 Les guides ne sont pas d'accord non plus sur le moment où le Hooded One est soigné à l'acte 1 : juste après le Tree of Souls, ou après Lachlann (choix retenu).
