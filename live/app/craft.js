@@ -31,7 +31,7 @@
       if (b) {
         // même base, même niveau d'objet, rareté qui ne baisse pas : c'est le même craft qui avance, on garde les stats choisies
         const same = CUR && CUR.base === b.n && CUR.ilvl === ilvlOf(li.text) && RK[rarity(li.text)] >= RK[rarity(CUR.text)];
-        CUR = same ? { ...CUR, text: li.text, at: li.at } : { text: li.text, at: li.at, base: b.n, ilvl: ilvlOf(li.text), want: {}, auto: true, guide: false, limit: 0, way: '' };
+        CUR = same ? { ...CUR, text: li.text, at: li.at, last: CUR.text === li.text ? CUR.last : diff(CUR.text, li.text) } : { text: li.text, at: li.at, base: b.n, ilvl: ilvlOf(li.text), want: {}, auto: true, guide: false, limit: 0, way: '' };
         fill(s); if (!same) setLimit(s); save();
       }
     }
@@ -39,6 +39,8 @@
     return CUR;
   }
   let ended = 0, last = null;
+  // ce que la dernière currency a changé : lignes apparues et disparues depuis la lecture précédente
+  function diff(a, b) { const L = t => readItem(t).mods.map(m => m.s + '|' + m.txt), A = L(a), B = L(b); return { plus: B.filter(x => !A.includes(x)).map(x => x.slice(2)), minus: A.filter(x => !B.includes(x)).map(x => x.slice(2)) }; }
   // nombre de lignes inutiles à partir duquel on s'arrête : fixé au départ, sinon il grandirait après chaque mauvais tirage
   const setLimit = s => { CUR.limit = 0; const R = window.CRAFTP.plan(CUR.text, opt(s)); CUR.limit = (R && R.limit) || 2; };
   function fill(s) { const R = CUR.auto && window.CRAFTP.targets(CUR.base, CUR.ilvl, { lv: s.charLevel || 1, res: (s.pob || {}).base, text: CUR.text }); if (R) { CUR.want = R.want; CUR.guide = R.guide; } }
@@ -70,15 +72,18 @@
     const rows = it.mods.map((m, i) => { const l = lines[i] || {}, k = l.o ? m.s + '|' + l.o.g : '', w = CUR.want[k], ok = w != null && l.m && l.m.tier <= w; return { ...m, k, ok, low: w != null && !ok, use: l.good }; });
     const got = new Set(rows.filter(r => r.ok).map(r => r.k)), W = Object.entries(CUR.want).map(([k, t]) => ({ k, t, s: k[0], o: I.by[k[0] + k.slice(2)], got: got.has(k) })).filter(w => w.o);
     const miss = W.filter(w => !w.got), way = R && (R.paths.find(p => p.id === CUR.way) || (R.no ? null : R.paths.find(p => p.rec))) || null, t0 = way && way.show[0]; let next, stop = 1;
-    if (it.corrupted) next = 'Objet corrompu : on ne peut plus le crafter.';
+    const F = R && R.base ? window.CRAFTP.finish(CUR.text, R, opt(s)) : { out: [], opt: [] }, wear = R && (R.wear || (W.length && !miss.length)), fin = wear ? F.out[0] : null;
+    const endTxt = F.opt.length ? 'Ton objet est fini, porte-le. Des étapes risquées restent possibles, voir le plan complet.' : 'Ton objet est fini, porte-le.';
+    if (it.corrupted) next = 'Objet corrompu : le craft normal est terminé.' + (F.opt.length ? ' Il reste des étapes risquées, voir le plan complet.' : '');
     else if (it.unrev) next = 'Va au Puits des âmes (acte 2) révéler la ligne désacralisée : choisis la meilleure des 3.';
-    else if (W.length && !miss.length) next = '✔ Toutes tes stats sont là. Tu peux t\'arrêter.';
-    else if (t0) { stop = 0; next = { c: t0.c, o: t0.omen, why: t0.why, keep: way.keep }; }
+    else if (t0 && (miss.length || CUR.way)) { stop = 0; next = { c: t0.c, o: t0.omen, why: t0.why, keep: way.keep }; }
+    else if (fin) next = { c: fin.c, o: fin.omen, why: fin.why + (fin.fx ? ` (${fin.fx})` : ''), keep: '', fin: 1 };
+    else if (wear) next = endTxt;
     else if (R && R.no) next = `${R.title}. ${R.why}`;
     else next = 'Plus rien d\'utile à ajouter sur cet objet.';
-    return { it, I, R, rows, W, miss, next, way, show: stop ? [] : way.show };
+    return { it, I, R, rows, W, miss, next, way, F, wear, fin, show: !stop ? way.show : next.fin ? F.out : [] };
   }
-  const nextHtml = n => `<p class="cnext">➜ ${typeof n === 'string' ? esc(n) : `<b data-cur="${esc(n.c)}">${esc(n.c)}</b>${n.o ? ` + <b data-cur="${esc(n.o)}">${esc(n.o)}</b>` : ''} : ${esc(n.why)}. ${esc(n.keep)}`}</p>`;
+  const nextHtml = n => `<p class="cnext">➜ ${typeof n === 'string' ? esc(n) : `<b data-cur="${esc(n.c)}">${esc(n.c)}</b>${n.o ? ` + <b data-cur="${esc(n.o)}">${esc(n.o)}</b>` : ''} : ${esc(n.why)}.${n.keep ? ' ' + esc(n.keep) : ''}`}</p>`;
   const mrow = r => { const tags = [r.des ? 'désacralisé' : '', r.crafted ? 'crafté' : '', r.frac ? 'fixé' : '', r.low ? 'tier trop bas' : r.use && !r.ok ? 'utile quand même' : ''].filter(Boolean); return `<li class="${r.ok ? 'ok' : r.low || r.use ? 'low' : 'bad'}"><i>${r.s}${r.tier ? r.tier : ''}</i><span>${esc(r.txt)}${tags.length ? `<em>${tags.join(' · ')}</em>` : ''}</span><b>${r.ok ? '✔' : r.low || r.use ? '~' : '✕'}</b></li>`; };
   const chips = V => { const n = x => V.rows.filter(r => r.s === x).length, c = V.it.rar === 'Magic' ? 1 : 3; return `<div class="clk"><span>${{ Normal: 'Blanc', Magic: 'Bleu', Rare: 'Rare' }[V.it.rar]}</span><span><b>${V.W.length - V.miss.length}</b>/${V.W.length} stats visées</span><span>Préfixes <b>${n('P')}</b>/${c}</span><span>Suffixes <b>${n('S')}</b>/${c}</span></div>`; };
   const KEY = '<small>Après chaque currency : survole l\'objet et appuie sur <kbd>*</kbd> (pavé numérique).</small>';
@@ -97,15 +102,26 @@
     const side = s => { const L = V.W.filter(w => w.s === s);
       return `<div class="aimside"><h4>${s === 'P' ? 'Préfixes' : 'Suffixes'}</h4>${L.map(w => `<div class="aim${w.got ? ' got' : ''}"><select data-tg="${esc(w.k)}" title="Changer de stat">${groups(s, w.k).map(o => `<option value="${esc(s + '|' + o.g)}" ${o === w.o ? 'selected' : ''}>${esc(label(s, o))}</option>`).join('')}</select><select data-tt="${esc(w.k)}" title="Tier minimum accepté">${w.o.L.map(m => `<option value="${m.tier}" ${m.tier === w.t ? 'selected' : ''}>T${m.tier} ou mieux${range(m.x) ? ` · ${esc(range(m.x))}` : ''}</option>`).join('')}</select><button data-tdel="${esc(w.k)}" title="Ne plus viser cette stat">✕</button></div>`).join('')}
         ${L.length < 3 ? `<select class="aimadd" data-tadd="${s}"><option value="">Ajouter un ${s === 'P' ? 'préfixe' : 'suffixe'}</option>${groups(s).map(o => `<option value="${esc(s + '|' + o.g)}">${esc(label(s, o))}</option>`).join('')}</select>` : ''}</div>`; };
-    return `<section class="aims"><h3>Stats à viser</h3><p class="cnote">${srcTxt()} Change ce que tu veux, le reste se recalcule.</p>${side('P')}${side('S')}${CUR.auto ? '' : '<button class="creset" data-creset="1">Reprendre les stats conseillées</button>'}</section>`;
+    return `<details class="aims" ${isOpen('aims') ? 'open' : ''}><summary><h3>Stats à viser</h3><span>${V.W.map(w => `<em class="${w.got ? 'got' : ''}">${esc(w.o.fr)}</em>`).join('') || 'aucune'}</span></summary><p class="cnote">${srcTxt()} Change ce que tu veux, le reste se recalcule.</p>${side('P')}${side('S')}${CUR.auto ? '' : '<button class="creset" data-creset="1">Reprendre les stats conseillées</button>'}</details>`;
   }
+  const isOpen = c => { const e = document.querySelector('.craftv2 details.' + c); return !!(e && e.open); };
+  // la seule chose à faire maintenant, avec ce que la dernière currency a donné
+  function nowCard(V) {
+    const n = V.next, L = CUR.last, use = x => { const r = V.rows.find(r => r.txt === x); return r && (r.ok || r.use) ? 'utile' : 'inutile'; };
+    const got = L && (L.plus.length || L.minus.length) ? `<p class="clast"><b>Vient de changer</b>${L.plus.map(x => `<span class="${use(x) === 'utile' ? 'ok' : 'ko'}">+ ${esc(x)} (${use(x)})</span>`).join('')}${L.minus.map(x => `<span class="gone">− ${esc(x)}</span>`).join('')}</p>` : '';
+    if (typeof n === 'string') return `<section class="cnow end">${got}<h3>À faire maintenant</h3><p class="cend">${esc(n)}</p></section>`;
+    const p = V.way, pic = x => window.CURI && window.CURI.has(x) ? window.CURI.html(x) : '';
+    return `<section class="cnow">${got}<h3>À faire maintenant</h3><div class="cdo">${pic(n.c)}${n.o ? pic(n.o) : ''}<div><b class="nopic">${esc(n.c)}</b>${n.o ? `<small>avec <span class="nopic">${esc(n.o)}</span> actif dans ton inventaire</small>` : ''}</div></div>
+      <p class="cwhy">${esc(n.why[0].toUpperCase() + n.why.slice(1))}.</p>${n.fin ? '' : `<p class="cstop"><b>Quand arrêter</b>${esc(n.keep)}</p>`}<p class="cthen">Puis survole l'objet et appuie sur <kbd>*</kbd> : l'étape suivante dépend de ce qui tombe.</p></section>`;
+  }
+  const finHtml = V => { const li = x => `<li><b>${esc(x.c)}</b>${x.omen ? `<u>+ ${esc(x.omen)}</u>` : ''}<p>${esc(x.why)}${x.fx ? ` (${esc(x.fx)})` : ''}</p></li>`; return `${V.F.out.length ? `<div class="cfin"><h4>Une fois les lignes finies</h4><ol>${V.F.out.map(li).join('')}</ol></div>` : ''}${V.F.opt.length ? `<div class="cfin"><h4>En option, à tes risques</h4><ul>${V.F.opt.map(li).join('')}</ul></div>` : ''}`; };
   function render(s) {
     if (!window.CRAFTP || !current(s)) return `<div class="craft craftv2 vide"><section class="clivebox"><h3>Craft en cours</h3><p class="cvide">Choisis l'objet à crafter dans le jeu : survole-le et appuie sur <kbd>*</kbd> (pavé numérique), ou maintiens <kbd>Alt</kbd> dessus et clique sur « Craft en cours ».</p><p class="cnote">Il arrive ici avec les stats conseillées par ton guide et les façons de le crafter.</p></section></div>`;
-    const V = view(s), worn = (s.items || {})[slotFor(s)];
+    const V = view(s);
     const card = `<b class="cname ${{ Magic: 'magic', Rare: 'rare' }[V.it.rar] || ''}">${esc(nameOf(CUR.text))}</b><small class="cinfo">Niveau d'objet ${CUR.ilvl}</small><ul>${V.rows.map(mrow).join('') || '<li><i></i><span>Aucune ligne pour l\'instant</span><b></b></li>'}</ul>`;
     return `<div class="craft craftv2"><section class="clivebox"><div class="ctop"><h3>Craft en cours</h3><button class="creset" data-cend="1">Retirer cet objet</button></div>
-        ${window.CRAFTB.html(s, V.show, card, `<div class="bnext">${nextHtml(V.next)}${KEY}</div>`)}${chips(V)}${valLine(s)}</section>
-      <div class="cright">${V.it.corrupted ? '' : aims(V)}<section class="cways"><h3>Façons de le crafter</h3><p class="cnote">Calculées pour cet objet et tes stats à viser${worn && CUR.auto ? ', comparées à ta pièce portée' : ''}. Choisis-en une : ses currencies s'allument.</p>${V.R ? window.CRAFTP.waysHtml(V.R, V.way) : '<p class="cnote">Calcul impossible pour cet objet.</p>'}</section></div></div>`;
+        ${window.CRAFTB.html(s, V.show, card, '', V.R && V.R.base)}${chips(V)}${valLine(s)}</section>
+      <div class="cright">${nowCard(V)}${V.it.corrupted ? '' : aims(V)}<details class="cways" ${isOpen('cways') ? 'open' : ''}><summary><h3>Plan complet et autres façons</h3></summary>${V.R ? window.CRAFTP.waysHtml(V.R, V.way) : '<p class="cnote">Calcul impossible pour cet objet.</p>'}${finHtml(V)}</details></div></div>`;
   }
   function onInput(e, redraw) {
     const d = e.target.dataset, v = e.target.value; if (!CUR) return;
@@ -118,6 +134,7 @@
   }
   function onClick(e, s, redraw) {
     if (!CUR) return false; const del = e.target.closest('[data-tdel]'), way = e.target.closest('[data-cway]');
+    const tb = e.target.closest('[data-btab]'); if (tb) { window.CRAFTB.tab(tb.dataset.btab); redraw(); return true; }
     if (way) { CUR.way = way.dataset.cway; save(); redraw(); return true; }
     if (del) { const W = { ...CUR.want }; delete W[del.dataset.tdel]; CUR.want = W; CUR.auto = false; setLimit(s); }
     else if (e.target.closest('[data-creset]')) { CUR.auto = true; fill(s); setLimit(s); }

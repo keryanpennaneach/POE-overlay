@@ -1240,7 +1240,7 @@ function craftAdvice(s, slot, text, lv) {
 }
 // pour « Craft en cours » (craft.js) : à quelle pièce portée comparer, et le chemin conseillé
 window.CP_SLOT = (s, li) => { const c = ((/^Item Class: (.+)$/m.exec(li.text || '') || [])[1] || '').trim(), x = li.pob && li.pob.length ? bestSlot(li) : null; return x ? SLOTN2[x.slot] : (SLOTC[c] || [])[0]; };
-window.CP_OPT = (s, slot) => cpOpt(s, slot, (s.items || {})[slot]);
+window.CP_OPT = (s, slot) => ({ ...cpOpt(s, slot, (s.items || {})[slot]), res: (s.pob || {}).base });
 function buyPanel(s, slot) {
   const T = s.trade || {}, R = (T.res || {})[slot];
   const SL = { arme: 'arme', carquois: 'carquois', casque: 'casque', torse: 'torse', gants: 'gants', bottes: 'bottes', amulette: 'amulette', anneau1: 'anneau', anneau2: 'anneau', ceinture: 'ceinture' };
