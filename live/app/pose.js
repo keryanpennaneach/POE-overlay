@@ -33,28 +33,41 @@
   const AT = { Str: 'Armour', Dex: 'Evasion', Int: 'Energy Shield' }, SL = { Helm1: 'Helmets', BodyArmour1: 'Body Armours', Gloves1: 'Gloves', Boots1: 'Boots' };
   const SH = { Armour: 'Tower Shields', 'Armour/Evasion': 'Targes', 'Armour/Energy Shield': 'Crest Shields', Evasion: 'Bucklers' };
   const CLS = { Warrior: 'Armour', Ranger: 'Evasion', Huntress: 'Evasion', Monk: 'Evasion/Energy Shield', Mercenary: 'Armour/Evasion', Duelist: 'Armour/Evasion', Witch: 'Energy Shield', Sorceress: 'Energy Shield', Druid: 'Armour/Energy Shield', Shadow: 'Evasion/Energy Shield' };
+  const baseCls = c => (Object.values(window.ASCDATA || {}).find(t => t.n === c) || { c }).c || '';   // après l'ascension, le journal donne « Deadeye » au lieu de « Ranger »
   const wcls = c => c === 'Shields' ? Object.values(SH).slice(0, 3) : [c], plur = c => /^(Tower|Crest) Shield$|^Targe$/.test(c) ? c + 's' : P.plural(c);
   const clean = t => String(t || '').replace(/<[^<>{}]*>\{([^{}]*)\}/g, '$1').replace(/<[^<>]*>/g, '').trim();
+  const ALL = Object.values(SL), LV = Array.from({ length: 100 }, (_, i) => i + 1), flatD = d => d === 'Evasion' ? [d, 'Evasion/Energy Shield'] : [d];
+  // niveau par niveau : ce que le guide demande, puis ce qu'il ne dit pas (déduit, noté dans « sup »)
   function filt(B, s0) {
-    const s = { charClass: s0.charClass, weap: s0.weap, stage: s0.stage, items: {}, setup: {} };   // ce que la personne porte ne compte pas : le filtre ne doit pas changer à chaque objet
-    const F = { camp: { w: [], b: [], u: [], d: {} }, end: { w: [], b: [], u: [], d: {} } }, sup = [], M = s.weap || {}, U = (window.GEMTAGS || {}).u || {}, put = (L, x) => { if (x && !L.includes(x)) L.push(x); };
-    for (const { b, R } of B.parts) for (const x0 of b.inventory_slots) {
+    const s = { charClass: s0.charClass, weap: s0.weap, items: {}, setup: {} };   // ce que la personne porte ne compte pas : le filtre ne doit pas changer à chaque objet
+    const T = new Map(), sup = [], M = s.weap || {}, U = (window.GEMTAGS || {}).u || {}, u = [], keep = new Set(), put = (L, x) => { if (x && !L.includes(x)) L.push(x); }, parts = B.parts || [];
+    const on = (k, a, z) => { let L = T.get(k); if (!L) T.set(k, L = []); for (let i = a; i <= z; i++) L[i] = 1; }, cov = { arme: [], off: [], un: {} }, D = Object.fromEntries(ALL.map(c => [c, []]));
+    for (const { b, R } of parts) for (const x0 of b.inventory_slots) {
       const x = obj(x0), q = iv(x) || [1, 100], a = Math.max(q[0], R[0]), z = Math.min(q[1], R[1]), slot = String(x.inventory_id || ''); if (a > z || !/^(Weapon|Offhand|Helm|BodyArmour|Gloves|Boots|Ring|Amulet|Belt)\d$/.test(slot)) continue;
-      const n = x.unique_name ? '' : clean(x.additional_text).split(/\r?\n/)[0].trim(), c = /^([A-Za-z ]+?) ((?:(?:Str|Dex|Int) )*)\d+\w*$/.exec(n), bs = !c && base(n), W = /^(Weapon|Offhand)/.test(slot);
+      const txt = clean(x.additional_text), n = x.unique_name ? '' : txt.split(/\r?\n/)[0].trim(), c = /^([A-Za-z ]+?) ((?:(?:Str|Dex|Int) )*)\d+\w*$/.exec(n), bs = !c && base(n), W = /^(Weapon|Offhand)/.test(slot);
+      for (const m of txt.matchAll(/\b(?:(?:Greater|Lesser|Perfect) )?(?:Rune|Soul Core) of [A-Z][\w']+(?: [A-Z][\w']+)*|\b(?:(?:Greater|Lesser|Perfect) )?[A-Z][\w']+ Rune\b/g)) keep.add(m[0]);
       const def = bs ? bs.s : c && c[2] ? c[2].trim().split(' ').map(k => AT[k]).join('/') : '', cl = bs ? plur(bs.c) : x.unique_name ? U[x.unique_name] || '' : c ? c[1].trim() === 'Shield' ? SH[def] || 'Shields' : P.plural(c[1].trim()) : Object.keys(P.FR).includes(P.plural(n)) ? P.plural(n) : '';
-      for (const [st, on] of [['camp', a <= 54], ['end', z >= 65]]) { if (!on) continue; const o = F[st];
-        if (x.unique_name) put(o.u, String(x.unique_name).slice(0, 60)); else if (bs && !/^(Ring|Amulet|Belt)$/.test(bs.c)) put(o.b, bs.n);
-        if (W) { const k = M[/^Weapon/.test(slot) ? 'arme' : 'off']; if (!k && (P.FR[cl] || Object.values(SH).includes(cl)) && cl !== 'none') wcls(cl).forEach(y => put(o.w, y)); }
-        else if (def && SL[slot]) put(o.d[def] = o.d[def] || [], SL[slot]); }
+      if (x.unique_name) put(u, String(x.unique_name).slice(0, 60)); else if (bs && !/^(Ring|Amulet|Belt)$/.test(bs.c)) on('b|' + bs.n, a, z);
+      if (W) { if ((P.FR[cl] || Object.values(SH).includes(cl)) && cl !== 'none') { wcls(cl).forEach(y => on('w|' + y, a, z)); for (let i = a; i <= z; i++) { if (P.ARMS.includes(cl) && /^Weapon/.test(slot)) { cov.arme[i] = 1; if (P.TWO.test(cl) && /1$/.test(slot)) cov.off[i] = cov.off[i] || 1; } if (/^Offhand/.test(slot)) cov.off[i] = 1; } } }
+      else if (SL[slot]) for (let i = a; i <= z; i++) { if (def && !x.unique_name) D[SL[slot]][i] = def; else if (x.unique_name) (cov.un[SL[slot]] = cov.un[SL[slot]] || [])[i] = 1; }
     }
-    // rien dans le guide à ce moment : arme de la fiche (choix de la personne, compétence, classe) et défense de la classe
-    for (const [st, lv] of [['camp', 30], ['end', 90]]) { const o = F[st], p = P.profil(s, lv);
-      if (!o.w.some(c => P.ARMS.includes(c)) && p.arme) { wcls(p.arme).forEach(y => put(o.w, y)); if (/^(porté|classe)$/.test(p.src)) put(sup, 'arme'); }
-      if (!o.w.some(c => !P.ARMS.includes(c)) && p.off && p.off !== 'none' && (M.off || p.srcO !== 'porté')) wcls(p.off).forEach(y => put(o.w, y));
-      const ok = new Set(Object.values(o.d).flat()), miss = Object.values(SL).filter(c => !ok.has(c)), d = CLS[B.cls || s.charClass]; if (st === 'camp' && !Object.keys(o.d).length && Object.keys(F.end.d).length) { o.d = JSON.parse(JSON.stringify(F.end.d)); put(sup, 'armure'); }
-      else if (miss.length && !Object.keys(o.d).length && d) { o.d[d] = miss; if (d === 'Evasion') o.d['Evasion/Energy Shield'] = [...miss]; put(sup, 'armure'); } }
-    const lin = new Set(); for (const { b } of B.parts) for (const k of b.skills) for (const y of arr(obj(k).support_skills)) { const g = I.gems[tail(obj(y).id)]; if (g && g[1] === 'S' && g[3]) lin.add(g[0]); } F.lin = [...lin];
-    return { F, sup };
+    // arme choisie par la personne : en plus de celles du guide, à tous les niveaux
+    for (const k of ['arme', 'off']) if (M[k] && M[k] !== 'none') wcls(M[k]).forEach(y => on('w|' + y, 1, 100));
+    for (const l of LV) { if (cov.arme[l] && cov.off[l]) continue; const p = P.profil({ ...s, stage: l < 65 ? 'camp' : 'end' }, l);
+      if (!cov.arme[l] && p.arme) { wcls(p.arme).forEach(y => on('w|' + y, l, l)); if (p.src !== 'choix') put(sup, 'arme'); }
+      if (!cov.off[l] && p.off && p.off !== 'none') wcls(p.off).forEach(y => on('w|' + y, l, l)); }
+    // armure : sinon la suivante du guide pour cette pièce, sinon la précédente, sinon celle des autres pièces, sinon celle de la classe
+    const cd = CLS[baseCls(B.cls || s.charClass)];
+    for (const c of ALL) for (const l of LV) { let d = D[c][l]; if (!d) { if (l >= 65 && (cov.un[c] || [])[l]) continue;
+        d = D[c].find((x, i) => x && i > l) || [...D[c]].slice(0, l).reverse().find(Boolean) || ALL.map(k => D[k][l]).find(Boolean) || ALL.map(k => D[k].find((x, i) => x && i > l)).find(Boolean) || ''; put(sup, 'armure'); if (!d && cd) { flatD(cd).forEach(y => on(`d|${y}|${c}`, l, l)); continue; } }
+      if (d) on(`d|${d}|${c}`, l, l); }
+    const cut = k => { const L = T.get(k), o = []; for (let i = 1; i <= 101; i++) if (L[i] && !L[i - 1]) o.push([i, i]); else if (!L[i] && L[i - 1]) o[o.length - 1][1] = i - 1; return o; };
+    const list = h => [...T.keys()].filter(k => k.startsWith(h + '|')).flatMap(k => cut(k).map(r => [...k.split('|').slice(1), ...r])).sort((a, b) => a[a.length - 2] - b[b.length - 2] || (a[0] < b[0] ? -1 : 1));
+    const lin = new Set(); for (const { b } of parts) for (const k of b.skills) for (const y of arr(obj(k).support_skills)) { const g = I.gems[tail(obj(y).id)]; if (g && g[1] === 'S' && g[3]) lin.add(g[0]); }
+    return { F: { w: list('w'), b: list('b'), d: list('d'), u, lin: [...lin], keep: [...keep] }, sup };
   }
-  window.POSE = { plan, filt, spec: (B, s) => { const x = filt(B, s); return { id: B.id, name: B.name.replace(/ · /g, ' - '), plan: plan(B), filt: x.F, sup: x.sup }; } };
+  // build sans fichier importé (Ice Shot intégré, ou aucun build) : filtre d'après la fiche et la classe
+  const stdId = s => 'x-' + (window.BUILD_CUR || 'none') + '-' + String(baseCls(s.charClass) || 'perso').toLowerCase().replace(/[^a-z]/g, '');
+  const std = (B0, s) => { const B = { ...B0, id: window.BUILD_CUR || 'none' }; const c = baseCls(s.charClass) || 'perso', x = filt({ ...B, parts: [] }, s); return { id: stdId(s), name: (B.id === 'none' || !B.name ? 'Sans build' : B.name) + ' ' + c, plan: null, filt: x.F, sup: x.sup }; };
+  window.POSE = { plan, filt, std, stdId, spec: (B, s) => { const x = filt(B, s); return { id: B.id, name: B.name.replace(/ · /g, ' - '), plan: plan(B), filt: x.F, sup: x.sup }; } };
 })();
