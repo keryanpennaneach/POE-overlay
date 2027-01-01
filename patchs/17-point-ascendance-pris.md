@@ -9,7 +9,7 @@ Un point pris en jeu ne disparaît plus de l'onglet Ascendance après la lecture
 
 Le code de poe.ninja peut dater d'avant les derniers points. L'overlay le croyait quand même et cachait le point pour de bon, même repris en jeu. Maintenant :
 - ce que le jeu a enregistré après le code l'emporte, pour un point pris comme pour un point rendu ;
-- un point d'ascendance connu du jeu mais absent du code est gardé, tant que le total tient dans les 8 points.
+- un point d'ascendance connu du jeu mais absent du code est gardé, tant que le total tient dans les 8 points (les nœuds gratuits, comme Sanguimancy, ne comptent pas).
 
 Les calculs utilisent la même liste de points, ils profitent donc de la correction. Un perso déjà touché est réparé au prochain lancement pour ses points d'ascendance. Pour un passif ordinaire, il faut recopier son code.
 
@@ -19,6 +19,8 @@ Les calculs utilisent la même liste de points, ils profitent donc de la correct
 
 ## Risques
 Si un point d'ascendance a été rendu sans que le journal du jeu le dise, il peut rester affiché pris tant que le total ne dépasse pas 8 points.
+
+Un point d'ascendance échangé contre un autre à 8 points, avec un code d'avant l'échange et sans changer de niveau depuis, reste affiché comme dans le code jusqu'au prochain code.
 
 Un passif ordinaire pris juste avant un code en retard, sans changer de niveau depuis, peut encore manquer jusqu'au prochain code.
 

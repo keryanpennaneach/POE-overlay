@@ -1,6 +1,7 @@
 // Personnages du compte, reconstruits à partir du journal du jeu (Client.txt).
 // Le journal ne dit pas quel perso on choisit : on le sait à coup sûr à un niveau gagné ou à une mort,
 // sinon on le déduit de la zone d'arrivée (chaque perso réapparaît là où il s'est arrêté). En cas de doute : sure = false.
+const fs = require('fs'), path = require('path');
 const IDLE = 5 * 60000;      // un trou de plus de 5 min dans le journal ne compte pas comme du temps de jeu
 const ACT = a => { const m = /^G(\d)_/.exec(a || ''); return m ? +m[1] : /^(Map|Hideout|G_Endgame|Abyss_Depths)/.test(a || '') ? 9 : 0; };
 const kind = a => /^Hideout/.test(a || '') ? 'H' : ACT(a) === 9 ? 'E' : a || '';
@@ -93,6 +94,12 @@ class LogChars {
 }
 // Points pris : le code Path of Building (F.list) complété par le journal. F.base = points du journal quand le code a été lu.
 // Un code peut dater d'avant les derniers points : ce que le journal a vu après lui (F.at) l'emporte, dans les deux sens.
+// nœuds d'ascendance qui ne coûtent pas de point (Sanguimancy, options de Path Seeker...), marqués f dans ascdata.js
+let FREE = null;
+function free(p) {
+  if (!FREE) try { const t = fs.readFileSync(path.join(__dirname, 'app', 'ascdata.js'), 'utf8'), i = t.indexOf('{', t.indexOf('window.ASCDATA')); FREE = new Set(Object.values(JSON.parse(t.slice(i, t.lastIndexOf('}') + 1))).flatMap(a => a.nodes.filter(n => n.f).map(n => n.k))); } catch (e) { FREE = new Set(); }
+  return FREE.has(p);
+}
 const ascId = p => (/^Ascendancy([A-Za-z]+\d+b?)(?=[A-Z])/.exec(p) || [])[1] || '', ASC_MAX = 8;
 function taken(F, log, at) {
   if (!F) return log;
@@ -100,7 +107,7 @@ function taken(F, log, at) {
   const out = [...F.list.filter(p => L.has(p) || !b.has(p) && !after(p)), ...log.filter(p => !f.has(p) && (!b.has(p) || after(p)))];
   // ascendance : tant que tout tient dans les 8 points, un point du journal absent du code n'a pas été rendu, le code est en retard
   const has = new Set(out), late = log.filter(p => isAsc(p) && !has.has(p)), A = [...out.filter(isAsc), ...late];
-  return late.length && A.length <= ASC_MAX && new Set(A.map(ascId)).size === 1 ? [...out, ...late] : out;
+  return late.length && A.filter(p => !free(p)).length <= ASC_MAX && new Set(A.map(ascId)).size === 1 ? [...out, ...late] : out;
 }
 // heure à partir de laquelle le journal est forcément plus récent que le code : le niveau suivant, sinon maintenant
 const codeAt = (lvT, lv, now) => ((lvT || []).find(x => lv && x[0] > lv) || [0, now])[1];
