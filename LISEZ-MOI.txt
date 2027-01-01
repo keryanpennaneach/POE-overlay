@@ -42,6 +42,9 @@ sont pas touchés.
 
 TOUCHES (pavé numérique, en jeu)
 0 appli   1 équiper   2 comparer   3 prix   5 onglet   6 masquer   7 fait
+4 équiper dans l'autre main (2e anneau, 2e arme à une main)
+Deux sets d'armes : bouton Set 1 / Set 2 dans Équipement > Mon stuff, à choisir
+avant de scanner les armes de l'autre set.
 Alt maintenu sur un objet : verdict rapide
    Alt + 3 : prix chez les vendeurs   Alt + 4 : ouvrir le marché déjà filtré
    Alt + * : suivre le craft de l'objet   Glisse la bulle par son titre pour la

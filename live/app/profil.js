@@ -2,6 +2,7 @@
 // Sert aux recherches du marché, à « À améliorer » et à « Conseillé ». Chargé par l'appli et par core.js.
 // Règle : quand rien ne le dit, la réponse est null et la personne choisit. On ne suppose jamais un arc.
 (() => {
+  const ND = typeof window !== 'undefined' ? window.NOEUDS : require('./noeuds.js'), MN = typeof window !== 'undefined' ? window.MAINS : require('./mains.js');
   const FR = { Bows: 'Arc', Crossbows: 'Arbalète', Spears: 'Lance', Flails: 'Fléau', Quarterstaves: 'Bâton de combat', Staves: 'Bâton', Wands: 'Baguette', Sceptres: 'Sceptre', Claws: 'Griffe', Daggers: 'Dague', Talismans: 'Talisman',
     'One Hand Swords': 'Épée à une main', 'Two Hand Swords': 'Épée à deux mains', 'One Hand Axes': 'Hache à une main', 'Two Hand Axes': 'Hache à deux mains', 'One Hand Maces': 'Masse à une main', 'Two Hand Maces': 'Masse à deux mains',
     Quivers: 'Carquois', Shields: 'Bouclier', Bucklers: 'Targe (Buckler)', Foci: 'Focus', none: 'Rien' };
@@ -13,6 +14,7 @@
   // ---- stats du marché : [texte du site, poids, nom court, comment la lire sur une pièce, préfixe / suffixe] ----
   const N = '([\\d.]+)', S = {
     life: ['pseudo|# total maximum life', 1, 'Vie', `\\+?${N} to maximum Life`, 'P'], res: ['pseudo|#% total elemental resistance', 0.8, 'Résistances', '', 'S'], chaos: ['pseudo|#% total to chaos resistance', 0.4, 'Rés. chaos', `\\+?${N}% to Chaos Resistance`, 'S'],
+    es: ['pseudo|# total maximum energy shield', 1, "Bouclier d'énergie", `\\+?${N} to maximum Energy Shield`, 'P'],
     mana: ['pseudo|# total maximum mana', 0.3, 'Mana', `\\+?${N} to maximum Mana`, 'P'], spirit: ['explicit|# to spirit', 1.5, 'Spirit', `\\+?${N} to Spirit`, 'P'],
     proj: ['explicit|# to level of all projectile skills', 30, 'Niveaux de projectile', `\\+?${N} to Level of all Projectile Skills`, 'S'], melee: ['explicit|# to level of all melee skills', 30, 'Niveaux de mêlée', `\\+?${N} to Level of all Melee Skills`, 'S'],
     as: ['explicit|#% increased attack speed', 3, "Vitesse d'attaque", `${N}% increased Attack Speed`, 'S'], crit: ['explicit|#% increased critical hit chance for attacks', 1, 'Critique', `${N}% increased Critical Hit Chance for Attacks`, 'S'],
@@ -28,11 +30,16 @@
   for (const k in S) S[k][5] = k === 'res' ? /^\+?([\d.]+)% to (?:(Fire|Cold|Lightning) Resistance|(all) Elemental Resistances|(?:Fire|Cold|Lightning) and (?:Fire|Cold|Lightning) (Resistances))$/i : new RegExp('^' + S[k][3] + '$', 'i');
 
   // stats utiles sur une pièce, la plus importante en premier. P = { arme, off, kind, el, proj, melee }
+  // P.N : ce que l'arbre rend inutile (noeuds.js) ; ces stats sortent de la liste, et le bouclier d'énergie remplace la vie fixée à 1
   function want(slot, P) {
-    P = P || {}; if (P.sq) return slot === 'amulette' ? ['life', 'res', 'spirit'] : ['life', 'res', 'chaos']; const k = P.kind, el = P.el || '', els = p => [...el].map(x => p + x), flats = [...new Set([...el.replace('x', ''), ...'clpf'])].map(x => 'a' + x), lvl = P.proj ? ['proj'] : P.melee ? ['melee'] : [];
+    P = P || {}; slot = MN.b0(slot); const N = P.N, D = k => ND.isDead(N, k), L = want0(slot, P); if (!N || P.sq && P.ally) return L;
+    return [...new Set(L.map(k => k === 'life' && D('life') ? 'es' : k))].filter(k => k === 'res' ? !['fire', 'cold', 'light'].every(D) : k === 'scrit' ? !D('crit') : k === 'ispi' ? !D('spirit') : !D(k));
+  }
+  function want0(slot, P) {
+    if (P.sq) return slot === 'amulette' ? ['life', 'res', 'spirit'] : ['life', 'res', 'chaos']; const k = P.kind, el = P.el || '', els = p => [...el].map(x => p + x), flats = [...new Set([...el.replace('x', ''), ...'clpf'])].map(x => 'a' + x), lvl = P.proj ? ['proj'] : P.melee ? ['melee'] : [];
     const spell = [...'slvl'.split(' '), ...els('l'), 'msd', 'cs', ...els('e'), 'scrit'], own = ['life', 'res', 'chaos'];
     if (slot === 'arme') return P.arme === 'Sceptres' ? (k === 's' ? ['ispi', 'mana', 'ally'] : ['mlvl', 'ally', 'ispi']) : CASTER.test(P.arme || '') ? spell : [];
-    if (slot === 'carquois') return P.off === 'Quivers' ? ['proj', 'as', ...flats, 'crit'] : P.off === 'Foci' ? (k === 'm' ? ['mana', 'res', 'slvl'] : ['slvl', 'msd', 'cs', 'scrit', 'mana']) : P.off === 'Sceptres' || P.off === 'Wands' ? want('arme', { ...P, arme: P.off }) : own;
+    if (slot === 'carquois') return P.off === 'Quivers' ? ['proj', 'as', ...flats, 'crit'] : P.off === 'Foci' ? (k === 'm' ? ['mana', 'res', 'slvl'] : ['slvl', 'msd', 'cs', 'scrit', 'mana']) : P.off === 'Sceptres' || P.off === 'Wands' ? want0('arme', { ...P, arme: P.off }) : MN.isW(P.off) ? [] : own;
     if (slot === 'gants') return k === 'a' ? ['life', 'res', ...flats, 'as', ...(P.melee ? ['melee'] : [])] : ['life', 'res', 'mana'];
     if (/^anneau/.test(slot)) return k === 'a' ? ['life', 'res', ...flats] : k === 's' ? ['life', 'res', ...els('i'), 'cs', 'mana'] : ['life', 'res', 'mana'];
     if (slot === 'amulette') return [...(k === 'a' ? lvl : k === 's' ? ['slvl'] : k === 'm' ? ['mlvl'] : []), 'life', 'res', 'spirit', ...(k === 's' ? ['isd', 'cs'] : [])];
@@ -60,7 +67,7 @@
     const AL = typeof window !== 'undefined' && window.ALLY && window.ALLY.st(s); if (!AL || !AL.on) return profil0(s, lv);
     // c'est le Squire qui tape : ses compétences disent quelle arme IL lui faut ; tes pièces à toi servent à le renforcer
     const setup = {}; for (const n of AL.sk) setup[n] = s.setup[n]; const p = profil0({ ...s, setup, weap: {}, items: {}, pob: { main: String((s.pob || {}).main || '').replace(/^Squire : /, '') } }, lv), w0 = clsOf((s.items || {}).arme), o0 = clsOf((s.items || {}).carquois), M = s.weap || {};
-    return { ...p, arme: M.arme || w0 || p.arme, off: M.off || o0 || (TWO.test(M.arme || w0 || p.arme) ? 'none' : p.off), kind: 'm', melee: false, proj: false, sq: 1, sturdy: AL.sturdy, sqArme: clsOf(AL.items.arme) || p.arme };
+    return { ...p, N: (((s.pob || {}).base) || {}).N || null, arme: M.arme || w0 || p.arme, off: M.off || o0 || (TWO.test(M.arme || w0 || p.arme) ? 'none' : p.off), kind: 'm', melee: false, proj: false, sq: 1, sturdy: AL.sturdy, sqArme: clsOf(AL.items.arme) || p.arme };
   }
   function profil0(s, lv) {
     lv = lv || s.charLevel || 1;
@@ -82,8 +89,13 @@
     else { so(late('carquois') === 'Quivers' ? '' : late('carquois'), 'build'); so(wornO === 'Quivers' ? '' : wornO, 'porté'); }
     // nature des dégâts : la compétence principale, sinon ce que dit l'arme
     const kind = tg[0] || (arme === 'Sceptres' ? 'm' : CASTER.test(arme) ? 's' : arme ? 'a' : '');
-    return { arme: arme || null, off: off || null, src, srcO, opts: R.a.length > 1 ? R.a : ARMS, kind, el: tg[1] || '', proj: /P/.test(tg[2]) || (!main && /^(Bows|Crossbows)$/.test(arme)), melee: /M/.test(tg[2]), main };
+    return { N: (((s.pob || {}).base) || {}).N || null, arme: arme || null, off: off || null, src, srcO, opts: R.a.length > 1 ? R.a : ARMS, kind, el: tg[1] || '', proj: /P/.test(tg[2]) || (!main && /^(Bows|Crossbows)$/.test(arme)), melee: /M/.test(tg[2]), main };
   }
-  const API = { FR, ARMS, OFF, TWO, CASTER, STAT: S, want, plural, profil };
+  // profil vu depuis un emplacement : pour le set d'armes 2, ce sont ses armes qui disent quoi chercher
+  function forSlot(slot, P, items) {
+    if (!MN.hand(slot) || MN.setOf(slot) === 1) return P; const a = clsOf((items || {}).arme2) || (P || {}).arme || null, o = clsOf((items || {}).carquois2);
+    return { ...P, arme: a, off: o || (TWO.test(a || '') || a === 'Bows' ? a === 'Bows' ? 'Quivers' : 'none' : (P || {}).off || null) };
+  }
+  const API = { forSlot, FR, ARMS, OFF, TWO, CASTER, STAT: S, want, plural, profil };
   if (typeof window !== 'undefined') window.PROFIL = API; if (typeof module !== 'undefined' && module.exports) module.exports = API;
 })();

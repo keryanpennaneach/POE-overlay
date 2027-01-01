@@ -21,7 +21,7 @@ class LogChars {
       else if (e.k === 'unp') c.passives = c.passives.filter(x => x !== e.v);
       else if (e.k === 'pt') c.pts.push({ z: e.z, a: e.a, n: e.v });
       else if (e.k === 'sp') { const a = c.sp[e.z] = c.sp[e.z] || []; if (!a.includes(e.v) && a.length < 30) a.push(e.v); }
-      else if (e.k === 'area') { c.area = e.v; c.areaLevel = e.l; if (/^Map/.test(e.v) && !(c.mapK === e.v + e.seed)) { c.maps++; c.mapK = e.v + e.seed; } }
+      else if (e.k === 'area') { c.area = e.v; c.areaLevel = e.l; c.top = Math.max(c.top || 0, e.l || 0); if (/^Map/.test(e.v) && !(c.mapK === e.v + e.seed)) { c.maps++; c.mapK = e.v + e.seed; } }
       else if (e.k === 'zone') { c.zone = e.v; c.zones[e.v] = 1; }
       else if (e.k === 'ms') { c.ms += e.v; const a = ACT(e.a); c.actMs[a] = (c.actMs[a] || 0) + e.v; c.last = Math.max(c.last, e.t); }
     }

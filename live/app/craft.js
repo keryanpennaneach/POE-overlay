@@ -96,7 +96,7 @@
   // résistances du perso une fois la pièce portée enlevée ; avec = true : on ajoute ce que donne déjà l'objet en cours
   function resFor(s, avec) {
     const base = (s.pob || {}).base, sl = slotFor(s), P = sl && window.ECH && window.ECH.plan(sl, s.items, base); if (!P) return base;
-    const g = avec ? window.ECH.gives(CUR.text) : {}, v = k => P.after[k] + (g[k] || 0);
+    const g = avec ? window.ECH.gives(CUR.text) : {}, v = k => window.NOEUDS.isDead(base.N, k) ? 100 : P.after[k] + (g[k] || 0);
     return { ...base, FireResist: v('fire'), ColdResist: v('cold'), LightningResist: v('light') };
   }
   const opt = s => { const sl = slotFor(s); return { ...(window.CP_OPT ? window.CP_OPT(s, sl) : { lv: s.charLevel || 1 }), res: resFor(s, true), want: CUR.want, manual: !CUR.auto, limit: CUR.limit, ...(M => M.b ? { cap: M.left || 0, total: M.total || 0 } : {})(money(s)) }; };

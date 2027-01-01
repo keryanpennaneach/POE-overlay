@@ -16,7 +16,7 @@ contextBridge.exposeInMainWorld('ov', {
   onStatsList: fn => ipcRenderer.on('stats-list', (e, l) => fn(l)),
   squire: (a, v) => ipcRenderer.send('squire', a, v),
   tradeUpgrades: r => ipcRenderer.send('trade-upgrades', r),
-  upgradeMarket: (sl, p) => ipcRenderer.send('upgrade-market', sl, p), setWeap: (k, c) => ipcRenderer.send('set-weap', k, c),
+  upgradeMarket: (sl, p) => ipcRenderer.send('upgrade-market', sl, p), setWeap: (k, c) => ipcRenderer.send('set-weap', k, c), weapSet: n => ipcRenderer.send('weap-set', n),
   itemValue: sl => ipcRenderer.send('item-value', sl),
   wantIcon: b => ipcRenderer.send('want-icon', b),
   curImg: l => ipcRenderer.send('cur-img', l), onCurImg: fn => ipcRenderer.on('cur-img', (e, u, f) => fn(u, f)),

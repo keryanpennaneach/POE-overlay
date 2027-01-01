@@ -169,10 +169,11 @@ async function openMarket(it) {
 // Équipement > À améliorer : ouvre le marché avec une recherche portable au niveau du perso et au-dessus de sa pièce.
 // Une recherche anonyme vérifie d'abord qu'il y a des annonces, et élargit un peu sinon.
 // profil du build envoyé par l'appli (type d'arme, main secondaire, attaque / sort / sbires)
-let lastProf = null; const profOf = p => { if (p && typeof p === 'object') lastProf = { arme: p.arme || null, off: p.off || null, kind: p.kind || '', el: String(p.el || ''), proj: !!p.proj, melee: !!p.melee }; return lastProf || {}; };
+let lastProf = null; const profOf = p => { if (p && typeof p === 'object') lastProf = { arme: p.arme || null, off: p.off || null, kind: p.kind || '', el: String(p.el || ''), proj: !!p.proj, melee: !!p.melee }; return { ...(lastProf || {}), N: treeN() }; };
+const treeN = () => ((state.pob || {}).base || {}).N || null;   // ce que l'arbre rend inutile (noeuds.js)
 // attributs du perso sans ceux de la pièce qu'on remplace
 function attrFor(slot) {
-  const b = state.pob && state.pob.base; if (!b || b.Dex == null) return null; const t = (cfg.items || {})[slot] || '', o = {};
+  const b = state.pob && state.pob.base; if (!b || b.Dex == null) return null; const t = MN.hand(slot) && MN.setOf(slot) !== (b.WS || 1) ? '' : (cfg.items || {})[slot] || '', o = {};
   for (const [k, p, n] of [['S', 'Str', 'Strength'], ['D', 'Dex', 'Dexterity'], ['I', 'Int', 'Intelligence']]) { let v = b[p] || 0; for (const m of t.matchAll(/^\+(\d+)(?:\([^)]*\))? to (.+?)(?: \((?:implicit|rune|crafted|desecrated|fractured)\))?\s*$/gm)) if (m[2].split(' and ').includes(n) || m[2] === 'all Attributes') v -= +m[1]; o[k] = Math.max(0, v); }
   return o;
 }
@@ -180,14 +181,15 @@ function attrFor(slot) {
 const echFor = slot => ECH.plan(slot, { ...(cfg.items || {}), ...((cfg.items || {})[slot] ? { [slot]: BRUT.raw(cfg.items[slot]) } : {}) }, state.pob && state.pob.ok !== false && state.pob.base);
 // Squire : emplacements « sq_arme », « sq_casque »… ; pour lui on calcule ses dégâts, pas les résistances du perso
 const isSq = sl => /^sq_/.test(sl || ''), sqOf = sl => String(sl || '').replace(/^sq_/, ''), SQSL = ['arme', 'carquois', 'casque', 'torse', 'gants', 'bottes'];
-const BRUT = require(path.join(BASE, 'app', 'brut.js'));
+const BRUT = require(path.join(BASE, 'app', 'brut.js')), ND = require(path.join(BASE, 'app', 'noeuds.js')), MN = require(path.join(BASE, 'app', 'mains.js')), PF = require(path.join(BASE, 'app', 'profil.js'));
 const wornOf = sl => isSq(sl) ? (((cfg.squire || {}).items || {})[sqOf(sl)] || '') : (cfg.items || {})[sl] || '';
 // un essai dans le moteur, toujours sur les stats brutes : qualité et sockets retirées de la pièce portée ET de l'autre
 function cmpPob(slot, text, cb, all) {
   const w = wornOf(slot), wr = BRUT.raw(w), real = (state.pob || {}).base || {};
   pobCall({ cmd: 'compare', ally: isSq(slot) ? 1 : undefined, slot: TPOB[sqOf(slot)], text: BRUT.raw(text), ref: wr !== w ? wr : undefined, all: all === undefined ? pobAll : all }, r => {
     // les totaux affichés restent ceux du perso (runes et qualité comprises) : on y ajoute seulement la différence
-    if (r.ok && wr !== w) for (const k in r.new) if (typeof real[k] === 'number' && !/DPS|^Req|EHP/.test(k)) { r.new[k] = real[k] + r.new[k] - r.base[k]; r.base[k] = real[k]; }
+    if (r.ok && wr !== w) for (const k in r.new) if (typeof real[k] === 'number' && !/DPS|^Req|EHP/.test(k) && (r.set || real.WS || 1) === (real.WS || 1)) { r.new[k] = real[k] + r.new[k] - r.base[k]; r.base[k] = real[k]; }
+    if (r.ok && !isSq(slot) && real.N) { r.base.N = real.N; r.new.N = real.N; }
     cb(r); });
 }
 const sqWeap = () => ((/^Item Class: (.+)$/m.exec(wornOf('sq_arme')) || [])[1] || '').trim();
@@ -209,8 +211,9 @@ ipcMain.on('squire', (e, a, v) => {
 });
 let testAttr = null;   // essais seulement : attributs d'un autre perso
 async function upgradeFor(slot, slim, prof, txt) {
-  const t = BRUT.raw(txt != null ? txt : (cfg.items || {})[slot] || ''), a = BRUT.raw((cfg.items || {}).arme || ''), W = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0), cls = slot === 'arme' ? prof.arme : prof.off;
-  return TC.upgrade(slot, t, { slim, lv: state.charLevel || 1, attr: testAttr || (txt == null && (E => E && { S: E.after.S, D: E.after.D, I: E.after.I })(echFor(slot))) || attrFor(slot), ref: /^(arme|carquois)$/.test(slot) && cls ? weaponRef(cls) : 0, ech: txt == null ? echFor(slot) : null, prof, hit: W && aps ? W.all / aps : 0 }, await loadTradeStats(), tradeCats());
+  prof = PF.forSlot(slot, prof, cfg.items); const h0 = MN.b0(slot);
+  const t = BRUT.raw(txt != null ? txt : (cfg.items || {})[slot] || ''), a = BRUT.raw((cfg.items || {})[MN.inSet('arme', MN.setOf(slot))] || ''), W = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0), cls = h0 === 'arme' ? prof.arme : prof.off;
+  return TC.upgrade(slot, t, { slim, lv: state.charLevel || 1, attr: testAttr || (txt == null && (E => E && { S: E.after.S, D: E.after.D, I: E.after.I })(echFor(slot))) || attrFor(slot), ref: MN.hand(slot) && cls ? weaponRef(cls) : 0, ech: txt == null ? echFor(slot) : null, prof, hit: W && aps ? W.all / aps : 0 }, await loadTradeStats(), tradeCats());
 }
 // budget { n, c } → exalts ; sans prix connu pour cette currency, on filtre sur elle seule
 const BUD = require(path.join(BASE, 'app', 'budget.js')), MX = require(path.join(BASE, 'meilleur.js'));
@@ -221,10 +224,10 @@ const tradeErr = e => /complex/i.test(e.message) ? 'trop de filtres pour le site
 // ce que chaque ligne possible rapporte à CE perso, mesuré par le moteur (gardé tant que le perso ne change pas)
 const gainMem = {}, askPob = (slot, text) => new Promise(res => { const to = setTimeout(() => res(null), 30000); cmpPob(slot, text, r => { clearTimeout(to); res(r.ok ? MX.effet(r, (state.pob || {}).main, (state.pob || {}).boss) : null); }); });
 async function gainsOf(slot, prof) {
-  if (isSq(slot)) prof = sqProf(prof); const k = [slot, state.charLevel, pobLastBuild, JSON.stringify(prof)].join('|'); if (gainMem[slot] && gainMem[slot].k === k) return gainMem[slot].W;
-  const map = await loadTradeStats(), F = MX.lignes(sqOf(slot), prof, (state.charLevel || 1) - (isSq(slot) ? 1 : 0), loadCraftDB(), map); if (!F || !F.L.length) return null;
+  prof = isSq(slot) ? sqProf(prof) : PF.forSlot(slot, prof, cfg.items); const k = [slot, state.charLevel, pobLastBuild, JSON.stringify(prof)].join('|'); if (gainMem[slot] && gainMem[slot].k === k) return gainMem[slot].W;
+  const map = await loadTradeStats(), F = MX.lignes(MN.b0(sqOf(slot)), prof, (state.charLevel || 1) - (isSq(slot) ? 1 : 0), loadCraftDB(), map); if (!F || !F.L.length) return null;
   const t0 = Date.now(), Z = await askPob(slot, F.text('')); if (!Z) return null;
-  const R = await Promise.all(F.L.map(x => askPob(slot, F.text(x.line)))), W = MX.classe(F, R, Z, sqOf(slot), map);
+  const R = await Promise.all(F.L.map(x => askPob(slot, F.text(x.line)))), W = MX.classe(F, R, Z, MN.b0(sqOf(slot)), map);
   dbg('gains ' + slot + ' en ' + (Date.now() - t0) + ' ms (' + R.filter(Boolean).length + '/' + F.L.length + ') : ' + W.slice(0, 8).map(w => w.name + ' ' + (w.line ? w.line + ' ' : '') + '= ' + w.dps.toFixed(1) + ' % dégâts, ' + w.ehp.toFixed(1) + ' % survie').join(' | '));
   if (R.every(Boolean)) gainMem[slot] = { k, W }; return W;
 }
@@ -232,10 +235,10 @@ const mkQ = {};   // dernière recherche par emplacement, pour ouvrir la bonne a
 // cherche des annonces, les fait passer dans le moteur, ne garde que celles qui améliorent le perso
 // null = pas calculable (sbires, pas de sort lu, moteur pas prêt) : l'appelant fait la recherche simple
 async function bestFor(slot, prof, b0) {
-  const P = state.pob || {}, sq = isSq(slot), in0 = sqOf(slot); if (sq) prof = sqProf(prof);
+  const P = state.pob || {}, sq = isSq(slot), in0 = MN.b0(sqOf(slot)); prof = sq ? sqProf(prof) : PF.forSlot(slot, prof, cfg.items);
   const cat = TC.catOf(in0, prof), b = budOf(b0), text = BRUT.raw(wornOf(slot)), lv = Math.max(1, (state.charLevel || 1) - (sq ? 1 : 0)), ech = () => sq ? sqEch(slot) : echFor(slot);
   if (sq && !(P.squire && (P.squire.skills || []).some(x => x.dps > 0))) throw new Error('donne d\'abord au Squire son arme et une compétence d\'attaque');
-  if (!cat) throw new Error((prof || {})[slot === 'arme' ? 'arme' : 'off'] === 'none' ? 'ton arme prend les deux mains' : 'choisis d\'abord le type d\'arme, en haut de la page');
+  if (!cat) throw new Error((prof || {})[in0 === 'arme' ? 'arme' : 'off'] === 'none' ? 'ton arme prend les deux mains' : 'choisis d\'abord le type d\'arme, en haut de la page');
   if (!sq && (!pobBuilt || !P.ok || !P.base) || !sq && !(P.base.CombinedDPS > 0)) return null;
   if (!sq && prof && (prof.sq || prof.kind === 'm') && !(P.ally > 0)) return null;   // allié que le moteur ne sait pas calculer : recherche simple, pas les dégâts d'un autre sort
   if (sq && !pobBuilt) throw new Error('le calcul n\'est pas prêt, réessaie dans quelques secondes');
@@ -262,7 +265,7 @@ async function bestFor(slot, prof, b0) {
 }
 const upSlim = {};   // taille de recherche acceptée par le site, par famille de pièces
 async function upgradeSearch(slot, prof, txt, bud) {
-  const fam = TC.famOf(slot, prof) + (txt == null && ((echFor(slot) || {}).keep || []).length ? '+' : '');
+  const fam = TC.famOf(MN.b0(slot), PF.forSlot(slot, prof, cfg.items)) + (txt == null && ((echFor(slot) || {}).keep || []).length ? '+' : '');
   let U = await upgradeFor(slot, upSlim[fam] || 0, prof, txt); if (U.err) return { kind: 'err', slot, err: { choix: 'choisis d\'abord le type d\'arme, en haut de la page', rien: 'ton arme prend les deux mains' }[U.err] || 'stats non reconnues' };
   let r = null;
   if (Date.now() >= tradeBusyUntil) {
@@ -306,17 +309,17 @@ setInterval(async () => { const f = path.join(OV_ROOT, 'test-meta.txt'); if (!fs
 setInterval(async () => { const f = path.join(OV_ROOT, 'test-trade.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; }
   for (const x of t.split('=====')) { try { const B = await planFor(x.trim()); dbg('TEST marché ' + JSON.stringify(B.q || B)); const r = await priceRare({ text: x.trim() }); dbg('TEST marché → ' + JSON.stringify(r)); } catch (e) { dbg('TEST marché erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
 // ---- Achat malin : objets du trade qui améliorent un emplacement pour un budget ----
-const TCAT = { arme: '', carquois: '', casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
-const TPOB = { arme: 'Weapon 1', carquois: 'Weapon 2', casque: 'Helmet', torse: 'Body Armour', gants: 'Gloves', bottes: 'Boots', amulette: 'Amulet', anneau1: 'Ring 1', anneau2: 'Ring 2', ceinture: 'Belt' };
+const TCAT = { arme: '', carquois: '', arme2: '', carquois2: '', casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
+const TPOB = { arme: 'Weapon 1', carquois: 'Weapon 2', arme2: 'Weapon 1 Swap', carquois2: 'Weapon 2 Swap', casque: 'Helmet', torse: 'Body Armour', gants: 'Gloves', bottes: 'Boots', amulette: 'Amulet', anneau1: 'Ring 1', anneau2: 'Ring 2', ceinture: 'Belt' };
 // poids des stats d'après le profil du build
 function tradeWeights(map, slot) {
   // le site limite la complexité sans compte connecté : 3 stats pondérées maximum par recherche
   // résistance visée : celle qui est la plus loin du cap (75 %) d'après PoB
   const pb = (state.pob && state.pob.base) || {};
-  const E = echFor(slot), worst = [['fire', 'FireResist', 'fire'], ['cold', 'ColdResist', 'cold'], ['lightning', 'LightningResist', 'light']].sort((a, b) => E ? E.after[a[2]] - E.after[b[2]] : (pb[a[1]] || 0) - (pb[b[1]] || 0))[0][0];
+  const E = echFor(slot), worst = [['fire', 'FireResist', 'fire'], ['cold', 'ColdResist', 'cold'], ['lightning', 'LightningResist', 'light']].filter((x, i, A) => !ND.isDead(pb.N, x[2]) || A.every(y => ND.isDead(pb.N, y[2]))).sort((a, b) => E ? E.after[a[2]] - E.after[b[2]] : (pb[a[1]] || 0) - (pb[b[1]] || 0))[0][0];
   // la pièce portée donne une autre résistance : on note le total, sinon la recherche ne ramène que la plus basse
   const mixed = !!E && E.keep.some(x => ECH.EL.includes(x.k) && x.k !== E.low);
-  const P0 = lastProf || {}, cl = slot === 'arme' ? P0.arme : slot === 'carquois' ? P0.off : '', R = 'pseudo|#% total to ' + worst + ' resistance';
+  const s0 = MN.b0(slot), P0 = PF.forSlot(slot, { ...(lastProf || {}), N: treeN() }, cfg.items), cl = s0 === 'arme' ? P0.arme : s0 === 'carquois' ? P0.off : '', R = 'pseudo|#% total to ' + worst + ' resistance';
   const martial = /^weapon/.test(TC.catOf(slot, P0) || '') && !/^(Wands|Staves|Sceptres)$/.test(cl), a = BRUT.raw((cfg.items || {}).arme || ''), D = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0);
   const K = TC.pick(slot, BRUT.raw((cfg.items || {})[slot] || ''), { prof: P0, hit: D && aps ? D.all / aps : 0 }, map, slot === 'bottes' ? 2 : 3), ST = require(path.join(BASE, 'app', 'profil.js')).STAT;
   const P = martial ? [['explicit|adds # to # physical damage', 2.5], ['explicit|#% increased physical damage', 1], ['explicit|#% increased attack speed (local)', 3]]
@@ -350,8 +353,8 @@ async function evalCands(results, slot) {
   return cands;
 }
 async function tradeUpgrades(slot, budget) {
-  const bb = budOf(budget), B = await bestFor(slot, lastProf || {}, bb); if (B) return { ...B, budget: bb };
-  const cat = TC.catOf(slot, lastProf); if (!(slot in TCAT)) throw new Error('emplacement inconnu'); if (!cat) throw new Error((lastProf || {})[slot === 'arme' ? 'arme' : 'off'] === 'none' ? 'ton arme prend les deux mains' : 'choisis le type d\'arme dans « À améliorer »');
+  const bb = budOf(budget), P1 = { ...(lastProf || {}), N: treeN() }, B = await bestFor(slot, P1, bb); if (B) return { ...B, budget: bb };
+  const P2 = PF.forSlot(slot, P1, cfg.items), cat = TC.catOf(slot, P2); if (!(slot in TCAT)) throw new Error('emplacement inconnu'); if (!cat) throw new Error(P2[MN.b0(slot) === 'arme' ? 'arme' : 'off'] === 'none' ? 'ton arme prend les deux mains' : 'choisis le type d\'arme dans « À améliorer »');
   const map = await loadTradeStats();
   const W = tradeWeights(map, slot);
   const b = (state.pob && state.pob.base) || {};
@@ -509,7 +512,7 @@ ipcMain.on('stats-list', async e => {
 let tradeBusy = false, tradeBusyAt = 0;
 ipcMain.on('trade-upgrades', async (e, req) => { profOf(req.prof);
   if (tradeBusy && Date.now() - tradeBusyAt < 90000) return; tradeBusy = true; tradeBusyAt = Date.now(); state.trade = { ...(state.trade || {}), busy: true, err: null }; send();
-  const slots = req.slot === '*' ? Object.keys(TCAT).filter(k => k !== 'anneau2' && TC.catOf(k, lastProf)) : [req.slot];
+  const slots = req.slot === '*' ? Object.keys(TCAT).filter(k => !/2$/.test(k) && TC.catOf(k, lastProf)) : [req.slot];
   const out = { ...((state.trade || {}).res || {}) }, gen = buildGen, old = () => gen !== buildGen && (tradeBusy = false, true);
   for (const sl of slots) {
     if (old()) return;
@@ -575,7 +578,7 @@ function pollClip() {
   if (/^Item Class: /m.test(t) && /^Rarity: /m.test(t) && t.length < 8000) { const po = Date.now() - priceOnly < 1500; priceOnly = 0;
     const nm = numMode && Date.now() - numMode.at < 1500 ? numMode.kind : null; numMode = null;
     lastItem = { text: t, at: Date.now(), price: priceOf(t), priceCheck: po || nm === 'price' };
-    if (nm === 'peek') { clipBefore = null; lastItem = { ...lastItem, peek: true }; const sl = slotOf(t); const worn = sl === 'anneau1' ? [cfg.items.anneau1, cfg.items.anneau2] : [cfg.items[sl]]; if (sl && !worn.includes(t)) pobCompare(); send(); if (altDown) peekShow(); return; }
+    if (nm === 'peek') { clipBefore = null; lastItem = { ...lastItem, peek: true }; const sl = slotOf(t); const worn = sl === 'anneau1' ? [cfg.items.anneau1, cfg.items.anneau2] : MN.hand(sl) ? ['arme', 'carquois', 'arme2', 'carquois2'].map(k => cfg.items[k]) : [cfg.items[sl]]; if (sl && !worn.includes(t)) pobCompare(); send(); if (altDown) peekShow(); return; }
     if (/Uncut (?:Skill|Spirit|Support) Gem/.test(t) && !(po || nm === 'price')) { lastItem = { ...lastItem, uncut: true }; send(); if (win) { reveal(); win.webContents.send('show-tab', 'gemmes'); } return; }
     if (po || nm === 'price') {
       addLoot(t, lastItem.price); send();
@@ -598,16 +601,34 @@ function autoPin() {
   const slot = slotOf(lastItem.text);
   if (/Gems?$/.test(cls)) return pin(false, true);
   if (!slot) { send(); return; }
-  const taken = slot === 'anneau1' ? [cfg.items.anneau1, cfg.items.anneau2] : [cfg.items[slot]];
+  const H = MN.hand(slot) ? MN.inSet(slot, wset()) : slot, taken = slot === 'anneau1' ? [cfg.items.anneau1, cfg.items.anneau2] : MN.hand(slot) ? [cfg.items[H]] : [cfg.items[slot]];
+  if (MN.hand(slot) && ['arme', 'carquois', 'arme2', 'carquois2'].some(k => cfg.items[k] === lastItem.text)) taken.push(lastItem.text);
   if (taken.includes(lastItem.text) || Object.values((cfg.squire || {}).items || {}).includes(lastItem.text)) { lastItem = { ...lastItem, pinned: true, same: true }; send(); return; }
-  if (taken.some(x => !x)) return pin(false, true);      // emplacement vide : on épingle
+  if (!taken[0] || taken.some(x => !x)) return pin(false, true);      // emplacement vide : on épingle
   lastItem = { ...lastItem, compare: true }; send(); pobCompare(); cmpShow();       // sinon : comparaison, affichée tout de suite
 }
 let supFor = null;
+// set d'armes où vont les pièces scannées (1 ou 2), choisi sur la page Équipement ; revient au set 1 au démarrage et au changement de perso
+const wset = () => state.wset === 2 ? 2 : 1;
+ipcMain.on('weap-set', (e, n) => { state.wset = n === 2 ? 2 : 1; send(); });
+const itemName = t => (t || '').split(/\r?\n/).filter(l => l && !/^(Item Class|Rarity):/.test(l)).slice(0, 2).join('|');
+// emplacement d'une arme ou d'une main secondaire : touche 1 = main principale (ou la pièce déjà lue, mise à jour), touche 4 = main secondaire
+function handSlot(cls, second, auto, want) {
+  const I = cfg.items, n = wset(), A = MN.inSet('arme', n), O = MN.inSet('carquois', n), gb = (treeN() || {}).gb; let sl = SLOT[cls] === 'arme' ? A : O;
+  if (want && MN.hand(want)) sl = want;
+  else if (MN.isW(cls)) {
+    const off = !MN.TWO.test(cls) && cls !== 'Spears' || gb && MN.BIG.test(cls);
+    if (second && off && (!I[A] || MN.fits(MN.clsOf(I[A]), cls, gb))) sl = O; else if (auto && itemName(I[A]) !== itemName(lastItem.text) && itemName(I[O]) === itemName(lastItem.text)) sl = O;
+    else if (auto && off && I[A] && !I[O] && itemName(I[A]) !== itemName(lastItem.text) && (weapOf(cfg.curChar).off || (lastProf || {}).off) === cls) sl = O;   // build à deux armes, main secondaire encore vide
+  }
+  // comme en jeu : une arme à deux mains fait lâcher l'autre main, et l'inverse
+  const o = MN.other(sl), m = MN.b0(sl) === 'arme'; if (I[o] && !MN.fits(m ? cls : MN.clsOf(I[o]), m ? MN.clsOf(I[o]) : cls, gb)) delete I[o];
+  return sl;
+}
 // sorts retirés à la main de la page Gemmes, par perso (avec leur lecture, pour pouvoir les remettre)
 const HID = () => { const H = cfg.hidSk = cfg.hidSk || {}; return H[cfg.curChar] = H[cfg.curChar] || {}; };
-function pin(second, auto) {
-  if (!lastItem) return;
+function pin(second, auto, want) {
+  if (!lastItem) return; let put = 'gemme';
   const cls = (lastItem.text.match(/^Item Class: (.+)$/m) || [])[1]?.trim() || '';
   if (/Gems?$/.test(cls)) {
     const lines = lastItem.text.split(/\r?\n/);
@@ -639,9 +660,10 @@ function pin(second, auto) {
         cfg.ringNext = slot === 'anneau1' ? 'anneau2' : 'anneau1';
       }
     }
-    cfg.items[slot] = lastItem.text;
+    if (MN.hand(slot)) slot = handSlot(cls, second, auto, want); else if (want && /^anneau[12]$/.test(want) && slot.startsWith('anneau')) slot = want;
+    cfg.items[slot] = lastItem.text; put = slot;
   }
-  lastItem = { ...lastItem, pinned: true, slot: (/Gems?$/.test(cls) ? 'gemme' : (cfg.items.anneau2 === lastItem.text ? 'anneau2' : SLOT[cls])) };
+  lastItem = { ...lastItem, pinned: true, slot: put };
   save(); send();
 }
 
@@ -805,6 +827,8 @@ function diagDefs(p) {
   if (p.kind === 'a') {
     const R = flats.map(x => new RegExp(EL[x] + ' damage to Attacks', 'i'));
     if (WFILE[ONE(p.arme)]) D.arme = { cls: p.arme, c: ONE(p.arme), P: [/increased Physical Damage$/i, /^Adds .* Physical Damage$/i, /^Adds .* (Cold|Lightning|Fire) Damage$/i], S: [/increased Attack Speed/i, /Critical (Hit )?Chance/i] };
+    // arme dans la main secondaire : pas si l'arme portée prend les deux mains
+    const main = MN.clsOf((cfg.items || {}).arme); if (WFILE[ONE(p.off)] && MN.fits(main, p.off, (treeN() || {}).gb)) D.carquois = { ...D.arme, cls: p.off, c: ONE(p.off), P: [/increased Physical Damage$/i, /^Adds .* Physical Damage$/i, /^Adds .* (Cold|Lightning|Fire) Damage$/i], S: [/increased Attack Speed/i, /Critical (Hit )?Chance/i], w: 1 };
     if (p.off === 'Quivers') D.carquois = { cls: 'Quivers', c: 'Quiver', P: R, S: [/level of all projectile/i, /increased Attack Speed/i, /Critical/i] };
     D.gants = { cls: 'Gloves', c: 'Gloves', tag: 1, P: R, S: [/increased Attack Speed/i, /Critical/i] };
     D.anneau1 = { cls: 'Rings', c: 'Ring', P: [...R.slice(0, 2), ...own.map(x => new RegExp('increased ' + EL[x] + ' Damage', 'i'))], S: [/increased Attack Speed/i, /Critical/i, /Dexterity/i] };
@@ -823,7 +847,7 @@ function diagItem(slot, lv, DF) {
   const D = DF[slot], DB = loadCraftDB();
   let base;
   if (D.tag) { const at = attrFor(slot) || {}, k = Object.keys(at).sort((a, b) => at[b] - at[a])[0]; D.tag = { S: 'str_armour', D: 'dex_armour', I: 'int_armour' }[k] || 'dex_armour'; }
-  if (slot === 'arme' && !D.spell) { const st = lv < 55 ? 'camp' : cfg.stage || 'camp'; const all = weaponBases(D.c); const B = (st !== 'camp' && all.filter(b => /Obliterator|Warmonger/.test(b.n) && b.lv <= lv).sort((a, c) => c.dps - a.dps)[0]) || all.filter(b => b.lv <= lv).sort((a, c) => c.dps - a.dps)[0]; base = B && DB.bases.find(x => x.n === B.n); }
+  if ((slot === 'arme' || D.w) && !D.spell) { const st = lv < 55 ? 'camp' : cfg.stage || 'camp'; const all = weaponBases(D.c); const B = (st !== 'camp' && all.filter(b => /Obliterator|Warmonger/.test(b.n) && b.lv <= lv).sort((a, c) => c.dps - a.dps)[0]) || all.filter(b => b.lv <= lv).sort((a, c) => c.dps - a.dps)[0]; base = B && DB.bases.find(x => x.n === B.n); }
   else base = DB.bases.filter(b => b.c === D.c && (b.r || 0) <= lv && !/^Rune(forged|mastered)/.test(b.n) && (!D.tag || b.tg.includes(D.tag)) && !(D.no || []).some(x => b.tg.includes(x))).sort((a, c) => (c.r || 0) - (a.r || 0))[0];
   if (!base) return null;
   const wOf = m => { for (const [k, v] of m.w) if (base.tg.includes(k)) return v; return 0; };
@@ -886,7 +910,7 @@ ipcMain.on('pob-build', (e, req) => {
   const key = JSON.stringify(req); if (key === pobLastBuild && (pobBuilt || !pobReady && state.pob && !state.pob.ok || Object.values(pobQ).some(w => w.cmd === 'build' && !w.trial))) return;   // moteur pas prêt : on le redemande quand il l'est
   pobDrop(); const gen = pobGen; pobBase = { ...req }; pobLastBuild = key; pobAll = Array.isArray(req.cmp) ? req.cmp : true; const who = cfg.curChar;
   dbg('calcul demandé · préférés : ' + (req.prefs || []).join(', ') + ' · pièces : ' + Object.keys(req.items || {}).join(', ') + ' · sorts : ' + (req.skills || []).map(g => g.replace(/\s+1(?=\n|$)/g, '').replace(/\n/g, ' + ')).join(' | ') + ' · lus : ' + Object.entries(cfg.gems || {}).map(([n, t]) => n + ' [' + ((String(t).match(/^Level: .*$/m) || [])[0] || '?') + ']').join(', '));
-  pobCall(req, r => { dbg('PoB build ' + (r.ok ? 'ok ' + (r.main || 'sans sort') + ' DPS=' + Math.round((r.base || {}).CombinedDPS || 0) + ' vie=' + (r.base || {}).Life + ' nœuds manquants=' + (r.missing || []).length + (r.squire ? ' Squire ' + (r.squire.skills || []).map(x => x.n.slice(9) + '=' + Math.round(x.dps)).join(' ') : r.ally ? ' (allié)' : '') : 'ERREUR ' + r.err)); pobBuilt = !!r.ok; if (r.ok && who === cfg.curChar) snapPob(r.base, r.main && (req.sk || []).some(x => x.n === r.main && x.est) ? r.main + ' (supposé)' : r.main); if (who !== cfg.curChar) return; state.pob = { ok: r.ok, base: r.base, err: r.err, main: r.main, ally: r.ally || 0, squire: r.squire || null, allyLost: r.allyLost || [], sqEst: !!req.sqEst, boss: req.boss || '', all: r.all || [], sk: req.sk || [], at: Date.now(), missing: (r.missing || []).length }; send(); if (lastItem && lastItem.compare) pobCompare(); if (r.ok && gen === pobGen) pobCall({ cmd: 'nodes', guide: pobGuide }, n => { if (gen !== pobGen) return; state.pobNodes = n.ok ? n : null; send(); }, true); });
+  pobCall(req, r => { dbg('PoB build ' + (r.ok ? 'ok ' + (r.main || 'sans sort') + ' DPS=' + Math.round((r.base || {}).CombinedDPS || 0) + ' vie=' + (r.base || {}).Life + ' nœuds manquants=' + (r.missing || []).length + (r.squire ? ' Squire ' + (r.squire.skills || []).map(x => x.n.slice(9) + '=' + Math.round(x.dps)).join(' ') : r.ally ? ' (allié)' : '') : 'ERREUR ' + r.err)); pobBuilt = !!r.ok; if (r.ok && r.base) { r.base.WS = r.set || 1; const N = ND.read(r.tree); if (N) r.base.N = N; } if (r.ok && who === cfg.curChar) snapPob(r.base, r.main && (req.sk || []).some(x => x.n === r.main && x.est) ? r.main + ' (supposé)' : r.main); if (who !== cfg.curChar) return; state.pob = { ok: r.ok, base: r.base, err: r.err, main: r.main, ally: r.ally || 0, squire: r.squire || null, allyLost: r.allyLost || [], sqEst: !!req.sqEst, boss: req.boss || '', all: r.all || [], sk: req.sk || [], at: Date.now(), missing: (r.missing || []).length }; send(); if (lastItem && lastItem.compare) pobCompare(); if (r.ok && gen === pobGen) pobCall({ cmd: 'nodes', guide: pobGuide }, n => { if (gen !== pobGen) return; state.pobNodes = n.ok ? n : null; send(); }, true); });
 });
 
 // ---- un jeu de données par personnage (stuff, gemmes, quêtes cochées, étape) ----
@@ -904,7 +928,7 @@ function charSwitch(name, cls) {
     if (cfg.curChar === NEWC) { delete cfg.chars[NEWC]; delete cfg.charBuild[NEWC]; }
     const c = cfg.chars[name] || {};
     cfg.items = c.items || {}; cfg.gems = c.gems || {}; cfg.setup = c.setup || {}; cfg.done = c.done || {}; cfg.stage = c.stage || 'camp'; cfg.baseAttr = c.baseAttr; cfg.squire = c.squire || {};
-    cfg.curChar = name; lastItem = null; state.sync = null; syncWait = null; buildReset(); state.pob = null; state.pobNodes = null; state.pobSup = null; pobLastBuild = ''; pobBuilt = false; pobDrop();
+    cfg.curChar = name; lastItem = null; state.wset = 1; state.sync = null; syncWait = null; buildReset(); state.pob = null; state.pobNodes = null; state.pobSup = null; pobLastBuild = ''; pobBuilt = false; pobDrop();
   }
   if (cfg.charBuild[name] === undefined) state.newChar = { name, cls }; else state.newChar = null;
   save(); dbg('perso actif : ' + name + ' (' + cls + ') build=' + (cfg.charBuild[name] ?? '?'));
@@ -1003,7 +1027,7 @@ ipcMain.on('peek-size', (e, h, k) => {
 ipcMain.on('peek-hover', (e, on) => { peekHover = !!on; if (peek && !peek.isDestroyed()) peek.setIgnoreMouseEvents(!on, { forward: true }); });
 ipcMain.on('peek-act', (e, a, arg) => {
   if (!lastItem) return;
-  if (a === 'equip' || a === 'equip2') { if (a === 'equip') pin(false, true); else pin(true); if (peekMode === 'cmp') setTimeout(() => peekHide(true), 1200); }
+  if (a === 'equip' || a === 'equip2') { if (a === 'equip') pin(false, true, cfg.items && typeof arg === 'string' && TPOB[arg] ? arg : undefined); else pin(true); if (peekMode === 'cmp') setTimeout(() => peekHide(true), 1200); }
   else if (a === 'compare') { lastItem = { ...lastItem, compare: true }; send(); pobCompare(); cmpShow(); }
   else if (a === 'squire') ipcMain.emit('squire', {}, 'wear');
   else if (a === 'price') tradeFor(lastItem);
@@ -1016,13 +1040,14 @@ ipcMain.on('peek-act', (e, a, arg) => {
 const PSL = Object.fromEntries(Object.entries(TPOB).map(([a, b]) => [b, a]));
 function pobCompare() {
   if (!lastItem || !pobBuilt) return;
-  const cls = (lastItem.text.match(/^Item Class: (.+)$/m) || [])[1]?.trim() || '', slots = POBSLOT[cls]; if (!slots) return;
+  const cls = (lastItem.text.match(/^Item Class: (.+)$/m) || [])[1]?.trim() || ''; let slots = POBSLOT[cls]; if (!slots) return;
+  if (MN.hand(SLOT[cls])) slots = MN.slots(cfg.items, cls, wset(), (treeN() || {}).gb).map(k => TPOB[k]);   // deux armes, ou un deuxième set : on compare avec chacune
   const it = lastItem, out = [], L = slots.map(s => [s, '']);
-  if ((state.pob || {}).squire && SQCLS.test(cls)) L.push([slots[0], 'SQ ']);
-  if (L.some(x => x[1]) && slots[0] === 'Weapon 1' && !TWOH.test(cls) && /^Item Class: (?!Shields|Bucklers)/m.test(wornOf('sq_carquois'))) L.push(['Weapon 2', 'SQ ']);   // deux armes : on essaie aussi la deuxième main
+  if ((state.pob || {}).squire && SQCLS.test(cls)) L.push([POBSLOT[cls][0], 'SQ ']);
+  if (L.some(x => x[1]) && POBSLOT[cls][0] === 'Weapon 1' && !TWOH.test(cls) && /^Item Class: (?!Shields|Bucklers)/m.test(wornOf('sq_carquois'))) L.push(['Weapon 2', 'SQ ']);   // deux armes : on essaie aussi la deuxième main
   let n = L.length;
   L.forEach(([sl, q]) => { const k = (q ? 'sq_' : '') + PSL[sl], worn = wornOf(k); cmpPob(k, it.text, r => {
-      if (r.ok) out.push({ slot: q + sl, base: r.base, new: r.new, skills: r.skills || [], ex: { nw: { ...TC.extras(it.text), q: BRUT.quality(it.text) }, cur: { ...TC.extras(worn), q: BRUT.quality(worn) }, worn: !!worn } });
+      if (r.ok) out.push({ slot: q + sl, with: r.with, base: r.base, new: r.new, skills: r.skills || [], ex: { nw: { ...TC.extras(it.text), q: BRUT.quality(it.text) }, cur: { ...TC.extras(worn), q: BRUT.quality(worn) }, worn: !!worn } });
       else dbg('PoB compare erreur ' + r.err);
       if (--n === 0 && lastItem && lastItem.at === it.at) { lastItem = { ...lastItem, pob: out }; send(); } }); });
 }
@@ -1101,6 +1126,7 @@ function syncChar() {
   else if (guessBuild(name) === undefined && !state.newChar) state.newChar = { name, cls: c.cls };
   state.charName = u.fresh ? 'Nouveau perso' : name; state.charClass = c.cls; state.charLevel = c.lv;
   const ps = passOf(name, c); state.passives = ps; state.alloc = ps.filter(p => !/^Ascendancy/i.test(p)).length;
+  state.zones = Object.keys(c.zones || {}); state.top = c.maps > 0 ? Math.max(65, c.top || 0) : c.top || 0;   // jusqu'où le perso est allé
   state.lvT = c.lvT.slice(-30); state.speakers = c.sp; state.pts = c.pts || []; state.born = !!c.lvT.length && c.lvT[0][0] === 2;
   cfg.deaths = Object.fromEntries(c.deaths.slice(-200).map(d => [d.t + '|' + name, { t: d.t, who: state.charName, zone: d.zone, lvl: d.lvl, by: d.by }]));
   if (c.lv !== lastLv) { lastLv = c.lv; dbg('niveau ' + c.lv); }
@@ -1120,7 +1146,7 @@ function charList() {
 // une photo des chiffres PoB par niveau, pour les courbes
 function snapPob(b, main) {
   const n = cfg.curChar; if (!n || n === NEWC || !b || !Object.keys(cfg.items || {}).length) return;
-  const keep = {}; for (const k of ['CombinedDPS', 'Life', 'EnergyShield', 'Evasion', 'Armour', 'TotalEHP', 'FireResist', 'ColdResist', 'LightningResist', 'ChaosResist', 'Str', 'Dex', 'Int', 'Spirit', 'Mana']) keep[k] = b[k];
+  const keep = {}; for (const k of ['N', 'WS', 'CombinedDPS', 'Life', 'EnergyShield', 'Evasion', 'Armour', 'TotalEHP', 'FireResist', 'ColdResist', 'LightningResist', 'ChaosResist', 'Str', 'Dex', 'Int', 'Spirit', 'Mana']) keep[k] = b[k];
   cfg.charPob = cfg.charPob || {}; cfg.charPob[n] = { base: keep, main, lv: state.charLevel, at: Date.now() };
   cfg.hist = cfg.hist || {}; const H = cfg.hist[n] = cfg.hist[n] || {}; H[state.charLevel || 1] = [Math.round(b.CombinedDPS || 0), Math.round(b.Life || 0), Math.round(b.TotalEHP || 0)];
   dirty = true;
