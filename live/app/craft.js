@@ -51,7 +51,7 @@
     const g = avec ? window.ECH.gives(CUR.text) : {}, v = k => P.after[k] + (g[k] || 0);
     return { ...base, FireResist: v('fire'), ColdResist: v('cold'), LightningResist: v('light') };
   }
-  const opt = s => { const sl = slotFor(s); return { ...(window.CP_OPT ? window.CP_OPT(s, sl) : { lv: s.charLevel || 1 }), res: resFor(s, true), want: CUR.want, manual: !CUR.auto, limit: CUR.limit }; };
+  const opt = s => { const sl = slotFor(s); return { ...(window.CP_OPT ? window.CP_OPT(s, sl) : { lv: s.charLevel || 1 }), res: resFor(s, true), want: CUR.want, manual: !CUR.auto, limit: CUR.limit, budx: CUR.bud || 1 }; };
   const srcTxt = () => !CUR.auto ? 'Stats choisies par toi.' : CUR.guide ? 'Stats conseillées par ton guide.' : 'Ton guide ne dit rien pour cette pièce : stats proposées d\'après la note des objets.';
 
   function readItem(text) {
@@ -62,7 +62,7 @@
       const lines = []; let j = i + 1; while (j < L.length && L[j] && !/^\{/.test(L[j]) && !/^-+$/.test(L[j])) lines.push(L[j++]);
       mods.push({ s: side, tier: h[2] ? +h[2] : null, txt: lines.join(' / ').replace(/\s*\((?:crafted|desecrated|fractured)\)/gi, ''), des: /Desecrated/i.test(L[i]), crafted: /Crafted|Essence/i.test(L[i]), frac: /Fractured/i.test(L[i]) });
     }
-    return { rar: rarity(text), mods, unrev: /Unrevealed/i.test(text), corrupted: /^Corrupted$/m.test(text) };
+    return { rar: rarity(text), mods, unrev: /Unrevealed/i.test(text), corrupted: /^Corrupted$/m.test(text), locked: /^Sanctified$/m.test(text) ? 'sanctifié' : /^Mirrored$/m.test(text) ? 'copié au miroir' : '' };
   }
   function valLine(s) {
     const li = s.lastItem, T = li && li.at === CUR.at ? li.trade : null; if (!T) return '';
@@ -80,7 +80,8 @@
     const miss = W.filter(w => !w.got), way = R && (R.paths.find(p => p.id === CUR.way) || (R.no ? null : R.paths.find(p => p.rec))) || null, t0 = way && way.show[0]; let next, stop = 1;
     const F = R && R.base ? window.CRAFTP.finish(CUR.text, R, opt(s)) : { out: [], opt: [] }, wear = R && (R.wear || (W.length && !miss.length)), fin = wear ? F.out[0] : null;
     const endTxt = F.opt.length ? 'Ton objet est fini, porte-le. Des étapes risquées restent possibles, voir le plan complet.' : 'Ton objet est fini, porte-le.';
-    if (it.corrupted) next = 'Objet corrompu : le craft normal est terminé.' + (F.opt.length ? ' Il reste des étapes risquées, voir le plan complet.' : '');
+    if ((it.corrupted || it.locked) && F.out.length) next = { c: F.out[0].c, o: '', why: F.out[0].why + (F.out[0].fx ? ` (${F.out[0].fx})` : ''), keep: '', fin: 1 };
+    else if (it.corrupted || it.locked) next = `Objet ${it.corrupted ? 'corrompu' : it.locked} : le craft normal est terminé.` + (F.opt.length ? ' Il reste des étapes risquées, voir le plan complet.' : '');
     else if (it.unrev) next = 'Va au Puits des âmes (acte 2) révéler la ligne désacralisée : choisis la meilleure des 3.';
     else if (t0 && (miss.length || CUR.way)) { stop = 0; next = { c: t0.c, o: t0.omen, why: t0.why, keep: way.keep }; }
     else if (fin) next = { c: fin.c, o: fin.omen, why: fin.why + (fin.fx ? ` (${fin.fx})` : ''), keep: '', fin: 1 };
@@ -121,13 +122,14 @@
       <p class="cwhy">${esc(n.why[0].toUpperCase() + n.why.slice(1))}.</p>${n.fin ? '' : `<p class="cstop"><b>Quand arrêter</b>${esc(n.keep)}</p>`}<p class="cthen">Puis survole l'objet et appuie sur <kbd>*</kbd> : l'étape suivante dépend de ce qui tombe.</p></section>`;
   }
   const finHtml = V => { const li = x => `<li><b>${esc(x.c)}</b>${x.omen ? `<u>+ ${esc(x.omen)}</u>` : ''}<p>${esc(x.why)}${x.fx ? ` (${esc(x.fx)})` : ''}</p></li>`; return `${V.F.out.length ? `<div class="cfin"><h4>Une fois les lignes finies</h4><ol>${V.F.out.map(li).join('')}</ol></div>` : ''}${V.F.opt.length ? `<div class="cfin"><h4>En option, à tes risques</h4><ul>${V.F.opt.map(li).join('')}</ul></div>` : ''}`; };
+  const budHtml = () => `<div class="cbud"><span>Budget</span>${[[0.4, 'Petit'], [1, 'Normal'], [10, 'Sans compter']].map(([v, n]) => `<button data-cbud="${v}" aria-pressed="${(CUR.bud || 1) === v}">${n}</button>`).join('')}</div>`;
   function render(s) {
     if (!window.CRAFTP || !current(s)) return `<div class="craft craftv2 vide"><section class="clivebox"><h3>Craft en cours</h3><p class="cvide">Choisis l'objet à crafter dans le jeu : survole-le et appuie sur <kbd>*</kbd> (pavé numérique), ou maintiens <kbd>Alt</kbd> dessus et clique sur « Craft en cours ».</p><p class="cnote">Il arrive ici avec les stats conseillées par ton guide et les façons de le crafter.</p></section></div>`;
     const V = view(s);
     const card = `<b class="cname ${{ Magic: 'magic', Rare: 'rare' }[V.it.rar] || ''}">${esc(nameOf(CUR.text))}</b><small class="cinfo">Niveau d'objet ${CUR.ilvl}</small><ul>${V.rows.map(mrow).join('') || '<li><i></i><span>Aucune ligne pour l\'instant</span><b></b></li>'}</ul>`;
     return `<div class="craft craftv2"><section class="clivebox"><div class="ctop"><h3>Craft en cours</h3><button class="creset" data-cend="1">Retirer cet objet</button></div>
         ${window.CRAFTB.html(s, V.show, card, '', V.R && V.R.base)}${chips(V)}${valLine(s)}</section>
-      <div class="cright">${nowCard(V)}${V.it.corrupted ? '' : aims(V)}<details class="cways" ${isOpen('cways') ? 'open' : ''}><summary><h3>Plan complet et autres façons</h3></summary>${V.R ? window.CRAFTP.waysHtml(V.R, V.way) : '<p class="cnote">Calcul impossible pour cet objet.</p>'}${finHtml(V)}</details></div></div>`;
+      <div class="cright">${nowCard(V)}${V.it.corrupted || V.it.locked ? '' : aims(V)}<details class="cways" ${isOpen('cways') ? 'open' : ''}><summary><h3>Plan complet et autres façons</h3></summary>${V.it.corrupted || V.it.locked ? '' : budHtml()}${V.R ? window.CRAFTP.waysHtml(V.R, V.way) : '<p class="cnote">Calcul impossible pour cet objet.</p>'}${finHtml(V)}</details></div></div>`;
   }
   function onInput(e, redraw) {
     const d = e.target.dataset, v = e.target.value; if (!CUR) return;
@@ -141,6 +143,7 @@
   function onClick(e, s, redraw) {
     if (!CUR) return false; const del = e.target.closest('[data-tdel]'), way = e.target.closest('[data-cway]');
     const tb = e.target.closest('[data-btab]'); if (tb) { window.CRAFTB.tab(tb.dataset.btab); redraw(); return true; }
+    const bd = e.target.closest('[data-cbud]'); if (bd) { CUR.bud = +bd.dataset.cbud; CUR.way = ''; save(); redraw(); return true; }
     if (way) { CUR.way = way.dataset.cway; save(); redraw(); return true; }
     if (del) { const W = { ...CUR.want }; delete W[del.dataset.tdel]; CUR.want = W; CUR.auto = false; setLimit(s); }
     else if (e.target.closest('[data-creset]')) { CUR.auto = true; fill(s); setLimit(s); }
