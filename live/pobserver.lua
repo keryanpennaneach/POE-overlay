@@ -50,6 +50,21 @@ local function calculator()
 	local f, base = build.calcsTab:GetMiscCalculator()
 	return function(...) return dmg(f(...)) end, dmg(base)
 end
+-- deux sets d'armes : set d'un emplacement, et set avec lequel un groupe de gemmes tape (1 sauf s'il ne marche qu'avec le 2)
+local SWAP = { "Weapon 1 Swap", "Weapon 2 Swap" }
+local function slotSet(slot) return slot:find(" Swap$") and 2 or slot:find("^Weapon %d$") and 1 or nil end
+local function hasSwap() for _, n in ipairs(SWAP) do local s = build.itemsTab.slots[n]; if s and (s.selItemId or 0) > 0 then return true end end return false end
+local function setOfGroup(g) return build.skillsTab:GetSocketGroupWeaponSet(g) end
+-- dégâts d'un groupe ; s'il ne fait rien avec le set 1 mais tape avec le set 2, il est rangé dans le set 2
+local function groupDps(f, i, swap)
+	local ok, o = pcall(f, { mainSocketGroup = i }, true); local d = ok and o.CombinedDPS or 0
+	local g = build.skillsTab.socketGroupList[i]
+	if swap and d <= 0 and g.set1 ~= false then
+		local ok2, o2 = pcall(f, { mainSocketGroup = i, weaponSet = 2 }, true)
+		if ok2 and (o2.CombinedDPS or 0) > 0 then g.set1 = false; d = o2.CombinedDPS end
+	end
+	return d
+end
 local function gname(g) return g.ovName or (g.gemList[1] and g.gemList[1].nameSpec) end
 
 -- Squire (Knight) : PoB ne le calcule pas. On le décrit comme un compagnon qui porte ses objets et utilise ses gemmes,
@@ -185,6 +200,8 @@ local function doBuild(req)
 	build.buildFlag = true
 	runCallback("OnFrame")
 	local main, all = req.main, nil
+	local swap = hasSwap()
+	if swap and not req.prefs and (build.calcsTab.mainOutput.CombinedDPS or 0) <= 0 and groupDps(calculator(), build.mainSocketGroup, true) > 0 then build.buildFlag = true; runCallback("OnFrame") end
 	-- sort principal : le premier de la liste qui fait des dégâts, sinon celui qui en fait le plus
 	if req.prefs then
 		local calcFunc = calculator()
@@ -197,14 +214,13 @@ local function doBuild(req)
 		-- un sort préféré qui fait des dégâts suffit : inutile de calculer tous les autres
 		local idx = {}; for i, g in ipairs(build.skillsTab.socketGroupList) do local n = gname(g); if n and mine[n] and not idx[n] then idx[n] = i end end
 		for _, p in ipairs(req.prefs) do
-			if idx[p] and not by[p] then local ok, o = pcall(calcFunc, { mainSocketGroup = idx[p] }, true); by[p] = { idx[p], ok and o.CombinedDPS or 0 }; if by[p][2] > 0 then break end end
+			if idx[p] and not by[p] then by[p] = { idx[p], groupDps(calcFunc, idx[p], swap) }; if by[p][2] > 0 then break end end
 		end
 		local found = false; for _, v in pairs(by) do if v[2] > 0 then found = true end end
 		for i, g in ipairs(build.skillsTab.socketGroupList) do
 			local n = gname(g)
 			if not found and n and mine[n] then
-				local ok, o = pcall(calcFunc, { mainSocketGroup = i }, true)
-				local d = ok and o.CombinedDPS or 0
+				local d = groupDps(calcFunc, i, swap)
 				table.insert(all, { n = n, dps = d }); by[n] = { i, d }
 				if d > best and not n:find("^Herald") then best, bestI, main = d, i, n end
 			end
@@ -222,7 +238,14 @@ local function doBuild(req)
 			if m then table.insert(sq.skills, { n = g.ovName, dps = m.CombinedDPS or 0 }); sq.attr = { Str = m.Str, Dex = m.Dex, Int = m.Int } end
 		end end
 	end
-	return { ok = true, base = pick(o), ally = o.ovAlly, squire = sq, allyLost = allyLost, missing = missing, groups = #build.skillsTab.socketGroupList, main = main, all = all }
+	-- texte des nœuds pris : l'overlay en tire ce qui rend une stat inutile (noeuds.js)
+	local tree = {}
+	local seen = {}
+	local function add(n) if n and not seen[n] and n.sd and #n.sd > 0 then seen[n] = true; table.insert(tree, { n = n.dn, l = n.sd }) end end
+	for _, n in pairs(spec.allocNodes) do add(n) end
+	-- un nœud pris mais détaché du reste (un passif manque dans le journal) compte quand même
+	for _, id in ipairs(hashes) do add(spec.nodes[id]) end
+	return { ok = true, base = pick(o), tree = tree, set = setOfGroup(build.skillsTab.socketGroupList[build.mainSocketGroup]), ally = o.ovAlly, squire = sq, allyLost = allyLost, missing = missing, groups = #build.skillsTab.socketGroupList, main = main, all = all }
 end
 
 local doCompare
@@ -271,22 +294,30 @@ function doCompare(req)
 	if not item or not item.base then return { ok = false, err = "objet non reconnu" } end
 	local calcFunc, base = calculator()
 	local ref = req.ref and new("Item"):Item(req.ref); if ref and not ref.base then ref = nil end
-	if ref then base = calcFunc({ repSlotName = req.slot, repItem = ref }, true) end
-	local out = calcFunc({ repSlotName = req.slot, repItem = item }, true)
+	-- arme d'un set : on calcule avec ce set, et avec un sort qui s'en sert (le principal s'il le peut)
+	local L, ws, main = build.skillsTab.socketGroupList, hasSwap() and slotSet(req.slot) or slotSet(req.slot) == 2 and 2 or nil, nil
+	local function o3(t) t.weaponSet = ws; t.mainSocketGroup = t.mainSocketGroup or main; return t end
+	if ws and setOfGroup(L[build.mainSocketGroup]) ~= ws then
+		local try = function(i) local ok, x = pcall(calcFunc, { mainSocketGroup = i, weaponSet = ws, repSlotName = req.slot, repItem = item }, true); return ok and x.CombinedDPS or 0 end
+		local best = try(build.mainSocketGroup); main = best > 0 and build.mainSocketGroup or nil
+		if not main then for i, g in ipairs(L) do if gname(g) and not (g.source or g.sourceItem) and setOfGroup(g) == ws then local d = try(i); if d > best then best, main = d, i end end end end
+	end
+	if ref then base = calcFunc(o3({ repSlotName = req.slot, repItem = ref }), true) elseif ws then base = calcFunc(o3({}), true) end
+	local out = calcFunc(o3({ repSlotName = req.slot, repItem = item }), true)
 	local skills
 	if req.all then
 		skills = {}
 		local want = type(req.all) == "table" and {} or nil; if want then for _, n in ipairs(req.all) do want[n] = true end end
-		for i, g in ipairs(build.skillsTab.socketGroupList) do
+		for i, g in ipairs(L) do
 			local n = gname(g)
-			if n and (not want or want[n]) then
-				local ok1, b = pcall(calcFunc, { mainSocketGroup = i, repSlotName = ref and req.slot or nil, repItem = ref }, true)
-				local ok2, o = pcall(calcFunc, { mainSocketGroup = i, repSlotName = req.slot, repItem = item }, true)
+			if n and (not want or want[n]) and (not ws or i == main or setOfGroup(g) == ws) then
+				local ok1, b = pcall(calcFunc, { mainSocketGroup = i, weaponSet = ws, repSlotName = ref and req.slot or nil, repItem = ref }, true)
+				local ok2, o = pcall(calcFunc, { mainSocketGroup = i, weaponSet = ws, repSlotName = req.slot, repItem = item }, true)
 				if ok1 and ok2 and (b.CombinedDPS or 0) > 0 then table.insert(skills, { n = n, base = b.CombinedDPS, new = o.CombinedDPS or 0 }) end
 			end
 		end
 	end
-	return { ok = true, base = pick(base), new = pick(out), skills = skills }
+	return { ok = true, base = pick(base), new = pick(out), skills = skills, set = ws, with = main and gname(L[main]) or nil }
 end
 
 -- noeuds les plus rentables : chaque noeud atteignable en 1 à 5 points, gain par point
@@ -357,7 +388,7 @@ local function doSupports(req)
 end
 
 -- lecture d'un build exporté (XML) : objets portés, sorts et supports, passifs
-local WSLOT = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt" }
+local WSLOT = { "Weapon 1", "Weapon 2", "Helmet", "Body Armour", "Gloves", "Boots", "Amulet", "Ring 1", "Ring 2", "Belt", "Weapon 1 Swap", "Weapon 2 Swap" }
 local function doImport(req)
 	local function lines(list) local o = {}; for _, ml in ipairs(list or {}) do if not ml.disabled then
 		local l = ml.range and itemLib.applyRange(ml.line, ml.range) or ml.line

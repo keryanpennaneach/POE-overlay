@@ -1,6 +1,6 @@
 // Recherche de prix : du texte copié d'un objet à une recherche du site trade officiel (aucun appel réseau ici)
 const PF = require(require('path').join(__dirname, 'app', 'profil.js'));
-const ECH = require(require('path').join(__dirname, 'app', 'echange.js')), BRUT = require(require('path').join(__dirname, 'app', 'brut.js'));
+const ECH = require(require('path').join(__dirname, 'app', 'echange.js')), BRUT = require(require('path').join(__dirname, 'app', 'brut.js')), ND = require(require('path').join(__dirname, 'app', 'noeuds.js')), MN = require(require('path').join(__dirname, 'app', 'mains.js'));
 const CAT = { Talismans: 'weapon.talisman', Bows: 'weapon.bow', Crossbows: 'weapon.crossbow', Spears: 'weapon.spear', Flails: 'weapon.flail', Quarterstaves: 'weapon.warstaff', Staves: 'weapon.staff', Wands: 'weapon.wand', Sceptres: 'weapon.sceptre', Claws: 'weapon.claw', Daggers: 'weapon.dagger',
   'One Hand Swords': 'weapon.onesword', 'Two Hand Swords': 'weapon.twosword', 'One Hand Axes': 'weapon.oneaxe', 'Two Hand Axes': 'weapon.twoaxe', 'One Hand Maces': 'weapon.onemace', 'Two Hand Maces': 'weapon.twomace',
   Quivers: 'armour.quiver', Shields: 'armour.shield', Bucklers: 'armour.buckler', Foci: 'armour.focus', Helmets: 'armour.helmet', 'Body Armours': 'armour.chest', Gloves: 'armour.gloves', Boots: 'armour.boots', Amulets: 'accessory.amulet', Rings: 'accessory.ring', Belts: 'accessory.belt', Jewels: 'jewel' };
@@ -108,7 +108,7 @@ function url(league, o, off) {
 const SCAT = { casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
 const STAT = PF.STAT;
 // catégorie du site pour un emplacement ; l'arme et la main secondaire viennent du profil du build, jamais supposées
-const catOf = (slot, P) => slot === 'arme' ? CAT[(P || {}).arme] : slot === 'carquois' ? CAT[(P || {}).off] : SCAT[slot];
+const catOf = (slot0, P, slot = MN.b0(slot0)) => slot === 'arme' ? CAT[(P || {}).arme] : slot === 'carquois' ? CAT[(P || {}).off] : SCAT[slot];
 function wornStats(text) {
   const o = {}; for (const raw of String(text || '').split(/\r?\n/)) { const l = plain(raw.trim()); for (const k in STAT) { const m = STAT[k][5].exec(l); if (!m) continue; o[k] = (o[k] || 0) + (STAT[k][0].includes('# to # ') ? (+m[1] + +m[2]) / 2 : k === 'res' ? +m[1] * (m[3] ? 3 : m[4] ? 2 : 1) : +m[1]); }
     const s = /^([\d.]+)% increased Movement Speed$/i.exec(l); if (s) o.ms = (o.ms || 0) + +s[1]; }
@@ -132,7 +132,7 @@ function upgrade(slot, text, C, map, cats) {
   text = text && BRUT.raw(text);
   const E = C.ech, K = E ? E.keep.filter(x => map[ECH.SITE[x.k]]) : [], min = (id, v) => ({ id, value: { min: Math.ceil(v) } });
   const slim = C.slim || 0;
-  const P = C.prof || {}, cls = slot === 'arme' ? P.arme : slot === 'carquois' ? P.off : '', SLC = catOf(slot, P); if (!SLC) return { err: cls === 'none' ? 'rien' : 'choix' };
+  slot = MN.b0(slot); const P = C.prof || {}, cls = slot === 'arme' ? P.arme : slot === 'carquois' ? P.off : '', SLC = catOf(slot, P); if (!SLC) return { err: cls === 'none' ? 'rien' : 'choix' };
   const weap = /^weapon/.test(SLC), cast = weap && PF.CASTER.test(cls), lv = Math.max(1, C.lv || 1), EX = text ? extras(text) : null, req = { lvl: { max: lv } };
   // attributs : seulement là où les bases en demandent, et les plus bas du perso, les seuls qui bloquent vraiment
   const armour = ARMOUR.test(SLC), low = C.attr ? [['S', 'str'], ['D', 'dex'], ['I', 'int']].filter(([k]) => C.attr[k] != null && C.attr[k] < 2 * lv + 10).sort((a, b) => C.attr[a[0]] - C.attr[b[0]]) : [];
@@ -153,21 +153,22 @@ function upgrade(slot, text, C, map, cats) {
   // plus la résistance la plus basse APRÈS l'échange (ou le total si elles se valent)
   const lag = E && E.low && Math.min(...ECH.EL.filter(k => k !== E.low).map(k => E.after[k])) - E.after[E.low] >= 10;
   if (K.length || (lag && !weap && !/^(carquois|amulette)$/.test(slot))) {
-    const ms = slot === 'bottes' && map['pseudo|#% increased movement speed'], n = KMAX[slim] - (ms ? 1 : 0), dk = L.find(k => W[k] && !['life', 'res', 'chaos', 'spirit', 'mana'].includes(k));
+    const ms = slot === 'bottes' && map['pseudo|#% increased movement speed'], n = KMAX[slim] - (ms ? 1 : 0), dk = L.find(k => W[k] && !['life', 'es', 'res', 'chaos', 'spirit', 'mana'].includes(k));
     const kept = K.slice(0, Math.max(1, n - 1 - (dk && n > 3 ? 1 : 0))), of = k => (kept.find(x => x.k === k) || { min: 0 }).min, sum = ECH.EL.reduce((a, k) => a + Math.max(0, E.G[k]), 0);
-    const lo = E.low, two = lag, up = 8 + 0.3 * lv, lk = map[STAT.life[0]], tot = map[STAT.res[0]], lid = lo && map[ECH.SITE[lo]];
+    const lo = E.low, two = lag, up = 8 + 0.3 * lv, lf = ND.isDead(P.N, 'life') ? 'es' : 'life', lk = map[STAT[lf][0]], tot = map[STAT.res[0]], lid = lo && map[ECH.SITE[lo]];
     const ask = (f, one) => { const M = {}, N = n + (ms ? 1 : 0), put = (id, v) => { if (id && (M[id] != null || Object.keys(M).length < N)) M[id] = Math.max(M[id] || 0, v); };
       if (ms) put(ms, W.ms || 10); for (const x of kept) put(map[ECH.SITE[x.k]], x.min);
       // ce qui rend la pièce meilleure : la résistance qui manque, sinon de la vie ; puis la vie et la ligne de dégâts qu'elle avait
-      if (lo) one && lid ? put(lid, of(lo) + up * f) : put(tot, sum + up * f); else put(lk, Math.max((W.life || 0) + 1, f * lv * 0.5));
+      if (lo) one && lid ? put(lid, of(lo) + up * f) : put(tot, sum + up * f); else put(lk, Math.max((W[lf] || 0) + 1, f * lv * 0.5));
       if (slot === 'amulette' && !dk && f >= 1 && /^(proj|melee|slvl|mlvl)$/.test(L[0])) put(map[STAT[L[0]][0]], 1);
-      if (dk) put(map[STAT[dk][0]], W[dk] * (f >= 1 ? 1 : 0.7)); if (W.life) put(lk, W.life * (f >= 1 ? 1 : 0.8));
+      if (dk) put(map[STAT[dk][0]], W[dk] * (f >= 1 ? 1 : 0.7)); if (W[lf]) put(lk, W[lf] * (f >= 1 ? 1 : 0.8));
       return Object.entries(M).map(([id, v]) => min(id, v)); };
-    return { lv, have, keep: kept, drop: K.slice(kept.length), qs: [[1, two], [0.4, two], [0.1, false]].map(([f, one]) => ({ q: mk({}, [{ type: 'and', filters: ask(f, one) }]), txt: lo ? 'avec plus de ' + (one ? 'résistance ' + ECH.FR[lo].toLowerCase() : 'résistances') : 'avec plus de vie' })) };
+    return { lv, have, keep: kept, drop: K.slice(kept.length), qs: [[1, two], [0.4, two], [0.1, false]].map(([f, one]) => ({ q: mk({}, [{ type: 'and', filters: ask(f, one) }]), txt: lo ? 'avec plus de ' + (one ? 'résistance ' + ECH.FR[lo].toLowerCase() : 'résistances') : lf === 'es' ? 'avec plus de bouclier d\'énergie' : 'avec plus de vie' })) };
   }
   // bottes : jamais plus lentes que les tiennes, avec plus de vie et de résistances (des minimums simples, moins chers pour le site)
   if (slot === 'bottes') {
-    const ids = { ms: map['pseudo|#% increased movement speed'], life: map[STAT.life[0]], res: map[STAT.res[0]] }, M = [{ ms: W.ms || 10, life: Math.max((W.life || 0) * 1.1, lv * 0.5), res: Math.max((W.res || 0) * 1.1, 8 + lv * 0.3) }, { ms: W.ms || 10, life: (W.life || 0) + 1, res: (W.res || 0) + 1 }];
+    const lf = ND.isDead(P.N, 'life') ? 'es' : 'life';
+    const ids = { ms: map['pseudo|#% increased movement speed'], life: map[STAT[lf][0]], res: map[STAT.res[0]] }, M = [{ ms: W.ms || 10, life: Math.max((W[lf] || 0) * 1.1, lv * 0.5), res: Math.max((W.res || 0) * 1.1, 8 + lv * 0.3) }, { ms: W.ms || 10, life: (W[lf] || 0) + 1, res: (W.res || 0) + 1 }];
     return { lv, have, qs: M.map(m => ({ q: mk({}, [{ type: 'and', filters: Object.keys(m).filter(k => ids[k]).map(k => ({ id: ids[k], value: { min: Math.ceil(m[k]) } })) }]), txt: '' })) };
   }
   const rid = E && E.low && ECH.EL.some(k => E.after[k] >= ECH.CAP) && map[ECH.SITE[E.low]];

@@ -104,6 +104,11 @@ app.whenReady().then(async () => {
   clipboard.writeText(bottes('Essai Deux', 45));
   if (await attendre('la comparaison du deuxième objet', () => js(jeu, `/Essai Deux/.test(document.body.innerText)`))) vus.push('comparaison');
 
+  // L'arbre : « Immune to Chaos Damage » vaut 100 %, une immunité au poison non, et rien ne reste sans le nœud. Deux armes à une main : les deux places sont comparées.
+  const regles = await js(jeu, `(() => { const N = window.NOEUDS, M = window.MAINS, r = N.read([{ n: 'A', l: ['Maximum Life is 1', 'Immune to Chaos Damage and Bleeding'] }]), p = N.read([{ n: 'B', l: ['Immune to Poison'] }]), d = 'Item Class: Daggers\\nRarity: Rare\\nUn\\nGlass Shank', i = { arme: d, carquois: d };
+    return [N.res({ ChaosResist: 20, N: r }, 'chaos') === 100, !!N.isDead(r, 'life'), !N.isDead(r, 'fire'), !N.isDead(p, 'chaos'), N.read([]) === null, M.slots(i, 'Daggers', 1).join() === 'arme,carquois', M.slots(i, 'Bows', 1).join() === 'arme']; })()`).catch(e => String(e));
+  if (Array.isArray(regles) && regles.every(Boolean)) vus.push('arbre et deux armes'); else erreurs.add('règles de l\'arbre ou des deux armes : ' + JSON.stringify(regles));
+
   // La fenêtre cachée a d'anciennes données (sans ces bottes) : elle ne doit pas relancer les calculs à la place de celle du jeu.
   const calculs = () => fs.readFileSync(path.join(TMP, 'debug.txt'), 'utf8').split('calcul demandé').length - 1;
   await pause(6000);

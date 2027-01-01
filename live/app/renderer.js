@@ -101,7 +101,7 @@ document.addEventListener('click', e => { const g = e.target.closest('[data-gl]'
 // petites pastilles : résistance trop basse, prochain passif, achat du moment
 function glancePills(s, info) {
   const B = s.pob && s.pob.base, z = info && info.zone, out = [];
-  if (B && z && z.b && !bossSeen(s, z)) { const tip = bossTip(z.b); EL.filter(([, re]) => re.test(tip)).forEach(([k, , n, key]) => { const v = Math.round(B[key] || 0), cap = k === 'chaos' ? 30 : 75; if (v < cap - 15) out.push(`<span class="pl bad">⚠ Rés. ${n} <b>${v} %</b> / ${cap}</span>`); }); }
+  if (B && z && z.b && !bossSeen(s, z)) { const tip = bossTip(z.b); EL.filter(([, re]) => re.test(tip)).forEach(([k, , n, key]) => { const v = window.NOEUDS.res(B, k), cap = k === 'chaos' ? 30 : 75; if (v < cap - 15) out.push(`<span class="pl bad">⚠ Rés. ${n} <b>${v} %</b> / ${cap}</span>`); }); }
   const N = s.pobNodes, n = N && ((N.guide || [])[0] || (N.dps || [])[0]);
   if (n) out.push(`<span class="pl">Passif : <b>${esc(n.name)}</b>${n.dps > 0.5 ? ` <em>+${n.dps.toFixed(0)} % dégâts</em>` : n.ehp > 0.5 ? ` <em>+${n.ehp.toFixed(0)} % survie</em>` : ''}</span>`);
   return out.length ? `<div class="pls">${out.join('')}</div>` : '';
@@ -190,7 +190,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-setb
 const EL = [['fire', /feu|brûl|ignite|lave|flamme/i, 'feu', 'FireResist'], ['cold', /froid|glace|gel/i, 'froid', 'ColdResist'], ['light', /foudre|éclair|électr/i, 'foudre', 'LightningResist'], ['chaos', /chaos|poison/i, 'chaos', 'ChaosResist']];
 function bossRes(s, tip) {
   const B = s.pob && s.pob.base; if (!B || !tip) return '';
-  return EL.filter(([, re]) => re.test(tip)).map(([k, , n, key]) => { const v = Math.round(B[key] || 0), cap = k === 'chaos' ? 30 : 75; return v < cap - 15 ? `<div class="bres">⚠ Ta rés. ${n} : ${v} % (vise ${cap} %)${k !== 'chaos' ? ' · échange un anneau si tu peux' : ''}</div>` : ''; }).join('');
+  return EL.filter(([, re]) => re.test(tip)).map(([k, , n, key]) => { const v = window.NOEUDS.res(B, k), cap = k === 'chaos' ? 30 : 75; return v < cap - 15 ? `<div class="bres">⚠ Ta rés. ${n} : ${v} % (vise ${cap} %)${k !== 'chaos' ? ' · échange un anneau si tu peux' : ''}</div>` : ''; }).join('');
 }
 const ORDER = ['zone', 'acte', 'gemmes', 'stuff', 'stats'];
 function showTab(t) {
@@ -410,15 +410,15 @@ function renderStats(s) {
   return h;
 }
 // pénalité de résistance élémentaire : -10 % par acte (acte 2 = -10 … acte 6 = -50), -60 % en maps. Le chaos n'est pas touché.
-let lastAct = 1;
+// Elle suit l'acte le plus avancé que le perso a atteint, pas la zone où il marche : revenir en arrière ne change pas ses résistances.
+const actOf = {}; ACTS.forEach(a => { for (const z of [a.town, ...a.zones.map(x => x.z)]) { const k = norm(z); actOf[k] = Math.min(actOf[k] || 99, a.n); } });
 function resPen(s) {
-  if ((s.areaLevel || 1) >= 65) return -60;
-  const here = norm(s.zone || ''); let act = 0; ACTS.forEach(a => a.zones.forEach(z => { if (norm(z.z) === here) act = a.n; }));
-  if (act) lastAct = act; else act = lastAct; // en ville ou zone inconnue : dernier acte vu
+  if (Math.max(s.top || 0, s.areaLevel || 1) >= 65) return -60;
+  const act = Math.max(1, ...[...(s.zones || []), s.zone || ''].map(z => actOf[norm(z)] || 0));
   return -10 * (Math.min(6, act) - 1);
 }
 // ---- Path of Building : on décrit ton perso (stuff épinglé, setup de gemmes, quêtes) au moteur de calcul ----
-const POBS = { arme: 'Weapon 1', carquois: 'Weapon 2', casque: 'Helmet', torse: 'Body Armour', gants: 'Gloves', bottes: 'Boots', amulette: 'Amulet', anneau1: 'Ring 1', anneau2: 'Ring 2', ceinture: 'Belt' };
+const POBS = { arme: 'Weapon 1', carquois: 'Weapon 2', arme2: 'Weapon 1 Swap', carquois2: 'Weapon 2 Swap', casque: 'Helmet', torse: 'Body Armour', gants: 'Gloves', bottes: 'Boots', amulette: 'Amulet', anneau1: 'Ring 1', anneau2: 'Ring 2', ceinture: 'Belt' };
 // sort de packs et sort de boss : choisis par la personne (Gemmes), sinon ceux du guide à ce niveau ; sans guide, le moteur prend le plus fort
 function roleOf(s, lv, role) {
   const S = s.setup || {}, names = Object.keys(S), mine = names.find(n => S[n][role === 'boss' ? 'boss' : 'main']); if (mine) return { n: mine };
@@ -564,7 +564,7 @@ function pobCard(s, li, nw) {
   const row = (lbl, d, u, extra, dec, inv) => Math.abs(d) < (dec ? 0.05 : 0.5) ? '' : `<div class="cr ${(inv ? -d : d) > 0 ? 'p' : 'm'}"><span>${lbl}</span><b>${sg(d, u, dec)}</b>${extra ? `<small>${extra}</small>` : ''}</div>`;
   const D = k => (n[k] || 0) - (b[k] || 0);
   const tile = (lbl, d, sub) => `<div class="gt ${d > 0.05 ? 'p' : d < -0.05 ? 'm' : ''}"><small>${lbl}</small><b>${d > 0 ? '+' : ''}${d.toFixed(1)} %</b>${sub ? `<span>${sub}</span>` : ''}</div>`;
-  const CH = [['Life', 'Vie'], ['EnergyShield', 'ES'], ['Evasion', 'Évasion'], ['Armour', 'Armure'], ['FireResist', 'Rés. feu', '%'], ['ColdResist', 'Rés. froid', '%'], ['LightningResist', 'Rés. foudre', '%'], ['ChaosResist', 'Rés. chaos', '%'], ['Dex', 'Dex'], ['Str', 'Force'], ['Int', 'Int'], ['Mana', 'Mana'], ['Spirit', 'Spirit']];
+  const CH = [['Life', 'Vie'], ['EnergyShield', 'ES'], ['Evasion', 'Évasion'], ['Armour', 'Armure'], ['FireResist', 'Rés. feu', '%'], ['ColdResist', 'Rés. froid', '%'], ['LightningResist', 'Rés. foudre', '%'], ['ChaosResist', 'Rés. chaos', '%'], ['Dex', 'Dex'], ['Str', 'Force'], ['Int', 'Int'], ['Mana', 'Mana'], ['Spirit', 'Spirit']].filter(deadKey(b));
   const chips = CH.map(([k, l, u]) => { const d = Math.round(D(k)); return d ? `<span class="${d > 0 ? 'p' : 'm'}">${d > 0 ? '+' : ''}${d}${u || ''} ${l}</span>` : ''; }).join('');
   const body = `<div class="gtiles">${tile('Dégâts', x.dps, `${Math.round(b.CombinedDPS || 0)} → ${Math.round(n.CombinedDPS || 0)}`)}${tile('Survie', x.ehp, '')}</div>${chips ? `<div class="gchips">${chips}</div>` : ''}`;
   let r = row('Dégâts (DPS)', x.dps, ' %', `${Math.round(b.CombinedDPS || 0)} → ${Math.round(n.CombinedDPS || 0)}`, 1)
@@ -574,13 +574,13 @@ function pobCard(s, li, nw) {
     + row('Force', D('Str'), '') + row('Dextérité', D('Dex'), '') + row('Intelligence', D('Int'), '') + row('Mana', D('Mana'), '') + row('Spirit', D('Spirit'), '');
   const warn = ['Str', 'Dex', 'Int'].filter(k => (n['Req' + k] || 0) - (n[k] || 0) > Math.max(0, (b['Req' + k] || 0) - (b[k] || 0))).map(k => `il manque ${(n['Req' + k] || 0) - (n[k] || 0)} ${{ Str: 'Force', Dex: 'Dex', Int: 'Int' }[k]}`);
   const SL = { 'Weapon 1': 'arc', 'Weapon 2': 'carquois', 'Helmet': 'casque', 'Body Armour': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Amulet': 'amulette', 'Ring 1': 'anneau 1', 'Ring 2': 'anneau 2', 'Belt': 'ceinture' };
-  const SN = { 'Weapon 1': 'arme', 'Weapon 2': 'carquois', 'Helmet': 'casque', 'Body Armour': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Amulet': 'amulette', 'Ring 1': 'anneau1', 'Ring 2': 'anneau2', 'Belt': 'ceinture' };
-  nameSlots(s, li.text); SL['Weapon 1'] = SLOTN.arme; SL['Weapon 2'] = SLOTN.carquois;
+  const SN = { 'Weapon 1': 'arme', 'Weapon 2': 'carquois', 'Weapon 1 Swap': 'arme2', 'Weapon 2 Swap': 'carquois2', 'Helmet': 'casque', 'Body Armour': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Amulet': 'amulette', 'Ring 1': 'anneau1', 'Ring 2': 'anneau2', 'Belt': 'ceinture' };
+  nameSlots(s, li.text); SL['Weapon 1'] = SLOTN.arme; SL['Weapon 2'] = SLOTN.carquois; SL['Weapon 1 Swap'] = SLOTN.arme2; SL['Weapon 2 Swap'] = SLOTN.carquois2;
   for (const k in SN) SL['SQ ' + k] = 'Squire, ' + SL[k]; for (const k of Object.keys(SN)) SN['SQ ' + k] = 'sq_' + SN[k];
   const scN = scoreOf(li.text, sqNote(s, SN[x.slot])), scC = scoreOf(itOf(s, SN[x.slot]), sqNote(s, SN[x.slot]));
   const note = scN ? `<span class="gnote ${scN.v > (scC ? scC.v : 0) ? 'p' : 'm'}">${scC ? scC.v + ' → ' : ''}${scN.v}<small>/100</small></span>` : '';
   r = body;
-  return `<div class="ch2 ${v[0]}"><b>${v[1]}</b><span>vs ${SL[x.slot] || x.slot}</span></div><div class="cn gname">${esc(nw.name)}${note}</div>${r || '<div class="cr"><span>Aucune stat ne change</span></div>'}${warn.map(w => `<div class="cw">⚠ ${esc(w)}</div>`).join('')}${skillLine(s, x, s.charLevel || 1)}${adviceHtml(s, li, x, v[0])}${tierList(li.text)}`;
+  return `<div class="ch2 ${v[0]}"><b>${v[1]}</b><span>vs ${SL[x.slot] || x.slot}</span></div><div class="cn gname">${esc(nw.name)}${note}</div>${r || '<div class="cr"><span>Aucune stat ne change</span></div>'}${warn.map(w => `<div class="cw">⚠ ${esc(w)}</div>`).join('')}${skillLine(s, x, s.charLevel || 1)}${otherSlots(ev)}${adviceHtml(s, li, x, v[0])}${tierList(li.text)}`;
 }
 function orderGems(list) {
   const sorted = [...list].sort((a, b) => a[0] - b[0] || (a[2] === 'S') - (b[2] === 'S'));
@@ -596,7 +596,7 @@ function orderGems(list) {
 }
 function renderStuff(s, lv) {
   const { parseItem, SLOTS, TREE_ATTR, BASE, QUEST_RES, sumR } = window.ITEMS;
-  const items = {}; for (const [k, t] of Object.entries(s.items || {})) items[k] = parseItem(t);
+  const items = {}; for (const [k, t] of Object.entries(window.MAINS.worn(s.items, 1))) items[k] = parseItem(t);
   const gems = Object.values(s.gems || {}).map(parseItem);
   const tree = { S: 0, D: 0, I: 0, '?': 0 };
   TREE_ATTR.forEach(([l, a, v]) => { if (l <= lv) tree[a] += v; });
@@ -628,8 +628,8 @@ function renderStuff(s, lv) {
   $('cmp').hidden = true;
   if (li && li.compare && Date.now() - li.at < 600000) $H('cmp').html = compareCard(s, lv, items, li, res, base), $('cmp').hidden = false;
   if (li && li.craft && window.CRAFTUI) L += window.CRAFTUI.live(s, true);
-  if (li && li.compare && Date.now() - li.at < 600000) { const nw = parseItem(li.text); L += `<div class="pinbar">Nouvel objet copié : <b>${esc(nw.name)}</b> · <kbd>1</kbd> pour remplacer${nw.cls === 'Rings' ? ` · <kbd>4</kbd> anneau 2` : ''}</div>`; }
-  else if (li && li.pinned && Date.now() - li.at < 8000) L += `<div class="pinbar">✓ ${li.same ? 'Déjà épinglé' : 'Épinglé'} : <b>${esc(parseItem(li.text).name)}</b></div>`;
+  if (li && li.compare && Date.now() - li.at < 600000) { const nw = parseItem(li.text); L += `<div class="pinbar">Nouvel objet copié : <b>${esc(nw.name)}</b> · <kbd>1</kbd> pour remplacer${nw.cls === 'Rings' ? ' · <kbd>4</kbd> anneau 2' : canOff(s, nw.cls) ? ' · <kbd>4</kbd> main secondaire' : ''}${s.wset === 2 && window.MAINS.hand(CLS2SLOT[nw.cls]) ? ' · set 2' : ''}</div>`; }
+  else if (li && li.pinned && Date.now() - li.at < 8000) L += `<div class="pinbar">✓ ${li.same ? 'Déjà épinglé' : 'Épinglé'} : <b>${esc(parseItem(li.text).name)}</b>${window.MAINS.hand(li.slot) ? ` · ${window.MAINS.b0(li.slot) === 'arme' ? 'main principale' : 'main secondaire'}${window.MAINS.setOf(li.slot) === 2 ? ', set 2' : ''}` : ''}</div>`;
   L += `<div class="doll">${cells.join('')}</div>`;
   L += '<div class="stats"><div class="col"><h3>Résistances' + (pen ? ` <small class="pen">pénalité ${pen} %</small>` : '') + '</h3>' + RS.map(([k, n, c]) => `<div class="rb"><span>${n}</span><div class="bar2"><i style="width:${Math.min(100, Math.max(0, res[k]) / 75 * 100)}%;background:${c}"></i></div><b style="color:${res[k] >= 75 ? c : '#eaf8fc'}">${res[k]}%</b></div>`).join('') + '</div>';
   L += '<div class="col"><h3>Attributs</h3>' + ATT.map(([k, n, c]) => { const bad = need[k] > tot[k]; return `<div class="ab"><span style="color:${c}">${n}</span><b class="${bad ? 'ko' : ''}">${tot[k]}</b><small>${need[k] ? (bad ? '✗ gemmes ' : '✓ gemmes ') + need[k] : ''}</small></div>`; }).join('') + (tree['?'] && !s.baseAttr ? `<small class="hint">+${tree['?']} au choix (arbre)</small>` : '') + '</div></div>';
@@ -690,11 +690,22 @@ for (const c of ['Wands','Sceptres','Staves','Quarterstaves','Spears','Flails','
 for (const c of ['Foci','Shields','Bucklers']) { SLOTC[c] = ['carquois']; CLS2SLOT[c] = 'carquois'; }
 // nom français de l'arme portée, pour les phrases
 const WN = { Bows: ['arc', 'ton'], Crossbows: ['arbalète', 'ton'], Wands: ['baguette', 'ta'], Sceptres: ['sceptre', 'ton'], Staves: ['bâton', 'ton'], Quarterstaves: ['bâton', 'ton'], Spears: ['lance', 'ta'], Flails: ['fléau', 'ton'], Talismans: ['talisman', 'ton'], Daggers: ['dague', 'ta'], Claws: ['griffe', 'ta'], Foci: ['focus', 'ton'], Shields: ['bouclier', 'ton'], Bucklers: ['bouclier', 'ton'], Quivers: ['carquois', 'ton'] };
+// une arme de ce type peut-elle aller dans la main secondaire ?
+const canOff = (s, c) => window.MAINS.isW(c) && window.MAINS.offs('One Hand Swords', ((((s.pob || {}).base) || {}).N || {}).gb).includes(c);
+// lignes de stats que l'arbre rend inutiles (noeuds.js) : on ne les montre pas dans une comparaison
+const DKEY = { Life: 'life', FireResist: 'fire', ColdResist: 'cold', LightningResist: 'light', ChaosResist: 'chaos', Mana: 'mana', Spirit: 'spirit' }, deadKey = b => ([k]) => !window.NOEUDS.isDead(b && b.N, DKEY[k]);
+// plusieurs pièces du même type portées (deux armes, deux sets, deux anneaux) : ce que donne l'objet face à chacune des autres
+function otherSlots(ev, btn) {
+  const L = ev.slice(1).filter(y => !/^SQ/.test(y.slot)); if (!L.length || /^SQ/.test(ev[0].slot)) return ''; const f = v => `${v > 0 ? '+' : ''}${v.toFixed(0)} %`;
+  const nm = y => { const t = (S0.items || {})[SLOTN2[y.slot]]; return t ? `${esc(window.ITEMS.parseItem(t).name)} (${SLOTN[SLOTN2[y.slot]]})` : SLOTN[SLOTN2[y.slot]]; };
+  return `<div class="oslots">${L.map(y => `<p>Face à <b>${nm(y)}</b> : ${f(y.dps)} dégâts${y.with ? ` (${esc(y.with)})` : ''}, ${f(y.ehp)} survie${btn ? ` <button class="ghost" data-pk="equip" data-arg="${SLOTN2[y.slot]}">Équiper là</button>` : ''}</p>`).join('')}</div>`;
+}
 function nameSlots(s, t) {
+  for (const k of ['arme2', 'carquois2']) { const c = window.MAINS.clsOf((s.items || {})[k]), w = (WN[c] || (/Mace/.test(c) ? ['masse', 'ta'] : /Sword/.test(c) ? ['épée', 'ton'] : /Axe/.test(c) ? ['hache', 'ta'] : ['arme', 'ton'])); const e = k === 'carquois2' && window.MAINS.isW(c) ? ', main secondaire' : ''; SLOTN[k] = `${w[0]} du set 2${e}`; SLW[k] = `${w[1]} ${w[0]} du set 2${e}`; }
   for (const k of ['arme', 'carquois']) {
     const c = x => ((x || '').match(/^Item Class: (.+)$/m) || [])[1], n = (SLOTC[(c(t) || '').trim()] || [])[0] === k ? t : '', cls = (c((s.items || {})[k]) || c(n) || '').trim();
     const w = WN[cls] || (/Mace/.test(cls) ? ['masse', 'ta'] : /Sword/.test(cls) ? ['épée', 'ton'] : /Axe/.test(cls) ? ['hache', 'ta'] : k === 'arme' ? ['arme', 'ton'] : profNow(s).off === 'Quivers' ? ['carquois', 'ton'] : ['main secondaire', 'ta']);
-    SLOTN[k] = w[0]; SLW[k] = w[1] + ' ' + w[0];
+    const e = k === 'carquois' && window.MAINS.isW(cls) ? ' de la main secondaire' : ''; SLOTN[k] = w[0] + e; SLW[k] = w[1] + ' ' + w[0] + e;
   }
 }
 const sqNote = (s, sl) => /^sq_/.test(sl || '') ? { ...s, noteCode: 'AmP' } : s;
@@ -742,7 +753,7 @@ function adviceOf(s, li, o) {
 }
 function peekCard(s, li) {
   const t = li.text, it = window.ITEMS.parseItem(t), rar = (t.match(/^Rarity: (\w+)/m) || [])[1] || 'Normal', cls = it.cls || '';
-  const slot = CLS2SLOT[cls], worn = slot ? (slot === 'anneau1' ? [s.items.anneau1, s.items.anneau2] : [s.items[slot]]) : [], same = worn.includes(t) || !!window.ALLY && Object.values(window.ALLY.st(s).items).includes(t), empty = slot && worn.some(x => !x);
+  const slot = CLS2SLOT[cls], worn = slot ? (slot === 'anneau1' ? [s.items.anneau1, s.items.anneau2] : window.MAINS.hand(slot) ? window.MAINS.slots(s.items, cls, s.wset, ((((s.pob || {}).base) || {}).N || {}).gb).map(k => s.items[k]) : [s.items[slot]]) : [], same = worn.includes(t) || !!window.ALLY && Object.values(window.ALLY.st(s).items).includes(t), empty = slot && worn.some(x => !x);
   const pr = li.price, fmt = v => v >= 1 ? v.toFixed(v >= 10 ? 0 : 1) : v.toFixed(2);
   let info = [], est = '';
   if (pr && pr.kind === 'ok') est = `${pr.div >= 0.5 ? `<b>${fmt(pr.div)} div</b> · ` : ''}${fmt(pr.chaos)} chaos${pr.stack > 1 ? ` (×${pr.stack} = ${fmt(pr.chaos * pr.stack)})` : ''} <small>poe.ninja</small>`;
@@ -753,15 +764,15 @@ function peekCard(s, li) {
   const pxs = `<div class="pxs"><div><span>Prix estimé</span><p>${est || `<small>${rar === 'Rare' || rar === 'Magic' || rar === 'Normal' ? 'aucun pour un objet ' + { Rare: 'rare', Magic: 'magique', Normal: 'normal' }[rar] : 'inconnu de poe.ninja'}</small>`}</p></div><div><span>Prix du marché</span><p>${se}</p></div></div>`;
   const wikiName = rar === 'Unique' || rar === 'Currency' || /Gem|Currency|Stackable|Omen|Rune|Essence/.test(cls) || !it.base ? it.name : it.base;
   const btn = (a, l, arg) => `<button data-pk="${a}"${arg ? ` data-arg="${esc(arg)}"` : ''}>${l}</button>`;
-  const btns = [slot && !same ? btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper') : '', slot === 'anneau1' && !same ? btn('equip2', 'Anneau 2') : '', slot && !same && window.ALLY && window.ALLY.can(s, t) ? btn('squire', 'Donner au Squire') : '', slot && !same ? btn('compare', 'Comparer en détail') : '', slot && /^(Normal|Magic|Rare)$/.test(rar) && !isUnid(t) && !/^Corrupted$/m.test(t) ? btn('craft', li.craft ? 'Craft suivi ✓' : 'Craft en cours <kbd>*</kbd>') : '', canS ? btn('market', li.mkt ? 'Relâche Alt : le marché s\'ouvre' : 'Ouvrir le marché <kbd>4</kbd>') : '', wikiName ? btn('url', 'Wiki', 'https://poe2db.tw/us/' + encodeURIComponent(wikiName.replace(/ /g, '_'))) : '', btn('close', '✕')].join('');
+  const btns = [slot && !same ? btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : s.wset === 2 && window.MAINS.hand(slot) ? 'Équiper (set 2)' : 'Équiper') : '', slot === 'anneau1' && !same ? btn('equip2', 'Anneau 2') : canOff(s, cls) && !same ? btn('equip2', 'Main secondaire') : '', slot && !same && window.ALLY && window.ALLY.can(s, t) ? btn('squire', 'Donner au Squire') : '', slot && !same ? btn('compare', 'Comparer en détail') : '', slot && /^(Normal|Magic|Rare)$/.test(rar) && !isUnid(t) && !/^Corrupted$/m.test(t) ? btn('craft', li.craft ? 'Craft suivi ✓' : 'Craft en cours <kbd>*</kbd>') : '', canS ? btn('market', li.mkt ? 'Relâche Alt : le marché s\'ouvre' : 'Ouvrir le marché <kbd>4</kbd>') : '', wikiName ? btn('url', 'Wiki', 'https://poe2db.tw/us/' + encodeURIComponent(wikiName.replace(/ /g, '_'))) : '', btn('close', '✕')].join('');
   return `<div class="pk"><header class="${RAR[rar] || ''}"><b>${esc(it.name)}</b>${it.base && it.base !== it.name ? `<span>${esc(it.base)}</span>` : ''}<small>${esc(cls)}</small></header>${window.CONSEIL.html(av)}${info.map(x => `<p>${x}</p>`).join('')}${pxs}<div class="pkb">${btns}</div></div>`;
 }
 function cmpPopCard(s, li) {
   const { parseItem } = window.ITEMS, items = {}; for (const [k, t] of Object.entries(s.items || {})) items[k] = parseItem(t);
   const it = parseItem(li.text), slot = CLS2SLOT[it.cls];
-  const btn = (a, l, c) => `<button data-pk="${a}" class="${c || ''}">${l}</button>`;
+  const btn = (a, l, c, g) => `<button data-pk="${a}"${g ? ` data-arg="${g}"` : ''} class="${c || ''}">${l}</button>`, bs = li.pob && li.pob.length && window.MAINS.hand(slot) ? SLOTN2[bestSlot(li).slot] : '';
   const done = li.pinned ? '<div class="pkv go">✓ Équipé</div>' : '';
-  return `<div class="pk pkc"><header><b>Comparaison</b><small>${esc(it.name)} · ${esc(it.base || it.cls)}</small></header>${done}${appCompare(s, items, li, s.charLevel || 1)}<div class="pkb">${li.pinned ? '' : btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper', 'main') + (slot === 'anneau1' ? btn('equip2', 'Anneau 2') : '') + (window.ALLY && window.ALLY.can(s, li.text) ? btn('squire', 'Donner au Squire') : '')}${btn('close', 'Fermer')}</div></div>`;
+  return `<div class="pk pkc"><header><b>Comparaison</b><small>${esc(it.name)} · ${esc(it.base || it.cls)}</small></header>${done}${appCompare(s, items, li, s.charLevel || 1)}<div class="pkb">${li.pinned ? '' : btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : bs && !/^sq_/.test(bs) && li.pob.length > 1 ? `Équiper à la place de ${SLW[bs]}` : 'Équiper', 'main', /^sq_/.test(bs) ? '' : bs) + (slot === 'anneau1' ? btn('equip2', 'Anneau 2') : canOff(s, it.cls) && bs !== 'carquois' ? btn('equip2', 'Main secondaire') : '') + (window.ALLY && window.ALLY.can(s, li.text) ? btn('squire', 'Donner au Squire') : '')}${btn('close', 'Fermer')}</div></div>`;
 }
 let peekK = '', peekSent = '';
 const peekMeasure = () => { const root = document.getElementById('peekRoot'); if (!root || !peekK || !root.firstChild) return; const h = root.scrollHeight, m = h + '|' + peekK; if (m === peekSent) return; peekSent = m; window.ov.peekSize && window.ov.peekSize(h, peekK); };
@@ -786,7 +797,7 @@ window.FILTUI && !PEEK && window.FILTUI.onChange(() => { if (S0 && S0.keys) rend
 window.BUILDUI && window.BUILDUI.onNew(() => { window.__bId = null; if (!S0 || !S0.keys) return; applyBuild(S0.build, S0.charLevel); if (!PEEK) render(S0); });
 // autre arme (build, palier ou perso changé) : les filtres du marché dans l'appli suivent aussi
 let weapSeen = '';
-window.ov.onState(st => { window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st);
+window.ov.onState(st => { window.OV_N = ((st.pob || {}).base || {}).N || null; window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st);
   const P = window.OV_PROF || {}, k = [st.charName, st.build, P.arme, P.off, P.kind, P.el].join('|'); if (weapSeen && k !== weapSeen && META && TV['type_filters.category']) fillFromSlot(appSel, st); weapSeen = k; });
 setInterval(() => { if (!S0 || !S0.keys || PEEK) return; if (document.hidden) pobSync(S0, S0.charLevel || 1); else render(S0); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !PEEK && S0 && S0.keys) render(S0); });
@@ -868,16 +879,16 @@ function itemTooltip(text, title) {
 }
 function pobSummary(s, compact) {
   const b = s.pob && s.pob.base; if (!b) return s.viewing ? '<p class="empty-note">Dégâts et vie : calculés quand tu joueras ce perso.</p>' : '<p class="wait">PoB…</p>';
-  const res = [['Feu', b.FireResist, 'fire'], ['Froid', b.ColdResist, 'cold'], ['Foudre', b.LightningResist, 'light'], ['Chaos', b.ChaosResist, 'chaos']];
+  const res = [['Feu', b.FireResist, 'fire'], ['Froid', b.ColdResist, 'cold'], ['Foudre', b.LightningResist, 'light'], ['Chaos', b.ChaosResist, 'chaos']], im = c => window.NOEUDS.why(b.N, c);
   return `<div class="vit${compact ? ' c' : ''}"><div class="dps"><b>${nf(b.CombinedDPS)}</b><span>dégâts par seconde${s.pob.main ? ` avec ${esc(s.pob.main)}${(s.pob.sk || []).some(k => k.est && k.n === s.pob.main) ? ' (supposé)' : ''}` : ''}</span></div>
     <div class="pools"><div class="life"><b>${nf(b.Life)}</b><span>vie</span></div><div class="es"><b>${nf(b.EnergyShield)}</b><span>bouclier</span></div><div class="ev"><b>${nf(b.Evasion)}</b><span>évasion</span></div><div class="ehp"><b>${nf(b.TotalEHP)}</b><span>survie</span></div></div>
-    <div class="resl">${res.map(([l, v, c]) => `<div class="r ${c}"><span>${l}</span><div><i style="width:${Math.max(0, Math.min(100, (v || 0) / 75 * 100))}%"></i></div><b class="${(v || 0) >= 75 ? 'cap' : (v || 0) < 0 ? 'neg' : ''}">${nf(v)} %</b></div>`).join('')}</div>
+    <div class="resl">${res.map(([l, v, c]) => `<div class="r ${c}"${im(c) ? ` title="Immunisé grâce à ${esc(im(c))} : cette résistance ne sert plus"` : ''}><span>${l}</span><div><i style="width:${im(c) ? 100 : Math.max(0, Math.min(100, (v || 0) / 75 * 100))}%"></i></div><b class="${im(c) || (v || 0) >= 75 ? 'cap' : (v || 0) < 0 ? 'neg' : ''}">${im(c) ? 'immunisé' : nf(v) + ' %'}</b></div>`).join('')}</div>
     <div class="attrs"><span class="s">${nf(b.Str)}<small>Force</small></span><span class="d">${nf(b.Dex)}<small>Dextérité</small></span><span class="i">${nf(b.Int)}<small>Intelligence</small></span><span class="sp">${nf(b.Spirit)}<small>Spirit</small></span></div></div>`;
 }
 // Équipement : la poupée de l'inventaire du jeu
 const DOLL = [['arme', 'Arme', '1/3', '1/5'], ['casque', 'Casque', '4/6', '1/3'], ['carquois', 'Carquois ou bouclier', '7/9', '1/5'], ['amulette', 'Amulette', '6/7', '3/4'], ['torse', 'Torse', '4/6', '3/6'], ['anneau1', 'Anneau', '3/4', '4/5'], ['anneau2', 'Anneau', '6/7', '4/5'], ['gants', 'Gants', '1/3', '5/7'], ['ceinture', 'Ceinture', '4/6', '6/7'], ['bottes', 'Bottes', '7/9', '5/7']];
 // ---- comparaison (mode appli) : porté vs nouveau, note /100, barres de différence ----
-const SLOTN2 = { 'Weapon 1': 'arme', 'Weapon 2': 'carquois', 'Helmet': 'casque', 'Body Armour': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Amulet': 'amulette', 'Ring 1': 'anneau1', 'Ring 2': 'anneau2', 'Belt': 'ceinture' };
+const SLOTN2 = { 'Weapon 1': 'arme', 'Weapon 2': 'carquois', 'Weapon 1 Swap': 'arme2', 'Weapon 2 Swap': 'carquois2', 'Helmet': 'casque', 'Body Armour': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Amulet': 'amulette', 'Ring 1': 'anneau1', 'Ring 2': 'anneau2', 'Belt': 'ceinture' };
 for (const k of ['Weapon 1', 'Weapon 2', 'Helmet', 'Body Armour', 'Gloves', 'Boots']) SLOTN2['SQ ' + k] = 'sq_' + SLOTN2[k];
 // dégâts par seconde affichés sur l'arme (physiques + élémentaires)
 function weaponDps(t) {
@@ -976,7 +987,7 @@ function adviceHtml(s, li, x, v) {
 }
 // avec quels sorts les dégâts sont calculés : niveau lu, supposé, ou lu il y a longtemps
 function skillLine(s, x, lv) {
-  const P = s.pob || {}, K = P.sk || [], m = K.find(k => k.n === P.main), b = bossOf(s, x) && K.find(k => k.n === P.boss);
+  const P = s.pob || {}, K = P.sk || [], m = K.find(k => k.n === (x && x.with || P.main)), b = !(x && x.with) && bossOf(s, x) && K.find(k => k.n === P.boss);
   if (!K.length) return '<p class="skw">⚠ Aucun sort lu : en jeu, survole tes sorts et appuie sur <kbd>1</kbd>, sinon les dégâts ne veulent rien dire.</p>';
   if (!m) return '<p class="skw">⚠ Aucun de tes sorts lus ne fait de dégâts : lis ton sort principal (survole-le + <kbd>1</kbd>).</p>';
   const at = k => readLv(s, k), old = k => !k.est && at(k) && lv - at(k) >= 3 ? lv - at(k) : 0, L = [m, b].filter(Boolean), bad = L.filter(k => k.est || old(k));
@@ -1010,9 +1021,9 @@ function appCompare(s, items, li, lv) {
     const bar = (lbl, d) => `<div class="dbar ${d >= 0 ? 'p' : 'm'}"><span>${lbl}</span><div><i style="width:${Math.abs(d) / top * 100}%"></i></div><b>${d > 0 ? '+' : ''}${d.toFixed(1)} %</b></div>`;
     const est = n => ((s.pob || {}).sk || []).some(k => k.est && k.n === n) ? ' ≈' : '';
     if (G.boss != null && Math.sign(G.packs) !== Math.sign(G.boss) && Math.min(Math.abs(G.packs), Math.abs(G.boss)) > 1 && x.ehp > -1) verdict = ['mix', G.packs > 0 ? 'Mieux sur les packs, moins bien sur les boss' : 'Mieux sur les boss, moins bien sur les packs'];
-    bars = (G.boss == null ? bar('Dégâts' + est(s.pob && s.pob.main), x.dps) : bar('Packs · ' + esc(s.pob.main) + est(s.pob.main), G.packs) + bar('Boss · ' + esc(s.pob.boss) + est(s.pob.boss), G.boss)) + (/^sq_/.test(slot) ? '' : bar('Survie', x.ehp));
+    bars = (G.boss == null ? bar('Dégâts' + (x.with ? ' · ' + esc(x.with) : est(s.pob && s.pob.main)), x.dps) : bar('Packs · ' + esc(s.pob.main) + est(s.pob.main), G.packs) + bar('Boss · ' + esc(s.pob.boss) + est(s.pob.boss), G.boss)) + (/^sq_/.test(slot) ? '' : bar('Survie', x.ehp));
     const C = [['Life', 'Vie'], ['Evasion', 'Évasion'], ['EnergyShield', 'Bouclier'], ['Armour', 'Armure'], ['FireResist', 'Rés. feu', '%'], ['ColdResist', 'Rés. froid', '%'], ['LightningResist', 'Rés. foudre', '%'], ['ChaosResist', 'Rés. chaos', '%'], ['Dex', 'Dextérité'], ['Str', 'Force'], ['Int', 'Intel.'], ['Mana', 'Mana'], ['Spirit', 'Spirit']];
-    chips = C.filter(([k]) => !/Resist$/.test(k)).map(([k, l, u]) => { const d = Math.round(D(k)); return d ? `<span class="${d > 0 ? 'p' : 'm'}">${d > 0 ? '+' : ''}${d}${u || ''} ${l}</span>` : ''; }).join('');
+    chips = C.filter(([k]) => !/Resist$/.test(k)).filter(deadKey(b)).map(([k, l, u]) => { const d = Math.round(D(k)); return d ? `<span class="${d > 0 ? 'p' : 'm'}">${d > 0 ? '+' : ''}${d}${u || ''} ${l}</span>` : ''; }).join('');
     const isQ = /^sq_/.test(slot), EC = isQ ? [] : window.ECH.diff(b, n), bad = EC.filter(y => y.bad), rs = EC.filter(y => window.ECH.isRes(y.k));
     if (rs.length) chips = `<p class="ecl">${rs.map(y => `<span class="${y.bad ? 'm' : y.to > y.from ? 'p' : ''}">${esc(window.ECH.say(y))}</span>`).join('')}</p>` + chips;
     warn = bad.filter(y => window.ECH.isAttr(y.k)).map(y => `Il manque ${y.miss} ${window.ECH.FR[y.k]} pour porter cette pièce, le reste de ton stuff ou tes gemmes`);
@@ -1023,7 +1034,7 @@ function appCompare(s, items, li, lv) {
   return `<div class="cmp3"><div class="verdict ${verdict[0]}"><b>${verdict[1]}</b>${slot ? `<span>remplace ${SLW[slot] || slot}</span>` : ''}</div>
     <div class="vsrow">${card(curT, cur, sC, 'Porté')}<div class="vs">VS</div>${card(li.text, nw, sN, 'Nouveau')}</div>
     ${sN && sC && (verdict[0] === 'up' && sN.v < sC.v - 2 || verdict[0] === 'down' && sN.v > sC.v + 2) ? `<p class="ndiff">${verdict[0] === 'down' && sN.pot && sN.now <= sC.now + 2 ? `Sa note est plus haute grâce à ses places libres : ${sN.pot} points sont du potentiel, à gagner en le craftant.</p>` : verdict[0] === 'up' && sC.pot && sN.now >= sC.now - 2 ? `La note de ta pièce est plus haute grâce à ses places libres (${sC.pot} points de potentiel), mais celle-ci te donne plus tout de suite.</p>` : `${verdict[0] === 'up' ? 'Sa note est plus basse, mais il te donne plus tout de suite' : 'Sa note est plus haute, mais il te donne moins tout de suite'} : la note juge ses lignes, le verdict calcule tes dégâts et ta survie.</p>`}` : ''}
-    ${bars ? `<div class="dbars${bossOf(s, x) ? ' two' : ''}">${bars}</div>${skillLine(s, x, lv)}${ev.length > 1 && /^sq_/.test(slot + SLOTN2[ev[1].slot]) ? sqOther(s, li, ev) : ''}` : ''}${(z => z ? `<div class="dchips">${z}</div>` : '')((x && /^(sq_)?arme$/.test(slot) && curT ? weaponChips(li.text, curT) : '') + chips)}${x ? extrasHtml(s, x, slot) : ''}${x && curT ? diffHtml(li.text, curT) : ''}${x ? adviceHtml(s, li, x, verdict[0]) : ''}${x && !un ? pathsHtml(s, li.text, slot, curT, 'short') : ''}
+    ${bars ? `<div class="dbars${bossOf(s, x) ? ' two' : ''}">${bars}</div>${skillLine(s, x, lv)}${ev.length > 1 && /^sq_/.test(slot + SLOTN2[ev[1].slot]) ? sqOther(s, li, ev) : ''}${otherSlots(ev, !li.pinned)}` : ''}${(z => z ? `<div class="dchips">${z}</div>` : '')((x && /^(sq_)?(arme|carquois)2?$/.test(slot) && curT ? weaponChips(li.text, curT) : '') + chips)}${x ? extrasHtml(s, x, slot) : ''}${x && curT ? diffHtml(li.text, curT) : ''}${x ? adviceHtml(s, li, x, verdict[0]) : ''}${x && !un ? pathsHtml(s, li.text, slot, curT, 'short') : ''}
     ${warn.map(w => `<p class="cw">⚠ ${esc(w)}</p>`).join('')}
     ${sN ? `<details class="seeit"><summary>Pourquoi ${sN.v}/100 ?</summary>${window.NOTE.why(sN, li.text)}</details>` : ''}<details class="seeit"><summary>Voir le nouvel objet</summary>${itemTooltip(li.text)}</details></div>`;
 }
@@ -1042,12 +1053,16 @@ function recDoll(s, lv) {
   }).join('');
   return `<div class="recview"><div class="rhead"><h3>Stuff conseillé · ${esc(STG_N[cur])}</h3><span>${esc(window.CAMPAIGN.REC_G[cur])}</span><small>Source : ${esc(guideSrc())} · change l'étape en haut · ✓ / ✗ = ce que ta pièce portée a déjà</small></div><div class="recdoll">${cells}</div></div>`;
 }
+const canDual = P => !!P.arme && window.MAINS.offs(P.arme, (P.N || {}).gb).some(c => window.MAINS.isW(c));
+document.addEventListener('click', e => { const b = e.target.closest('[data-wset]'); if (b) { e.stopPropagation(); window.ov.weapSet && window.ov.weapSet(+b.dataset.wset); } }, true);
 function appStuffMine(s, lv, rec) {
   const { parseItem, SLOTS } = window.ITEMS;
-  const items = {}; for (const [k, t] of Object.entries(s.items || {})) items[k] = parseItem(t);
-  const fnOf = id => (SLOTS.find(x => x[0] === id) || [])[2];
-  const cells = DOLL.map(([id, label, gc, gr]) => {
-    const t = (s.items || {})[id], it = items[id];
+  const items = {}; for (const [k, t] of Object.entries(s.items || {})) items[k] = parseItem(t); const items1 = window.MAINS.worn(items, 1);
+  const fnOf = id => (SLOTS.find(x => x[0] === window.MAINS.b0(id)) || [])[2];
+  const MA = window.MAINS, ws = !rec && s.wset === 2 ? 2 : 1; if (MA.hand(appSel)) appSel = MA.inSet(appSel, ws);
+  const P0 = window.PROFIL.forSlot(ws === 2 ? 'arme2' : 'arme', profNow(s), s.items), offL = P0.off && P0.off !== 'none' ? window.PROFIL.FR[P0.off] : 'Main secondaire';
+  const cells = DOLL.map(([id0, label0, gc, gr]) => {
+    const id = MA.inSet(id0, ws), label = id0 === 'carquois' ? offL : label0, t = (s.items || {})[id], it = items[id];
     const rar = t ? (t.match(/^Rarity: (\w+)/m) || [])[1] : '';
     let grade = '';
     if (it && fnOf(id)) { const core = fnOf(id)(it, lv).filter(c => !c[2]); const ok = core.filter(c => c[1]).length; grade = ok === core.length ? 'g' : ok ? 'm' : 'b'; }
@@ -1056,28 +1071,28 @@ function appStuffMine(s, lv, rec) {
   }).join('');
   const sel = appSel, st = (s.items || {})[sel], sit = items[sel];
   const checks = sit && fnOf(sel) ? `<div class="checks">${fnOf(sel)(sit, lv).map(c => `<span class="${c[1] ? 'y' : c[2] ? 'o' : 'n'}">${c[1] ? '✓' : c[2] ? '+' : '✗'} ${esc(c[0])}</span>`).join('')}</div>` : '';
-  const selName = (DOLL.find(d => d[0] === sel) || [])[1] || '';
+  const selName = MA.b0(sel) === 'carquois' ? offL : (DOLL.find(d => d[0] === MA.b0(sel)) || [])[1] || '';
   const tabs = `<nav class="eqtabs">${[['fiche', 'Fiche'], ['craft', 'Améliorer']].map(([k, n]) => `<button data-eqt="${k}" class="${eqTab === k ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
   const val = (s.itemVal || {})[sel];
   const valLine = !st ? '' : !val ? `<button class="ghost" data-val="${sel}" title="Prix d'objets semblables sur le trade">💰 Valeur</button>` : val.kind === 'wait' ? '<p class="wait">Recherche d\'objets semblables…</p>' : val.kind === 'trade' ? (val.n ? `<p class="val">Prix du marché <b>${esc(val.mk.lbl)}</b> <span>(${[mktNote(val), mktIso(val)].filter(Boolean).join(' · ')})</span></p>` : '<p class="val">Aucun objet semblable en vente : peu de valeur à la revente.</p>') : `<p class="wait">${val.kind === 'busy' ? 'Attends quelques secondes (limite du site)' : val.kind === 'nostat' ? 'Stats non reconnues par le trade' : esc(mktErr(val.err, val.at)) || 'Trade injoignable'}</p>`;
   let pane = '';
   if (eqTab === 'fiche') pane = st ? `${checks}${(n => n ? `<button class="nbtn ${n.col}" data-whygo="${sel}">Note ${n.v}<small>/100</small> pourquoi ?</button>` : '')(isUnid(st) ? null : scoreOf(st, s))}${itemTooltip(st)}${valLine}<button class="ghost" data-u="${sel}">✕ Retirer</button>` : `<p class="empty-note">Vide · survole ton objet en jeu + 1</p>`;
-  else if (eqTab === 'craft') pane = st ? craftAdvice(s, sel, st, lv) + valLine : '<p class="empty-note">Vide</p>';
+  else if (eqTab === 'craft') pane = st ? craftAdvice(s, MA.b0(sel), st, lv) + valLine : '<p class="empty-note">Vide</p>';
   else pane = '';
-  const detail = rec ? recPane(s, sel, lv) : tabs + pane;
-  const li = s.lastItem, cmp = li && li.compare && Date.now() - li.at < 600000 ? compareCard(s, lv, items, li, { fire: 0, cold: 0, light: 0, chaos: 0 }, { S: 0, D: 0, I: 0 }) : '';
+  const detail = rec ? recPane(s, MA.b0(sel), lv) : tabs + pane;
+  const li = s.lastItem, cmp = li && li.compare && Date.now() - li.at < 600000 ? compareCard(s, lv, items1, li, { fire: 0, cold: 0, light: 0, chaos: 0 }, { S: 0, D: 0, I: 0 }) : '';
   return `<div class="eq2 ${rec ? 'recmode' : ''}">
     <section class="cur"><h3>${esc(selName)} ${rec ? 'conseillé' : 'porté'}</h3>${detail}</section>
-    <section class="dollwrap"><div class="doll2">${cells}</div>${pobSummary(s, true)}</section>
+    <section class="dollwrap">${rec ? '' : `<nav class="wsets"><span>Armes</span>${[1, 2].map(n => `<button data-wset="${n}" class="${ws === n ? 'on' : ''}">Set ${n}</button>`).join('')}<small>${ws === 2 ? 'Les armes que tu scannes vont dans le set 2. Reviens au set 1 après.' : canDual(P0) ? '<kbd>1</kbd> main principale, <kbd>4</kbd> main secondaire' : ''}</small></nav>`}<div class="doll2">${cells}</div>${pobSummary(s, true)}</section>
     ${rec ? '' : `<section class="cmpcol"><h3>Comparaison</h3>${li && li.compare && Date.now() - li.at < 600000 ? appCompare(s, items, li, lv) : '<p class="empty-note">En jeu : survole un objet et appuie sur 2</p>'}${searchBox()}</section>
     <section class="ts"><h3>Trade</h3>${budBar()}<div id="tsHost"></div><div id="tsRes">${tsResults(s)}</div></section>`}</div>`;
 }
 // ---- recherche trade : même formulaire que le site officiel, construit à partir de ses propres listes ----
 // profil du build : type d'arme, main secondaire, nature des dégâts (profil.js)
-const profNow = s => { s = s || S0; const P = window.OV_PROF = window.PROFIL.profil(s, s.charLevel || 1), o = window.ITEMS.SLOTS.find(x => x[0] === 'carquois'); o[1] = P.off && P.off !== 'none' ? window.PROFIL.FR[P.off] : 'Main secondaire'; return P; };
+const profNow = s => { s = s || S0; window.OV_N = ((s.pob || {}).base || {}).N || null; const P = window.OV_PROF = window.PROFIL.profil(s, s.charLevel || 1), o = window.ITEMS.SLOTS.find(x => x[0] === 'carquois'); o[1] = P.off && P.off !== 'none' ? window.PROFIL.FR[P.off] : 'Main secondaire'; return P; };
 const WCAT = { Bows: 'bow', Crossbows: 'crossbow', Spears: 'spear', Flails: 'flail', Quarterstaves: 'warstaff', Staves: 'staff', Wands: 'wand', Sceptres: 'sceptre', Claws: 'claw', Daggers: 'dagger', Talismans: 'talisman', 'One Hand Swords': 'onesword', 'Two Hand Swords': 'twosword', 'One Hand Axes': 'oneaxe', 'Two Hand Axes': 'twoaxe', 'One Hand Maces': 'onemace', 'Two Hand Maces': 'twomace' }, OCAT = { Quivers: 'quiver', Shields: 'shield', Bucklers: 'buckler', Foci: 'focus' };
 const wcat = c => WCAT[c] ? 'weapon.' + WCAT[c] : OCAT[c] ? 'armour.' + OCAT[c] : '';
-const SCAT = { get arme() { return wcat(profNow().arme); }, get carquois() { return wcat(profNow().off); }, casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
+const SCAT = { get arme() { return wcat(profNow().arme); }, get carquois() { return wcat(profNow().off); }, get arme2() { return wcat(window.PROFIL.forSlot('arme2', profNow(), S0.items).arme); }, get carquois2() { return wcat(window.PROFIL.forSlot('arme2', profNow(), S0.items).off); }, casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
 const FR = { 'Type Filters': 'Type', 'Equipment Filters': 'Équipement', 'Requirements': 'Exigences', 'Endgame Filters': 'Endgame', 'Miscellaneous': 'Divers', 'Trade Filters': 'Vente' };
 let tfEl = null, META = null, statByText = null, itemByText = null, TV = { open: { type_filters: 1, equipment_filters: 1, req_filters: 1, trade_filters: 1 } };
 function buildTf(s) {
@@ -1143,7 +1158,7 @@ const RESK = [['fire', 'Feu', 'FireResist', 'total to fire resistance'], ['cold'
 function resAskHtml(s) {
   const A = TV.resAsk; if (!A) return '';
   const b = (s.pob && s.pob.base) || {};
-  return `<div class="resask"><b>Quelle résistance viser ?</b><div>${RESK.map(([k, n, pk]) => { const v = b[pk]; const gap = v != null ? 75 - (A.after ? A.after[k] + (A.item[k] || 0) : Math.round(v)) : null; return `<button data-resk="${k}" class="${A.picked[k] ? 'on' : ''}">${n}<small>${v != null ? Math.round(v) + ' %' + (gap > 0 ? ' · manque ' + gap : ' · cap') : ''}${A.item[k] ? ' · objet ' + A.item[k] : ''}</small></button>`; }).join('')}</div></div>`;
+  return `<div class="resask"><b>Quelle résistance viser ?</b><div>${RESK.filter(([k]) => !window.NOEUDS.isDead(b.N, k)).map(([k, n, pk]) => { const v = b[pk]; const gap = v != null ? 75 - (A.after ? A.after[k] + (A.item[k] || 0) : Math.round(v)) : null; return `<button data-resk="${k}" class="${A.picked[k] ? 'on' : ''}">${n}<small>${v != null ? Math.round(v) + ' %' + (gap > 0 ? ' · manque ' + gap : ' · cap') : ''}${A.item[k] ? ' · objet ' + A.item[k] : ''}</small></button>`; }).join('')}</div></div>`;
 }
 function toggleRes(k) {
   const A = TV.resAsk; if (!A) return; const sg = TV.sg[0]; const R = RESK.find(x => x[0] === k); const f = findStat(R[3], 'pseudo'); if (!f) return;
@@ -1154,9 +1169,9 @@ function toggleRes(k) {
 function fillFromSlot(slot, s) {
   if (!META) return;
   const { parseItem } = window.ITEMS; const t = (s.items || {})[slot] && window.BRUT.raw(s.items[slot]), it = t ? parseItem(t) : null;
-  const cur = it ? { life: it.life, res: it.res.fire + it.res.cold + it.res.light, ms: it.ms, proj: it.projLv, flat: Math.round(it.flat || 0), pdps: it.wdmg && it.aps ? Math.round(it.wdmg * it.aps) : 0 } : {};
+  const cur = it ? { life: it.life, es: it.es || it.esg || 0, res: it.res.fire + it.res.cold + it.res.light, ms: it.ms, proj: it.projLv, flat: Math.round(it.flat || 0), pdps: it.wdmg && it.aps ? Math.round(it.wdmg * it.aps) : 0 } : {};
   TV = { open: TV.open, resAsk: null, status: TV.status || 'securable', 'type_filters.category': { option: SCAT[slot] || '' }, 'req_filters.lvl': { max: s.charLevel || '' }, ...(TV['trade_filters.price'] ? { 'trade_filters.price': TV['trade_filters.price'] } : {}) };
-  const rows = [], PR = profNow(s), ST = window.PROFIL.STAT;
+  const rows = [], PR = window.PROFIL.forSlot(slot, profNow(s), s.items), ST = window.PROFIL.STAT, S1 = slot; slot = window.MAINS.b0(slot);
   // vitesse des bottes et stats de l'arme portée : comme avant ; le reste suit le build
   const WL = slot === 'arme' ? (t ? [] : window.PROFIL.want(slot, PR)) : window.PROFIL.want(slot, PR), FL = [...(slot === 'bottes' ? [FILL.bottes[0]] : slot === 'arme' && t ? FILL.arme : []), ...WL.slice(0, 3).map(k => { const [g, x] = ST[k][0].split('|'); return [x, k, g]; })];
   for (const [txt, k, grp] of FL) {
@@ -1180,7 +1195,7 @@ function fillFromSlot(slot, s) {
   }
   const stg = window.OV_STAGE || 'camp', EX = { amulette: [['to spirit', 'spirit']], casque: stg === 'end' ? [['to maximum energy shield', 'es', 'pseudo']] : [], ceinture: stg !== 'camp' ? [['to strength', 'str']] : [] }[slot] || [];
   for (const [txt, k, grp] of EX) { if (rows.length >= 3) break; const f = findStat(txt, grp); if (f && !rows.some(r => r.id === f.id)) rows.push({ ...f, min: it && k === 'spirit' && it.spirit ? it.spirit + 1 : it && k === 'str' && it.attr.S ? it.attr.S + 1 : '' }); }
-  const EP = echOf(s, slot); if (EP) { if (TV.resAsk) TV.resAsk.after = EP.after; for (const x of EP.keep) { const [g, tx] = window.ECH.SITE[x.k].split('|'), f = findStat(tx.replace(/^#%? /, ''), g); if (!f || rows.some(r => r.id === f.id)) continue; rows.push({ ...f, min: x.min }); if (TV.resAsk && window.ECH.isRes(x.k)) TV.resAsk.picked[x.k] = 1; } }
+  const EP = echOf(s, S1); if (EP) { if (TV.resAsk) TV.resAsk.after = EP.after; for (const x of EP.keep) { const [g, tx] = window.ECH.SITE[x.k].split('|'), f = findStat(tx.replace(/^#%? /, ''), g); if (!f || rows.some(r => r.id === f.id)) continue; rows.push({ ...f, min: x.min }); if (TV.resAsk && window.ECH.isRes(x.k)) TV.resAsk.picked[x.k] = 1; } }
   TV.sg = [{ type: 'and', rows }];
   if (tfEl) tfEl._draw();
 }
@@ -1264,7 +1279,7 @@ function craftAdvice(s, slot, text, lv) {
   const nP = affix.filter(a => a.k === 'P').length, nS = affix.filter(a => a.k === 'S').length;
   const stg = window.OV_STAGE || 'camp', EXTRA = { maps: { amulette: [['+niveaux projectiles', '?', /Level of all Projectile/i], ['Spirit', 'S', /to Spirit/i]], casque: [['Évasion', 'P', /Evasion/i]], ceinture: [['Force', 'S', /Strength/i]] }, end: { amulette: [['+niveaux projectiles', '?', /Level of all Projectile/i], ['Spirit', 'S', /to Spirit/i], ['Critique', 'S', /Critical/i]], casque: [['Bouclier (ES)', 'P', /Energy Shield/i]], ceinture: [['Force', 'S', /Strength/i]] } };
   const PR = profNow(s), ST = window.PROFIL.STAT, wp = slot === 'arme' && PR.arme && !window.PROFIL.CASTER.test(PR.arme), bow = PR.arme === 'Bows' && PR.kind === 'a';
-  const byP = bow ? null : wp ? WANT.arme.filter(w => w[0] !== '+niveaux projectiles') : [...(slot === 'bottes' ? [WANT.bottes[0]] : []), ...window.PROFIL.want(slot, PR).slice(0, 5).map(k => [ST[k][2], ST[k][4], k === 'res' ? /Resistance/i : k === 'life' ? /maximum Life/i : ST[k][5]])];
+  const byP = bow ? null : wp ? WANT.arme.filter(w => w[0] !== '+niveaux projectiles') : [...(slot === 'bottes' ? [WANT.bottes[0]] : []), ...window.PROFIL.want(slot, PR).slice(0, 5).map(k => [ST[k][2], ST[k][4], k === 'res' ? /Resistance/i : k === 'life' ? /maximum Life/i : k === 'es' ? /Energy Shield/i : ST[k][5]])];
   const W = [...(bow ? (EXTRA[stg] || {})[slot] || [] : []), ...(byP || WANT[slot] || [])].filter((w, i, a) => a.findIndex(x => x[0] === w[0]) === i), has = W.map(w => [w, affix.some(a => w[2].test(a.line)) || (!adv && w[2].test(text))]);
   const missing = has.filter(x => !x[1]).map(x => x[0]);
   const C = s.cur || {}, cost = n => C[n] != null ? `<em>${nf(C[n])} ex</em>` : '';
@@ -1357,13 +1372,13 @@ function appCamp(s) {
 const DSL = { arme: 'Arme', carquois: 'Carquois', gants: 'Gants', anneau1: 'Anneau', amulette: 'Amulette' };
 let diagAsked = 0;
 // « Aller au marché » : recherche officielle déjà remplie (niveau du perso, mieux que la pièce portée)
-const frArm = (s, id) => { const P = profNow(s), c = id === 'arme' ? P.arme : P.off; return c && c !== 'none' ? window.PROFIL.FR[c] : id === 'arme' ? 'Arme' : 'Main secondaire'; };
+const frArm = (s, id) => { const P = window.PROFIL.forSlot(id, profNow(s), s.items), a = window.MAINS.b0(id) === 'arme', c = a ? P.arme : P.off, two = window.MAINS.isW(P.off) && P.off === P.arme; return (c && c !== 'none' ? window.PROFIL.FR[c] + (!a && two ? ', main secondaire' : '') : a ? 'Arme' : 'Main secondaire') + (window.MAINS.setOf(id) === 2 ? ' (set 2)' : ''); };
 const SQN = { sq_arme: 'Arme du Squire', sq_carquois: 'Main secondaire du Squire', sq_casque: 'Casque du Squire', sq_torse: 'Torse du Squire', sq_gants: 'Gants du Squire', sq_bottes: 'Bottes du Squire' };
-const slotName = (s, id) => SQN[id] ? SQN[id] : id === 'arme' || id === 'carquois' ? frArm(s, id) : DSL[id] || { casque: 'Casque', torse: 'Torse', bottes: 'Bottes', ceinture: 'Ceinture' }[id] || id;
+const slotName = (s, id) => SQN[id] ? SQN[id] : window.MAINS.hand(id) ? frArm(s, id) : DSL[id] || { casque: 'Casque', torse: 'Torse', bottes: 'Bottes', ceinture: 'Ceinture' }[id] || id;
 // type d'arme recherché : celui du build, sinon celui de l'objet porté ; la personne peut le changer, et le choisit quand rien ne le dit
 function weapPick(s) {
   const P = profNow(s), F = window.PROFIL.FR, M = s.weap || {}, A = { ...profAuto(s), off: window.PROFIL.profil({ ...s, weap: { arme: M.arme } }, s.charLevel || 1).off }, opt = (L, m, a) => `<option value="">${a ? 'Auto : ' + esc(F[a]) : 'À choisir'}</option>` + L.map(c => `<option value="${c}" ${m === c ? 'selected' : ''}>${esc(F[c])}</option>`).join('');
-  const offs = P.arme === 'Bows' ? ['Quivers', 'none'] : ['Shields', 'Bucklers', 'Foci', ...(P.arme && !window.PROFIL.TWO.test(P.arme) ? [P.arme] : []), 'none'];
+  const offs = [...(P.arme ? window.MAINS.offs(P.arme, (P.N || {}).gb) : ['Shields', 'Bucklers', 'Foci']), 'none'];
   return `<div class="wpick"><label class="${P.arme ? '' : 'ask'}">${P.arme ? 'Arme du build' : 'Quelle arme pour ce build ?'} <select data-wp="arme">${opt(P.opts, M.arme, A.arme)}</select></label><label class="${P.off ? '' : 'ask'}">${P.off ? 'Main secondaire' : 'Et dans l\'autre main ?'} <select data-wp="off">${opt([...new Set(M.off ? [...offs, M.off] : offs)], M.off, A.off)}</select></label></div>`;
 }
 // ---- le perso après l'échange (echange.js) ----
@@ -1375,16 +1390,16 @@ const unread = s => DOLL.filter(([id]) => !(id === 'carquois' && ['none', null].
 const resRoll = (k, lv) => { const g = { fire: 'FireResistance', cold: 'ColdResistance', light: 'LightningResistance' }[k], L = Object.values((window.CRAFT || {}).mods || {}).filter(m => m.g === g && m.l <= lv && /^\+\((\d+)-(\d+)\)% to \w+ Resistance$/.test(m.x)).sort((a, b) => b.l - a.l), m = L[1] || L[0], q = m && /\((\d+)-(\d+)\)/.exec(m.x); return q ? Math.round((+q[1] + +q[2]) / 2) : 0; };
 function resCard(s) {
   const H = window.ECH, b = s.pob && s.pob.ok !== false && s.pob.base; if (!b || b.FireResist == null) return '';
-  const lv = s.charLevel || 1, cur = H.EL.map(k => [k, Math.round(b[H.POB[k]] || 0)]).sort((a, c) => a[1] - c[1]), [lo, v] = cur[0], miss = unread(s);
-  const line = cur.map(([k, x]) => `<span class="${x < 0 ? 'm' : x >= H.CAP ? 'p' : ''}">${H.FR[k]} ${x} %</span>`).join('');
-  const warn = miss.length ? `<p class="rmiss">⚠ Pas lu : ${esc(miss.join(', ').toLowerCase())}. Survole ${miss.length > 1 ? 'ces pièces' : 'cette pièce'} et scanne-${miss.length > 1 ? 'les' : 'la'}, sinon les totaux sont faux.</p>` : '';
-  if (v >= H.CAP) return `<section class="rcard"><h3>Résistances</h3><div class="rnow">${line}</div><p>Toutes au maximum : garde ce que donne chaque pièce que tu changes.</p>${warn}</section>`;
+  const lv = s.charLevel || 1, cur = H.EL.map(k => [k, window.NOEUDS.res(b, k)]).sort((a, c) => a[1] - c[1]), [lo, v] = cur[0], miss = unread(s), NS = window.NOEUDS.say(b.N);
+  const line = [...cur, ...(window.NOEUDS.isDead(b.N, 'chaos') ? [['chaos', 100]] : [])].map(([k, x]) => `<span class="${x < 0 ? 'm' : x >= H.CAP ? 'p' : ''}">${H.FR[k]} ${window.NOEUDS.isDead(b.N, k) ? 'immunisé' : x + ' %'}</span>`).join('');
+  const warn = miss.length ? `<p class="rmiss">⚠ Pas lu : ${esc(miss.join(', ').toLowerCase())}. Survole ${miss.length > 1 ? 'ces pièces' : 'cette pièce'} et scanne-${miss.length > 1 ? 'les' : 'la'}, sinon les totaux sont faux.</p>` : '', tree = NS.length ? `<p class="rtree">Ton arbre change ce qui est utile : ${NS.map(z => `<b>${esc(z.n)}</b> rend inutile : ${esc(z.L.join(', '))}`).join(' ; ')}. Les notes, les recherches et le craft en tiennent compte.</p>` : '';
+  if (v >= H.CAP) return `<section class="rcard"><h3>Résistances</h3><div class="rnow">${line}</div><p>Toutes au maximum : garde ce que donne chaque pièce que tu changes.</p>${tree}${warn}</section>`;
   // la pièce à changer : celle qui n'a rien d'important à perdre, et pas déjà la résistance qui manque
   const roll = resRoll(lo, lv), C = ['gants', 'bottes', 'casque', 'torse', 'ceinture', 'anneau1', 'anneau2', 'amulette'].filter(id => (s.items || {})[id] && !isUnid(s.items[id])).map(id => { const E = echOf(s, id), cost = E.keep.reduce((a, x) => a + (H.isAttr(x.k) || x.k === 'spirit' ? 25 : x.min), 0) + (/^Rarity: Unique/m.test(s.items[id]) ? 60 : 0) + E.life * 0.3 + Math.max(0, E.G[lo]); return { id, E, cost }; }).sort((a, c) => a.cost - c.cost), T = C[0];
-  if (!T || !roll) return `<section class="rcard"><h3>Résistances</h3><div class="rnow">${line}</div>${warn}</section>`;
+  if (!T || !roll) return `<section class="rcard"><h3>Résistances</h3><div class="rnow">${line}</div>${tree}${warn}</section>`;
   const nm = id => id === 'anneau1' ? 'Anneau 1' : slotName(s, id), K = T.E.keep.filter(x => x.k !== lo), to = T.E.after[lo] + Math.max(roll, T.E.G[lo]);
   const res = [`${H.FR[lo]} ${v} → ${Math.min(H.CAP, to)}`, ...K.map(x => `${H.FR[x.k]} ${T.E.before[x.k]} → ${T.E.before[x.k]}`)].join(', ');
-  return `<section class="rcard"><h3>Résistances</h3><div class="rnow">${line}</div><p>${H.FR[lo]} est la plus basse. La pièce à changer : <b>${esc(nm(T.id).toLowerCase())}</b>, ${K.length ? `en gardant ${esc(H.keepTxt(K))}` : 'tu n\'y perds aucune résistance ni attribut utile'}.</p><p class="rto">${esc(res)}</p>${mkBtn(s, T.id, 'dfix')}${warn}</section>`;
+  return `<section class="rcard"><h3>Résistances</h3><div class="rnow">${line}</div><p>${H.FR[lo]} est la plus basse. La pièce à changer : <b>${esc(nm(T.id).toLowerCase())}</b>, ${K.length ? `en gardant ${esc(H.keepTxt(K))}` : 'tu n\'y perds aucune résistance ni attribut utile'}.</p><p class="rto">${esc(res)}</p>${mkBtn(s, T.id, 'dfix')}${tree}${warn}</section>`;
 }
 // sous une pièce : ce que la remplaçante doit donner, sinon ce qui tombe
 function keepLine(s, id) {
@@ -1392,7 +1407,7 @@ function keepLine(s, id) {
   return `<p class="kpl">À garder : ${E.keep.map(x => `<span title="Sans cette ligne : ${H.FR[x.k]} ${E.before[x.k]} → ${E.after[x.k]}${H.isAttr(x.k) ? ', il en faut ' + E.need[x.k] : ''}">${EAB[x.k] || H.FR[x.k]} ${x.min}${H.isRes(x.k) ? ' %' : ''}${E.after[x.k] < 0 || H.isAttr(x.k) ? ' ⚠' : ''}</span>`).join(', ')}</p>`;
 }
 const profAuto = s => window.PROFIL.profil({ ...s, weap: {} }, s.charLevel || 1);
-function mkBtn(s, id, cls) { const q = id === 'arme' || id === 'carquois' ? profNow(s)[id === 'arme' ? 'arme' : 'off'] : 'ok'; if (q === 'none') return ''; if (!q) return `<button class="${cls}" disabled title="Choisis d'abord le type, en haut de la page">À choisir</button>`; const M = s.mk && s.mk.slot === id ? s.mk : null; return `<button class="${cls}" data-upmk="${id}" title="Cherche des annonces vraiment meilleures pour ton perso, dans ton budget">${M && M.kind === 'wait' ? 'Recherche…' : cls === 'smk' ? '🔍 Marché' : '🔍 Chercher au marché'}</button>`; }
+function mkBtn(s, id, cls) { const q = window.MAINS.hand(id) ? window.PROFIL.forSlot(id, profNow(s), s.items)[window.MAINS.b0(id) === 'arme' ? 'arme' : 'off'] : 'ok'; if (q === 'none') return ''; if (!q) return `<button class="${cls}" disabled title="Choisis d'abord le type, en haut de la page">À choisir</button>`; const M = s.mk && s.mk.slot === id ? s.mk : null; return `<button class="${cls}" data-upmk="${id}" title="Cherche des annonces vraiment meilleures pour ton perso, dans ton budget">${M && M.kind === 'wait' ? 'Recherche…' : cls === 'smk' ? '🔍 Marché' : '🔍 Chercher au marché'}</button>`; }
 function mkNote(s) {
   const M = s.mk; if (!M || M.kind === 'wait' || Date.now() - M.at > (M.kind === 'list' ? 1800000 : 120000)) return ''; const n = M.slot === 'anneau1' ? 'Anneau 1' : M.slot === 'anneau2' ? 'Anneau 2' : slotName(s, M.slot);
   if (M.kind === 'list') return mkList(s, M, n);
@@ -1413,7 +1428,7 @@ function diagCard(s) {
   if (ally && !((s.pob || {}).ally > 0)) return `<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">${s.pob ? 'Le moteur ne trouve pas encore de dégâts pour ton allié. Survole sa compétence en jeu et appuie sur 1, puis choisis-la avec le bouton Packs de la page Gemmes. Certains alliés ne sont pas calculables : dans ce cas, aucun chiffre n\'est affiché.' : 'Calcul en cours…'}</p></section>`;
   if (!ally && (!PR.kind || !PR.arme || (!PR.main && !(((window.BUILDS || {})[window.BUILD_CUR] || {}).data || {}).diag))) return '';
   const D = s.diag;
-  const lv0 = s.charLevel || 1, key0 = lv0 + '|' + PR.arme + PR.off + PR.kind + PR.el + (ally ? JSON.stringify([s.pob.main, (s.squire || {}).sk, PR.sq]) : '') + '|' + Object.entries({ ...s.items, ...(PR.sq ? window.ALLY.st(s).items : {}) }).map(([k, t]) => k + String(t).length + String(t).slice(0, 60)).sort().join('|');
+  const lv0 = s.charLevel || 1, key0 = lv0 + '|' + window.NOEUDS.sig(PR.N) + PR.arme + PR.off + PR.kind + PR.el + (ally ? JSON.stringify([s.pob.main, (s.squire || {}).sk, PR.sq]) : '') + '|' + Object.entries({ ...s.items, ...(PR.sq ? window.ALLY.st(s).items : {}) }).map(([k, t]) => k + String(t).length + String(t).slice(0, 60)).sort().join('|');
   if (s.pobOn && diagAsked !== key0 && !(D && D.busy)) { const wait = diagAsked && D ? 3000 : 50; diagAsked = key0; setTimeout(() => window.ov.diag && window.ov.diag(PR), wait); }
   const head = `<h3>Où gagner des dégâts</h3><p class="dnote">Comparé à un bon objet que ${PR.sq ? 'toi ou ton Squire pouvez' : 'tu peux'} porter au niveau ${lv0}.${ally ? ` Calculé sur les dégâts de ton allié (${esc((s.pob || {}).main || '')}), pas sur les tiens.` : ''}</p>`;
   if (!D) return `<section class="diag">${head}<button class="dgo" data-diag="1">Analyser mes dégâts</button></section>`;
@@ -1532,7 +1547,7 @@ function miniDoll(s, c) {
   return `<div class="doll2 mini">${DOLL.map(([id, label, gc, gr]) => { const t = I[id], it = t ? parseItem(t) : null, rar = t ? (t.match(/^Rarity: (\w+)/m) || [])[1] : '', ic = it ? iconOf(s, it, rar) : '', lab = id === 'arme' ? 'Arme' : id === 'carquois' ? 'Main gauche' : label;
     return `<div class="slot ${it ? RAR[rar] || '' : 'empty'} ${ic ? 'img' : ''}" style="grid-column:${gc};grid-row:${gr}" ${it ? `data-tip="${esc(it.name)}|${esc(it.base && it.base !== it.name ? it.base : lab)}"` : ''}>${ic ? `<img src="${esc(ic)}" alt="">` : it ? `<b>${esc(it.name)}</b>` : `<span>${lab}</span>`}</div>`; }).join('')}</div>`;
 }
-const resBars = b => `<div class="resl">${[['Feu', b.FireResist, 'fire'], ['Froid', b.ColdResist, 'cold'], ['Foudre', b.LightningResist, 'light'], ['Chaos', b.ChaosResist, 'chaos']].map(([l, v, k]) => `<div class="r ${k}"><span>${l}</span><div><i style="width:${Math.max(0, Math.min(100, (v || 0) / 75 * 100))}%"></i></div><b class="${(v || 0) >= 75 ? 'cap' : (v || 0) < 0 ? 'neg' : ''}">${nf(v || 0)} %</b></div>`).join('')}</div>`;
+const resBars = b => `<div class="resl">${[['Feu', b.FireResist, 'fire'], ['Froid', b.ColdResist, 'cold'], ['Foudre', b.LightningResist, 'light'], ['Chaos', b.ChaosResist, 'chaos']].map(([l, v, k]) => { const im = window.NOEUDS.isDead(b.N, k); return `<div class="r ${k}"><span>${l}</span><div><i style="width:${im ? 100 : Math.max(0, Math.min(100, (v || 0) / 75 * 100))}%"></i></div><b class="${im || (v || 0) >= 75 ? 'cap' : (v || 0) < 0 ? 'neg' : ''}">${im ? 'immunisé' : nf(v || 0) + ' %'}</b></div>`; }).join('')}</div>`;
 
 // ---- graphiques (une seule couleur, points rouges = morts) ----
 const nice = (m, n) => { const r = m / n, p = Math.pow(10, Math.floor(Math.log10(r || 1))); return [1, 2, 5, 10].map(x => x * p).find(x => x >= r) || p; };
@@ -1586,7 +1601,7 @@ document.addEventListener('click', e => {
 }, true);
 function appDiag(s) {
   const I = s.items || {}; if (!Object.keys(I).length) return '<p class="empty-note">Pas de stuff enregistré.</p>';
-  const R = DOLL.map(([id, l]) => [id, l, I[id]]).map(([id, l, t]) => { const sc = isUnid(t) ? null : scoreOf(t, s); return { id, l: id === 'arme' || id === 'carquois' ? window.PROFIL.FR[((/^Item Class: (.+)$/m.exec(t || '') || [])[1] || '').trim()] || frArm(s, id) : id === 'anneau1' ? 'Anneau 1' : id === 'anneau2' ? 'Anneau 2' : l, t, sc, v: t ? (sc ? sc.v : null) : -1, o: t ? (sc ? sc.now : 999) : -1 }; }).sort((a, b) => a.o - b.o);
+  const R = [...DOLL, ...['arme2', 'carquois2'].filter(k => I[k]).map(k => [k])].map(([id, l]) => [id, l, I[id]]).map(([id, l, t]) => { const sc = isUnid(t) ? null : scoreOf(t, s); return { id, l: window.MAINS.hand(id) ? (c => c ? c + (window.MAINS.b0(id) === 'carquois' && window.MAINS.isW(window.MAINS.clsOf(t)) ? ', main secondaire' : '') + (window.MAINS.setOf(id) === 2 ? ' (set 2)' : '') : frArm(s, id))(window.PROFIL.FR[window.MAINS.clsOf(t)]) : id === 'anneau1' ? 'Anneau 1' : id === 'anneau2' ? 'Anneau 2' : l, t, sc, v: t ? (sc ? sc.v : null) : -1, o: t ? (sc ? sc.now : 999) : -1 }; }).sort((a, b) => a.o - b.o);
   { const i = R.findIndex(r => r.id === 'carquois'); if (i >= 0 && !R[i].t && profNow(s).off === 'none') R.splice(i, 1); }   // arme à deux mains : rien à remplir
   const { parseItem } = window.ITEMS;
   const row = r => { const it = r.t ? parseItem(r.t) : null, c = r.v == null ? 'na' : r.v < 0 ? 'b' : r.sc.col, open = r.t && whyOpen === r.id; return `<div class="srw"><button class="srow ${c}${open ? ' open' : ''}" ${r.t ? `data-why="${r.id}" title="Pourquoi cette note ?"` : `data-eqv="mine" data-sl="${r.id}"`}><span>${esc(r.l)}</span><b>${esc(it ? it.name : 'Vide')}</b>${window.NOTE.bar(r.sc)}<em>${r.v == null ? (isUnid(r.t) ? 'à identifier' : /^Rarity: Unique/m.test(r.t) ? 'Unique' : /^Rarity: Magic/m.test(r.t) ? 'Magique' : /^Rarity: Normal/m.test(r.t) ? 'Blanc' : '—') : r.v < 0 ? 'à remplir' : r.v + '/100'}</em></button>${s.viewing ? '' : mkBtn(s, r.id, 'smk')}</div>${s.viewing ? '' : keepLine(s, r.id)}${open ? `<div class="whbox">${window.NOTE.why(r.sc, r.t)}<button class="ghost" data-eqv="mine" data-sl="${r.id}">Voir la fiche</button></div>` : ''}`; };

@@ -25,7 +25,7 @@
     if (s && window.PROFIL) { let M = seen.get(s); if (!M || M.b !== window.BUILD_CUR) { let P = null; try { P = window.PROFIL.profil(s); } catch (e) {} M = { b: window.BUILD_CUR, c: P && P.kind ? P.kind.toUpperCase() + (P.melee ? 'm' : '') + (P.proj ? 'p' : '') + String(P.el || '').toUpperCase() : '' }; seen.set(s, M); } if (M.c) return M.c; }
     const c = ((((s && s.items) || {}).arme || '').match(/^Item Class: (.+)$/m) || [])[1]; return c ? WK[c.trim()] || 'Am' : 'A';
   }
-  function profile(s) { const z = codeOf(s || (typeof S0 !== 'undefined' && S0) || null); return { code: z, A: z[0] === 'A', S: z[0] === 'S', M: z[0] === 'M', sq: /^MQ/.test(z), sturdy: /^MQT/.test(z), melee: /m/.test(z), proj: /p/.test(z), el: z.replace(/[^FCLPX]/g, '') }; }
+  function profile(s) { s = s || (typeof S0 !== 'undefined' && S0) || null; const z = codeOf(s); return { N: /^AmP$/.test((s || {}).noteCode || '') ? null : s && s.pob ? (s.pob.base || {}).N || null : window.OV_N || null, code: z, A: z[0] === 'A', S: z[0] === 'S', M: z[0] === 'M', sq: /^MQ/.test(z), sturdy: /^MQT/.test(z), melee: /m/.test(z), proj: /p/.test(z), el: z.replace(/[^FCLPX]/g, '') }; }
 
   // ---- poids de chaque ligne (0 = inutile, 10 = la meilleure ; 14 pour la vitesse des bottes) ----
   const EL = { fire: 'F', cold: 'C', lightning: 'L', physical: 'P', chaos: 'X' }, FREL = { fire: 'feu', cold: 'froid', lightning: 'foudre', physical: 'physiques', chaos: 'chaos', elemental: 'élémentaires', armour: 'Armure', evasion: 'Évasion', 'energy shield': 'Bouclier' };
@@ -60,7 +60,7 @@
   const info = {};   // ce que dit le tableau pour un texte, sans le build
   function rowOf(t) { if (info[t]) return info[t]; for (const r of W) { const m = r[0].exec(t); if (m) return info[t] = { fr: r[1].replace('$', FREL[m[1]] || ''), f: r[2], e: m[1] }; } return info[t] = { fr: '', f: () => 0.5, e: '' }; }
   let wCache = {}, tCache = {}, kCache = '';
-  const ctxKey = p => [window.BUILD_CUR, p.code, stage(), ((window.BUILDS || {})[window.BUILD_CUR] || {}).own ? window.OV_LV : ''].join('|');
+  const ctxKey = p => [window.NOEUDS ? window.NOEUDS.sig(p.N) : '', window.BUILD_CUR, p.code, stage(), ((window.BUILDS || {})[window.BUILD_CUR] || {}).own ? window.OV_LV : ''].join('|');
   function ctx(s) { const p = profile(s), k = ctxKey(p); if (k !== kCache) { kCache = k; wCache = {}; tCache = {}; } return p; }
   // poids d'une ligne simple ; la fiche du build passe devant (BUILDS[x].note, ou les stats listées par un guide importé)
   function w1(t, slot, p) {
@@ -68,6 +68,8 @@
     const st = stage(), r = rowOf(t); let w = r.f(p, slot, st, r.e); const B = (window.BUILDS || {})[window.BUILD_CUR] || {};
     for (const [stg, sl, re, v] of (B.note && B.note.w) || []) if (stg.includes(st) && (!sl || sl.includes(slot)) && re.test(t)) w = v;
     if (B.own && window.GUIDE_WANT) { const L = window.GUIDE_WANT(slot, { raw: t.replace(/#/g, '1') }) || [], i = L.findIndex(x => x[1]); if (i >= 0) w = Math.max(w, 9 - Math.min(3, i * 0.5)); }
+    // ce que l'arbre rend inutile ne vaut plus rien, quoi que dise le guide
+    const z = window.NOEUDS ? window.NOEUDS.factor(p.N, t) : { f: 1 }; if (z.f !== 1) w = z.f > 1 ? Math.max(w, Math.min(10, w * z.f)) : w * z.f;
     return wCache[k] = w;
   }
   const weight = (line, slotOrCls, s) => { const p = ctx(s), L = String(line).split(' / '); return Math.max(...L.map(l => w1(tpl(l), slotOf(slotOrCls) || slotOrCls, p))); };
@@ -155,11 +157,13 @@
     const room = { P: 3, S: 3 }; for (const m of X.imp.join('\n').matchAll(/([+-]\d) (Prefix|Suffix) Modifiers? allowed/g)) room[m[2][0]] += +m[1];
     for (const sd of ['P', 'S']) {
       const R = X.A.filter(a => a.s === sd).map(a => {
-        const h = match(null, T, a); if (h) { const roll = rollIn(h.m, a.lines); return { s: sd, g: h.e.g, w: h.e.w, tier: h.m.tier, n: h.L.length, roll, q: q(h.L, h.m.tier, roll), fr: h.e.fr, val: val(a.lines), forge: a.forge }; }
+        const h = match(null, T, a); if (h) { const roll = rollIn(h.m, a.lines); return { s: sd, g: h.e.g, w: h.e.w, tier: h.m.tier, n: h.L.length, roll, q: q(h.L, h.m.tier, roll), fr: h.e.fr, val: val(a.lines), forge: a.forge, ls: a.lines }; }
         const z = other(a), w = Math.max(...a.lines.map(l => w1(tpl(l), slot, p))), i = z ? z.L.indexOf(z.m) : 0, roll = z ? rollIn(z.m, a.lines) : rollOf(a.lines.join(' ')) ?? 0.5;
-        return { s: sd, g: z ? z.m.g : '', w, tier: a.tier || 0, n: z ? z.L.length : 1, roll, q: z ? q(z.L, i + 1, roll) : q([1], 1, roll), fr: label(a.lines.join(' / ')), val: val(a.lines), forge: a.forge, sp: 1 };
+        return { s: sd, g: z ? z.m.g : '', w, tier: a.tier || 0, n: z ? z.L.length : 1, roll, q: z ? q(z.L, i + 1, roll) : q([1], 1, roll), fr: label(a.lines.join(' / ')), val: val(a.lines), forge: a.forge, sp: 1, ls: a.lines };
       }).sort((x, y) => y.w - x.w);
       for (let i = 0; i < Math.max(3, R.length); i++) { const r = R[i] || { s: sd, free: 1, w: 0, q: 0, none: i >= room[sd] }; r.max = k * (ideal[sd][i] || 0); r.pts = Math.min(r.max, k * r.w * r.q); r.low = !r.free && r.w < 3; rows.push(r); }
+      // ligne rendue inutile par l'arbre : on dit par quel nœud
+      if (p.N) for (const r of R) { const z = (r.ls || []).map(l => window.NOEUDS.factor(p.N, tpl(l))).find(x => x.f === 0); if (z) r.dead = z.why; }
     }
     // place libre : ce qu'une bonne ligne y vaudrait, selon le niveau de l'objet, sa base et les lignes déjà là. Objet verrouillé = rien.
     const locked = /^(Corrupted|Mirrored|Sanctified)$/m.test(text), il = Math.max(1, Math.min(100, +((/^Item Level: (\d+)/m.exec(text) || [])[1] || lv)));
