@@ -270,6 +270,7 @@ body.appmode #app{grid-template-columns:232px 1fr;background:radial-gradient(110
 /* ---- fenêtre libre : on tire l'appli par le haut, les boutons restent cliquables ---- */
 body.appmode #appTop,body.appmode #appNav .brand{-webkit-app-region:drag}
 body.appmode #winb,body.appmode #appTop button,body.appmode #appTop input,body.appmode #appTop select,body.appmode #appTop a,body.appmode #bfx .bfb{-webkit-app-region:no-drag}
+#winb button{color:#d9d9de}#winb svg{width:13px;height:13px}
 #winb .r,body.maxed #winb .a{display:none}body.maxed #winb .r{display:block}
 #appNav{overflow-y:auto;scrollbar-width:none}
 @media (max-width:1050px){

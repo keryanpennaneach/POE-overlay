@@ -279,7 +279,7 @@ function render(s) {
   renderStats(s);
   pobSync(s, lv);
   document.body.classList.toggle('appmode', !!s.appMode);
-  if (document.body.classList.toggle('maxed', !!s.appMax) !== ($('wMax').title === 'Rétablir')) { $('wMax').title = s.appMax ? 'Rétablir' : 'Agrandir'; $('wMax').setAttribute('aria-label', $('wMax').title); }
+  if (document.body.classList.toggle('maxed', !!s.appMax) !== ($('wMax').title === 'Passer en fenêtré')) { $('wMax').title = s.appMax ? 'Passer en fenêtré' : 'Passer en plein écran'; $('wMax').setAttribute('aria-label', $('wMax').title); }
   if (s.appMode) renderApp(s, lv); else if (wasApp) showTab(tab);
   const K = s.keys || {};
   $('keys').innerHTML = `<span><kbd>0</kbd> appli</span><span><kbd>1</kbd> équiper</span><span><kbd>2</kbd> comparer</span><span><kbd>3</kbd> prix</span><span><kbd>7</kbd> fait</span><span><kbd>5</kbd> onglet</span><span><kbd>6</kbd> masquer</span>`;
