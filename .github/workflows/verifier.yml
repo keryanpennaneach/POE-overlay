@@ -30,6 +30,12 @@ jobs:
       - uses: actions/checkout@v4
       # Même version que le programme livré dans installation/.
       - run: npm install --no-save --prefix "$RUNNER_TEMP/electron" electron@38.2.0
+      # Le moteur livré est un programme Windows : il n'est essayé que là.
+      - name: Préparer Path of Building
+        if: runner.os == 'Windows'
+        run: |
+          7z x -y -o"$RUNNER_TEMP/programme" installation/programme-2.zip 'pob/*' > /dev/null
+          echo "ESSAI_POB=$RUNNER_TEMP/programme/pob" >> "$GITHUB_ENV"
       - name: Lancer l'overlay avec un faux journal de jeu
         run: |
           lancer() { if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a "$@"; else "$@"; fi; }

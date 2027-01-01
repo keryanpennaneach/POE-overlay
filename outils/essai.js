@@ -1,6 +1,7 @@
 // Lance le vrai overlay, sans le jeu ni Internet, avec un faux journal de jeu.
 // Ouvre chaque onglet et chaque page, et échoue à la première erreur JavaScript.
 // Sous Linux : xvfb-run -a npx electron@38.2.0 --no-sandbox outils/essai.js
+// Avec ESSAI_POB=<dossier pob du programme installé>, le vrai moteur Path of Building est essayé aussi.
 const { app, BrowserWindow, clipboard } = require('electron');
 const fs = require('fs'), os = require('os'), path = require('path');
 const LIVE = path.join(__dirname, '..', 'live');
@@ -23,7 +24,8 @@ function finir() {
 }
 process.on('uncaughtException', e => erreurs.add('core.js : ' + (e && e.stack || e)));
 process.on('unhandledRejection', e => erreurs.add('core.js, promesse : ' + (e && e.stack || e)));
-setTimeout(() => { erreurs.add('trop long : plus de 90 secondes'); finir(); }, 90000);
+const POB = process.env.ESSAI_POB, MAX = POB ? 180 : 90;
+setTimeout(() => { erreurs.add(`trop long : plus de ${MAX} secondes`); finir(); }, MAX * 1000);
 
 // Rien ne sort : ni prix, ni marché, ni images.
 app.commandLine.appendSwitch('host-resolver-rules', 'MAP * ~NOTFOUND');
@@ -49,6 +51,8 @@ app.on('web-contents-created', (_, wc) => {
 const sortir = app.exit.bind(app);
 for (const f of ['exit', 'quit', 'relaunch']) app[f] = () => { if (!fini) { erreurs.add(`l'overlay s'est fermé tout seul (app.${f})`); finir(); } };
 app.on('will-quit', () => { if (!fini) { erreurs.add('l\'overlay s\'est fermé tout seul'); finir(); } });
+
+if (POB) fs.symlinkSync(path.resolve(POB), path.join(TMP, 'pob'), 'junction');
 
 // Le clavier global n'existe que sous Windows : les touches ne sont pas testées ici.
 const clavier = { uIOhook: { on() {}, start() {}, stop() {} }, UiohookKey: {} };
@@ -78,6 +82,9 @@ app.whenReady().then(async () => {
   const jeu = pages.find(w => w.getBounds().width < 600 && !/peek/.test(w.webContents.getURL())), appli = pages.find(w => w.getBounds().width >= 900);
   if (!jeu || !appli) { erreurs.add('fenêtre du jeu ou de l\'appli introuvable'); return finir(); }
 
+  // Dernier état envoyé à la fenêtre du jeu.
+  let P = {}; const envoi = jeu.webContents.send; jeu.webContents.send = function (c, x) { if (c === 'state') P = x; return envoi.apply(this, arguments); };
+
   // Mode jeu : la zone et le perso viennent du faux journal.
   // L'overlay démarre en mode appli : on attend qu'il y soit avant de changer.
   await attendre('le menu de l\'appli', () => js(appli, `document.querySelectorAll('${PAGES}').length`));
@@ -105,6 +112,25 @@ app.whenReady().then(async () => {
   if (!avant) erreurs.add('aucun calcul demandé');
   else if (calculs() > avant) erreurs.add(`calculs relancés sans raison : ${calculs() - avant} en 11 secondes`);
   else vus.push('calculs stables');
+
+  // Le moteur calcule, classe les supports, et une comparaison demandée pendant ce temps passe devant, avec le vrai perso.
+  if (POB) {
+    for (let i = 0; i < 6 && !(P.pob && P.pob.ok); i++) await pause(5000);
+    if (!(P.pob && P.pob.ok && P.pob.base.Life > 0)) erreurs.add('Path of Building : aucun calcul du perso');
+    else {
+      await js(jeu, `document.querySelector('#tabs [data-t=gemmes]').click()`);
+      await pause(7000);
+      const t0 = Date.now(); clipboard.writeText(bottes('Essai Trois', 60));
+      const C = await attendre('la comparaison par Path of Building', () => P.lastItem && /Essai Trois/.test(P.lastItem.text) && P.lastItem.pob && P.lastItem.pob[0]);
+      if (C) {
+        for (const k of ['Life', 'CombinedDPS']) if (Math.abs(C.base[k] - P.pob.base[k]) > 0.01) erreurs.add(`Path of Building compare avec un autre perso : ${k} ${C.base[k]} au lieu de ${P.pob.base[k]}`);
+        if (Date.now() - t0 > 5000) erreurs.add(`comparaison trop lente : ${Date.now() - t0} ms`);
+        vus.push(`Path of Building (comparaison en ${Date.now() - t0} ms)`);
+      }
+      for (let i = 0; i < 4 && !P.pobSup; i++) await pause(5000);
+      if (P.pobSup && P.pobSup.list.length) vus.push('classement des supports'); else erreurs.add('Path of Building : supports jamais classés');
+    }
+  }
 
   await parcourir(jeu, 'Jeu', '#tabs b:not([hidden])', `document.querySelector('.pane.on').innerText.trim().length > 20`);
   await js(jeu, `document.getElementById('setBtn').click()`);

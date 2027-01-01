@@ -653,6 +653,8 @@ function addLoot(text, pr) {
 const POB_DIR = path.join(OV_ROOT, 'pob');
 let pobAll = true;   // sorts à comparer en plus du principal
 let pob = null, pobBuf = '', pobQ = {}, pobId = 0, pobReady = false, pobLastBuild = '', pobBuilt = false;
+// une seule demande à la fois dans le moteur. pobFast : ce qu'on attend à l'écran, dans l'ordre ; pobSlow : calculs longs, seulement quand pobFast est vide
+let pobFast = [], pobSlow = [], pobRun = 0, pobBase = null, pobTrial = false, pobGen = 0, pobN = 0, pobQuiet = 0;
 function pobInstall() {
   // les fichiers arrivent en morceaux pob.zip.part00, part01... : on les assemble puis on dézippe une fois
   const root = path.join(OV_ROOT);
@@ -671,14 +673,19 @@ let pobIdle = 0, pobMiss = 0;
 // un moteur arrêté ne répondra plus : chaque calcul en attente reçoit une erreur au lieu d'attendre sans fin
 function pobDown(p, why) {
   if (pob !== p) return; pob = null; pobBuf = ''; pobReady = false; state.pobOn = false; pobBuilt = false; if (closing) return;
-  const W = Object.values(pobQ); pobQ = {}; pobSupReq = ''; if (W.length) dbg('PoB : ' + W.length + ' calcul(s) abandonné(s), ' + why);
+  const W = Object.values(pobQ); pobQ = {}; pobFast = []; pobSlow = []; pobRun = 0; pobBase = null; pobTrial = false; pobGen++; pobN = 0; pobQuiet = 0; pobSupReq = ''; if (W.length) dbg('PoB : ' + W.length + ' calcul(s) abandonné(s), ' + why);
   for (const w of W) try { w.cb({ ok: false, err: 'moteur relancé' }); } catch (e) { dbg('PoB, erreur : ' + e.message); }
   send(); setTimeout(pobStart, Math.min(300000, 5000 * 2 ** pobMiss++));   // s'il n'arrive pas à démarrer, on réessaie de moins en moins souvent
 }
 // ni prêt ni réponse depuis trop longtemps : on le relance (compté en tours, une mise en veille du PC ne compte pas)
 setInterval(() => {
-  const W = Object.values(pobQ); if (!pob || closing || pobReady && !W.length) { pobIdle = 0; return; }
-  if (++pobIdle * 5 < (W.some(w => w.cmd === 'supports') ? 240 : 90)) return;
+  const W = Object.values(pobQ); if (!pob || closing || pobReady && !W.length) {
+    pobIdle = 0;
+    // le moteur ne rend pas sa mémoire (jusqu'à 1 Go) : après beaucoup de calculs et 10 min sans demande, on le relance
+    if (pob && !closing && pobN > 150 && ++pobQuiet > 120) { dbg('PoB relancé pour libérer sa mémoire, après ' + pobN + ' calculs'); const p = pob; try { p.kill('SIGKILL'); } catch (e) {} pobDown(p, 'mémoire'); }
+    return;
+  }
+  if (++pobIdle * 5 < 90) return;
   pobIdle = 0; dbg('PoB ne répond plus : relancé'); const p = pob; try { p.kill('SIGKILL'); } catch (e) {} pobDown(p, 'sans réponse');
 }, 5000);
 function pobStart() {
@@ -686,14 +693,48 @@ function pobStart() {
   try {
     const me = pob = require('child_process').spawn(path.join(POB_DIR, 'luajit.exe'), ['pobserver.lua'], { cwd: path.join(POB_DIR, 'src'), windowsHide: true, env: { ...process.env, LUA_PATH: '../runtime/lua/?.lua;../runtime/lua/?/init.lua;./?.lua;;' } });
     pobIdle = 0; pob.stdout.setEncoding('utf8');
-    pob.stdout.on('data', d => { if (pob !== me) return; pobIdle = 0; pobBuf += d; let i; while ((i = pobBuf.indexOf('\n')) >= 0) { const l = pobBuf.slice(0, i); pobBuf = pobBuf.slice(i + 1); let r; try { r = JSON.parse(l); } catch (e) { continue; } if (r.ready) { dbg('PoB prêt'); pobMiss = 0; pobReady = true; state.pobOn = true; send(); pobLastBuild = ''; continue; } const w = pobQ[r.id]; delete pobQ[r.id]; if (w) w.cb(r); } });
+    pob.stdout.on('data', d => { if (pob !== me) return; pobIdle = 0; pobBuf += d; let i; while ((i = pobBuf.indexOf('\n')) >= 0) { const l = pobBuf.slice(0, i); pobBuf = pobBuf.slice(i + 1); let r; try { r = JSON.parse(l); } catch (e) { continue; } if (r.ready) { dbg('PoB prêt'); pobMiss = 0; pobReady = true; state.pobOn = true; send(); pobLastBuild = ''; continue; } const w = pobQ[r.id]; delete pobQ[r.id]; if (r.id === pobRun) pobRun = 0; try { if (w) w.cb(r); } finally { pobNext(); } } });
     pob.stderr.on('data', d => dbg('PoB: ' + String(d).slice(0, 300)));
     pob.on('exit', c => { dbg('PoB arrêté ' + c); pobDown(me, 'moteur arrêté'); });
     pob.on('error', e => { dbg('PoB erreur ' + e.message); pobDown(me, 'erreur'); });
     pob.stdin.on('error', e => dbg('PoB écriture impossible ' + e.message));   // moteur arrêté pendant un calcul
   } catch (e) { dbg('PoB lancement erreur ' + e.message); pob = null; }
 }
-function pobCall(req, cb) { if (!pob || !pobReady) return cb && cb({ ok: false, err: 'PoB pas prêt' }); req.id = ++pobId; if (!Object.keys(pobQ).length) pobIdle = 0; pobQ[req.id] = { cb: cb || (() => {}), cmd: req.cmd }; pob.stdin.write(JSON.stringify(req) + '\n'); }
+function pobCall(req, cb, slow) {
+  if (!pob || !pobReady) return cb && cb({ ok: false, err: 'PoB pas prêt' });
+  req.id = ++pobId; if (!Object.keys(pobQ).length) pobIdle = 0;
+  pobQ[req.id] = { cb: cb || (() => {}), cmd: req.cmd, req, trial: slow === 'essai' }; (slow ? pobSlow : pobFast).push(req.id); pobNext();
+}
+function pobNext() {
+  if (pobRun || !pob || !pobReady) return;
+  const L = pobFast.length ? pobFast : pobSlow, w = pobQ[L[0]];
+  // un essai de support a changé le perso dans le moteur : on remet le vrai avant tout autre calcul
+  if (pobTrial && !(w && (w.trial || /^(build|import)$/.test(w.cmd)))) { pobTrial = false; if (pobBase) { const id = pobRun = ++pobId; pobQ[id] = { cb: () => {}, cmd: 'retour' }; pobWrite({ ...pobBase, id }); return; } }
+  if (!w) return;
+  pobRun = L.shift(); if (w.cmd === 'build') pobTrial = w.trial; else if (w.cmd === 'import') pobTrial = false;
+  pobWrite(w.req);
+}
+function pobWrite(req) { pobN++; pobQuiet = 0; pob.stdin.write(JSON.stringify(req) + '\n'); }
+// le perso change : les calculs longs pas encore faits ne servent plus (ceux du moteur en cours sont ignorés grâce à pobGen)
+function pobDrop(only) { const keep = []; for (const id of pobSlow) if (only && !pobQ[id].trial) keep.push(id); else delete pobQ[id]; pobSlow = keep; if (!only) { pobGen++; pobSupReq = ''; } }
+// supports : chaque candidat essayé à chaque place, un petit calcul par essai (mêmes règles que « supports » dans pobserver.lua)
+let pobSupJob = 0;
+function pobSupports(req, cb) {
+  const job = ++pobSupJob, gen = pobGen, B = req.build, mi = (req.mainIndex || 1) - 1, g = (B.skills || [])[mi]; pobDrop(true);
+  if (!g) return cb({ ok: false, err: 'pas de groupe' });
+  const L = g.split('\n').filter(Boolean), sockets = req.sockets ?? L.length - 1, out = [], T = [];
+  for (const name of req.cands || []) { if (L.slice(1).some(l => l.startsWith(name))) continue; if (L.length - 1 < sockets) T.push([name, 0]); for (let i = 1; i < L.length; i++) T.push([name, i]); }
+  const ask = (lines, f) => pobCall({ ...B, skills: B.skills.map((x, i) => i === mi ? lines.join('\n') : x), cmd: 'build' }, r => { if (job === pobSupJob && gen === pobGen) f(r); }, 'essai');
+  const fail = r => { pobSupJob++; pobDrop(true); cb({ ok: false, err: r.err }); };
+  let base = 0, left = T.length; const end = () => cb({ ok: true, list: out.sort((a, b) => b.dps - a.dps) });
+  ask(L, r => { if (!r.ok) return fail(r); base = (r.base || {}).CombinedDPS || 0; if (!left) end(); });
+  for (const [name, i] of T) ask(i ? L.map((l, k) => k === i ? name + ' 1/0  1' : l) : [...L, name + ' 1/0  1'], r => {
+    if (!r.ok) return fail(r);
+    const dps = base ? (((r.base || {}).CombinedDPS || 0) / base - 1) * 100 : 0, o = out.find(x => x.name === name), rep = i ? (/^(.*?) \d+\//.exec(L[i]) || [])[1] : undefined;
+    if (!o) out.push({ name, dps, replace: rep }); else if (dps > o.dps) { o.dps = dps; o.replace = rep; }
+    if (!--left) end();
+  });
+}
 const POBSLOT = { 'Bows': ['Weapon 1'], 'Crossbows': ['Weapon 1'], 'Quivers': ['Weapon 2'], 'Helmets': ['Helmet'], 'Body Armours': ['Body Armour'], 'Gloves': ['Gloves'], 'Boots': ['Boots'], 'Rings': ['Ring 1', 'Ring 2'], 'Amulets': ['Amulet'], 'Belts': ['Belt'] };
 
 for (const c of ['Wands','Sceptres','Staves','Quarterstaves','Spears','Flails','Talismans','Daggers','Claws','One Hand Maces','Two Hand Maces','One Hand Swords','Two Hand Swords','One Hand Axes','Two Hand Axes']) POBSLOT[c] = ['Weapon 1'];
@@ -776,18 +817,18 @@ const fromActive = e => !!win && !win.isDestroyed() && e.sender === win.webConte
 ipcMain.on('pob-supports', (e, req) => {
   if (!fromActive(e)) return;
   const k = JSON.stringify(req); if (k === pobSupReq || !pobBuilt) return; pobSupReq = k;
-  req.cmd = 'supports'; req.build.cmd = 'build'; req.build.level = state.charLevel || 1; req.build.passives = state.passives || [];
+  req.build.cmd = 'build'; req.build.level = state.charLevel || 1; req.build.passives = state.passives || [];
   req.build.class = state.charClass && state.charClass !== 'Ranger' ? state.charClass : ((state.passives || []).some(p => /^Ascendancy/i.test(p)) ? 'Deadeye' : 'Ranger');
-  pobCall(req, r => { state.pobSup = r.ok ? { list: r.list, skill: req.skill, at: Date.now() } : null; if (!r.ok) dbg('PoB supports erreur ' + r.err); send(); });
+  pobSupports(req, r => { state.pobSup = r.ok ? { list: r.list, skill: req.skill, at: Date.now() } : null; if (!r.ok) dbg('PoB supports erreur ' + r.err); send(); });
 });
 ipcMain.on('pob-build', (e, req) => {
   if (!fromActive(e)) return;
   req.cmd = 'build'; req.level = state.charLevel || 1; req.passives = state.passives || [];
   req.class = state.charClass && state.charClass !== 'Ranger' ? state.charClass : ((state.passives || []).some(p => /^Ascendancy/i.test(p)) ? 'Deadeye' : 'Ranger');
-  const key = JSON.stringify(req); if (key === pobLastBuild && (pobBuilt || !pobReady && state.pob && !state.pob.ok || Object.values(pobQ).some(w => w.cmd === 'build'))) return;   // moteur pas prêt : on le redemande quand il l'est
-  pobLastBuild = key; pobAll = Array.isArray(req.cmp) ? req.cmp : true; const who = cfg.curChar;
+  const key = JSON.stringify(req); if (key === pobLastBuild && (pobBuilt || !pobReady && state.pob && !state.pob.ok || Object.values(pobQ).some(w => w.cmd === 'build' && !w.trial))) return;   // moteur pas prêt : on le redemande quand il l'est
+  pobDrop(); const gen = pobGen; pobBase = { ...req }; pobLastBuild = key; pobAll = Array.isArray(req.cmp) ? req.cmp : true; const who = cfg.curChar;
   dbg('calcul demandé · préférés : ' + (req.prefs || []).join(', ') + ' · pièces : ' + Object.keys(req.items || {}).join(', ') + ' · sorts : ' + (req.skills || []).map(g => g.replace(/\s+1(?=\n|$)/g, '').replace(/\n/g, ' + ')).join(' | ') + ' · lus : ' + Object.entries(cfg.gems || {}).map(([n, t]) => n + ' [' + ((String(t).match(/^Level: .*$/m) || [])[0] || '?') + ']').join(', '));
-  pobCall(req, r => { dbg('PoB build ' + (r.ok ? 'ok ' + (r.main || 'sans sort') + ' DPS=' + Math.round((r.base || {}).CombinedDPS || 0) + ' vie=' + (r.base || {}).Life + ' nœuds manquants=' + (r.missing || []).length : 'ERREUR ' + r.err)); pobBuilt = !!r.ok; if (r.ok && who === cfg.curChar) snapPob(r.base, r.main && (req.sk || []).some(x => x.n === r.main && x.est) ? r.main + ' (supposé)' : r.main); if (who !== cfg.curChar) return; state.pob = { ok: r.ok, base: r.base, err: r.err, main: r.main, boss: req.boss || '', all: r.all || [], sk: req.sk || [], at: Date.now(), missing: (r.missing || []).length }; send(); if (lastItem && lastItem.compare) pobCompare(); if (r.ok) pobCall({ cmd: 'nodes', guide: pobGuide }, n => { state.pobNodes = n.ok ? n : null; send(); }); });
+  pobCall(req, r => { dbg('PoB build ' + (r.ok ? 'ok ' + (r.main || 'sans sort') + ' DPS=' + Math.round((r.base || {}).CombinedDPS || 0) + ' vie=' + (r.base || {}).Life + ' nœuds manquants=' + (r.missing || []).length : 'ERREUR ' + r.err)); pobBuilt = !!r.ok; if (r.ok && who === cfg.curChar) snapPob(r.base, r.main && (req.sk || []).some(x => x.n === r.main && x.est) ? r.main + ' (supposé)' : r.main); if (who !== cfg.curChar) return; state.pob = { ok: r.ok, base: r.base, err: r.err, main: r.main, boss: req.boss || '', all: r.all || [], sk: req.sk || [], at: Date.now(), missing: (r.missing || []).length }; send(); if (lastItem && lastItem.compare) pobCompare(); if (r.ok && gen === pobGen) pobCall({ cmd: 'nodes', guide: pobGuide }, n => { if (gen !== pobGen) return; state.pobNodes = n.ok ? n : null; send(); }, true); });
 });
 
 // ---- un jeu de données par personnage (stuff, gemmes, quêtes cochées, étape) ----
@@ -805,7 +846,7 @@ function charSwitch(name, cls) {
     if (cfg.curChar === NEWC) { delete cfg.chars[NEWC]; delete cfg.charBuild[NEWC]; }
     const c = cfg.chars[name] || {};
     cfg.items = c.items || {}; cfg.gems = c.gems || {}; cfg.setup = c.setup || {}; cfg.done = c.done || {}; cfg.stage = c.stage || 'camp'; cfg.baseAttr = c.baseAttr;
-    cfg.curChar = name; lastItem = null; state.sync = null; syncWait = null; buildReset(); state.pob = null; state.pobNodes = null; state.pobSup = null; pobLastBuild = ''; pobBuilt = false;
+    cfg.curChar = name; lastItem = null; state.sync = null; syncWait = null; buildReset(); state.pob = null; state.pobNodes = null; state.pobSup = null; pobLastBuild = ''; pobBuilt = false; pobDrop();
   }
   if (cfg.charBuild[name] === undefined) state.newChar = { name, cls }; else state.newChar = null;
   save(); dbg('perso actif : ' + name + ' (' + cls + ') build=' + (cfg.charBuild[name] ?? '?'));
@@ -931,7 +972,7 @@ function syncFrom(text, manual) {
   if (!pobReady) return say({ kind: 'err', err: 'Le calcul démarre à peine : réessaie dans quelques secondes.' });
   if (!cfg.curChar) return say({ kind: 'err', err: 'L\'overlay ne sait pas encore quel perso tu joues.' });
   const who = cfg.curChar; syncWait = null; cfg.lastCode = h; save(); say({ kind: 'busy' });
-  pobBuilt = false; pobLastBuild = '';
+  pobBuilt = false; pobLastBuild = ''; pobDrop(); pobBase = null;
   pobCall({ cmd: 'import', xml }, r => {
     pobBuilt = false; pobLastBuild = ''; setTimeout(() => send(), 1700);      // le moteur reprend ton perso
     if (who !== cfg.curChar) return say({ kind: 'err', err: 'Tu as changé de perso pendant la lecture : recommence.' });
