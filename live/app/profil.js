@@ -60,9 +60,11 @@
     lv = lv || s.charLevel || 1;
     const id = window.BUILD_CUR || 'none', B = (window.BUILDS || {})[id] || {}, D = B.data || {}, T = (window.GEMTAGS || {}).g || {}, I = s.items || {}, M = s.weap || {};
     // compétence du guide à ce niveau ; s'il n'en donne pas encore, la prochaine
-    const tx = b => [b.main, b.mb, ...(b.packs || []).slice(0, 1).map(x => x[0]), ...(b.g || []).filter(x => x[2] === 'C').map(x => x[1])], nm = b => tx(b || {}).map(n => T[n] ? n : Object.keys(T).find(k => n && String(n).startsWith(k)) || '').find(n => n && T[n][0]) || '', bands = D.gems || [], i0 = Math.max(0, bands.findIndex(b => lv >= b.from && lv <= b.to)), gm = [...bands.slice(i0), ...bands.slice(0, i0).reverse()].map(nm).find(Boolean) || '', pick = (s.pob && s.pob.main) || '', main = [pick, gm, ...((s.setup && Object.keys(s.setup)) || [])].find(n => n && T[n] && T[n][0]) || '';
+    const tx = b => [b.main, b.mb, ...(b.packs || []).slice(0, 1).map(x => x[0]), ...(b.g || []).filter(x => x[2] === 'C').map(x => x[1])], nm = b => tx(b || {}).map(n => T[n] ? n : Object.keys(T).find(k => n && String(n).startsWith(k)) || '').find(n => n && T[n][0]) || '', bands = D.gems || [], i0 = Math.max(0, bands.findIndex(b => lv >= b.from && lv <= b.to)), gm = [...bands.slice(i0), ...bands.slice(0, i0).reverse()].map(nm).find(Boolean) || '', // le sort calculé peut encore être celui de l'ancien build : il ne compte que si le guide actuel l'a, ou s'il n'y a pas de guide
+      inG = n => !gm || bands.some(b => tx(b).some(x => x && (x === n || String(x).startsWith(n))) || (b.packs || []).some(x => x[0] === n)), pick = (s.pob && s.pob.main) || '', main = [inG(pick) ? pick : '', gm, ...((s.setup && Object.keys(s.setup)) || [])].find(n => n && T[n] && T[n][0]) || '';
     const tg = T[main] || ['', '', '', ''], R = needs((T[gm] || tg)[3]), st = lv < 55 ? 'camp' : s.stage || 'camp', G = (slot, stage) => D.piece ? pieceCls(D.piece(slot, stage, lv)) : '';
-    const worn = clsOf(I.arme), wornO = clsOf(I.carquois), late = (slot) => G(slot, 'maps') || G(slot, 'end');
+    // l'arme portée peut dater de l'ancien build : ignorée si elle ne va pas avec les sorts du build (arc pour un build de sorts)
+    const w0 = clsOf(I.arme), worn = !gm || (T[gm][0] === 'a') !== CASTER.test(w0) ? w0 : '', wornO = clsOf(I.carquois), late = (slot) => G(slot, 'maps') || G(slot, 'end');
     let arme = '', src = '';
     const set = (c, w) => { if (!arme && FR[c]) { arme = c; src = w; } };
     set(M.arme, 'choix'); set(ARMS.includes(G('arme', st)) ? G('arme', st) : '', 'build');
