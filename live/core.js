@@ -181,11 +181,15 @@ async function upgradeSearch(slot, prof, txt) {
   const x = r ? r.x : U.qs[0];
   return { kind: r && !r.n ? 'none' : 'ok', slot, slim: upSlim[fam] || 0, lv: U.lv, n: r ? r.n : null, txt: x.txt, url: TC.url(LEAGUE(), x.q, []) };
 }
-ipcMain.on('set-weap', (e, slot, c) => { const n = cfg.curChar; if (!n || !/^(arme|off)$/.test(slot)) return; cfg.weap = cfg.weap || {}; const o = cfg.weap[n] = cfg.weap[n] || {}; if (c) o[slot] = String(c).slice(0, 30); else delete o[slot]; state.diag = null; state.mk = null; save(); send(); });
+// choix d'arme fait à la main : gardé par perso ET par build ; un autre build repart sur « Auto »
+const weapKey = n => n + '|' + ((cfg.charBuild || {})[n] || 'none'), weapOf = n => (cfg.weap || {})[weapKey(n)] || {};
+let buildGen = 0;   // change avec le build ou le perso : une recherche partie avant ne s'affiche plus et n'ouvre plus rien
+function buildReset() { buildGen++; state.mk = null; state.diag = null; state.trade = null; state.pobSup = null; lastProf = null; }
+ipcMain.on('set-weap', (e, slot, c) => { const n = cfg.curChar; if (!n || !/^(arme|off)$/.test(slot)) return; cfg.weap = cfg.weap || {}; const o = cfg.weap[weapKey(n)] = { ...weapOf(n) }; if (c) o[slot] = String(c).slice(0, 30); else delete o[slot]; if (slot === 'arme') delete o.off; buildReset(); save(); send(); });
 ipcMain.on('upgrade-market', async (e, slot, pr) => {
-  if (!(slot in TCAT) || (state.mk && state.mk.kind === 'wait' && Date.now() - state.mk.at < 20000)) return; state.mk = { kind: 'wait', slot, at: Date.now() }; send();
-  try { state.mk = { ...(await upgradeSearch(slot, profOf(pr))), at: Date.now() }; dbg('amélioration ' + slot + ' : ' + state.mk.kind + ', ' + state.mk.n + ' annonces'); if (state.mk.kind === 'ok') shell.openExternal(state.mk.url); }
-  catch (err) { dbg('amélioration erreur ' + err.message); state.mk = { kind: 'err', slot, err: 'marché injoignable', at: Date.now() }; }
+  if (!(slot in TCAT) || (state.mk && state.mk.kind === 'wait' && Date.now() - state.mk.at < 20000)) return; const gen = buildGen; state.mk = { kind: 'wait', slot, at: Date.now() }; send();
+  try { const R = await upgradeSearch(slot, profOf(pr)); if (gen !== buildGen) return; state.mk = { ...R, at: Date.now() }; dbg('amélioration ' + slot + ' : ' + state.mk.kind + ', ' + state.mk.n + ' annonces'); if (state.mk.kind === 'ok') shell.openExternal(state.mk.url); }
+  catch (err) { dbg('amélioration erreur ' + err.message); if (gen !== buildGen) return; state.mk = { kind: 'err', slot, err: 'marché injoignable', at: Date.now() }; }
   send();
 });
 // auto-test : test-amelioration.txt déposé (emplacements séparés par des espaces) → note les recherches, n'ouvre rien
@@ -392,14 +396,15 @@ let tradeBusy = false, tradeBusyAt = 0;
 ipcMain.on('trade-upgrades', async (e, req) => { profOf(req.prof);
   if (tradeBusy && Date.now() - tradeBusyAt < 90000) return; tradeBusy = true; tradeBusyAt = Date.now(); state.trade = { ...(state.trade || {}), busy: true, err: null }; send();
   const slots = req.slot === '*' ? Object.keys(TCAT).filter(k => k !== 'anneau2' && TC.catOf(k, lastProf)) : [req.slot];
-  const out = { ...((state.trade || {}).res || {}) };
+  const out = { ...((state.trade || {}).res || {}) }, gen = buildGen, old = () => gen !== buildGen && (tradeBusy = false, true);
   for (const sl of slots) {
+    if (old()) return;
     try { state.trade.cur = sl; send(); out[sl] = await tradeUpgrades(sl, +req.budget || 10); out[sl].at = Date.now(); }
     catch (err) { out[sl] = { slot: sl, err: err.message }; dbg('achat erreur ' + err.message); }
-    state.trade.res = out; send();
+    if (old()) return; state.trade.res = out; send();
     if (slots.length > 1) await new Promise(r => setTimeout(r, 8000));
   }
-  state.trade = { res: out, busy: false }; tradeBusy = false; send();
+  if (old()) return; state.trade = { res: out, busy: false }; tradeBusy = false; send();
 });
 ipcMain.on('item-value', async (e, slot) => {
   const t = (cfg.items || {})[slot]; if (!t) return;
@@ -425,7 +430,7 @@ const CURLIST = ['Orb of Transmutation', 'Orb of Augmentation', 'Regal Orb', 'Or
 function curPrices() { if (!prices.ok) return null; const o = {}; for (const n of CURLIST) { const d = prices.byName[n.toLowerCase()]; if (d != null) o[n] = d * prices.exalted; } return o; }
 let craftCur = null, craftCurAt = 0;
 function getCraftCur() { if (!prices.ok) return null; if (craftCurAt === prices.at && craftCur) return craftCur; const o = {}; for (const [k, v] of Object.entries(prices.byName)) if (/orb|essence|omen|scrap|whetstone|alloy|jawbone|collarbone| rib$|crimson iron|scarlet hide|vermilion gold/.test(k)) o[k] = v * prices.exalted; craftCur = o; craftCurAt = prices.at; return o; }
-function send() { const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: (cfg.weap || {})[cfg.curChar] || {}, craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null }; if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
+function send() { const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: weapOf(cfg.curChar), craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null }; if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
 // Presse-papiers : on ne garde que les textes d'objet PoE (Ctrl+C sur un objet en jeu)
 const DBG = path.join(OV_ROOT, 'debug.txt');
 function dbg(m) { try { fs.appendFileSync(DBG, new Date().toISOString().slice(11, 19) + ' ' + m + '\n'); } catch (e) {} }
@@ -659,11 +664,11 @@ ipcMain.on('diag', (e, pr) => {
   if (!pobBuilt) { state.diag = { err: 'PoB pas encore prêt, réessaie dans quelques secondes.' }; send(); return; }
   const list = Object.keys(DF).map(sl => diagItem(sl, lv, DF)).filter(d => d && d.mods.length); if (!list.length) { state.diag = { lv, at: Date.now(), list: [] }; send(); return; }
   state.diag = { busy: true, lv }; send();
-  const out = []; let n = list.length;
+  const gen = buildGen, out = []; let n = list.length;
   for (const d of list) pobCall({ cmd: 'compare', slot: TPOB[d.slot], text: d.text }, r => {
     if (r.ok) { const b = r.base || {}, nw = r.new || {}; out.push({ ...d, text: undefined, dps: b.CombinedDPS ? (nw.CombinedDPS / b.CombinedDPS - 1) * 100 : 0, ehp: b.TotalEHP ? (nw.TotalEHP / b.TotalEHP - 1) * 100 : 0, cur: !!cfg.items[d.slot] }); }
     else dbg('diag erreur ' + d.slot + ' ' + r.err);
-    if (--n === 0) { out.sort((a, c) => c.dps - a.dps); state.diag = { lv, at: Date.now(), list: out, dps: (state.pob && state.pob.base && state.pob.base.CombinedDPS) || 0 }; dbg('diag ' + out.map(x => x.slot + ' ' + x.dps.toFixed(0) + '%').join(', ')); send(); }
+    if (--n === 0 && gen === buildGen) { out.sort((a, c) => c.dps - a.dps); state.diag = { lv, at: Date.now(), list: out, dps: (state.pob && state.pob.base && state.pob.base.CombinedDPS) || 0 }; dbg('diag ' + out.map(x => x.slot + ' ' + x.dps.toFixed(0) + '%').join(', ')); send(); }
   });
 });
 setInterval(() => { const f = path.join(OV_ROOT, 'test-diag.txt'); if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch (e) {} dbg('TEST diag'); ipcMain.emit('diag', {}); } }, 2000);
@@ -699,12 +704,12 @@ function charSwitch(name, cls) {
     if (cfg.curChar === NEWC) { delete cfg.chars[NEWC]; delete cfg.charBuild[NEWC]; }
     const c = cfg.chars[name] || {};
     cfg.items = c.items || {}; cfg.gems = c.gems || {}; cfg.setup = c.setup || {}; cfg.done = c.done || {}; cfg.stage = c.stage || 'camp'; cfg.baseAttr = c.baseAttr;
-    cfg.curChar = name; lastItem = null; state.sync = null; syncWait = null; state.diag = null; state.mk = null; state.pob = null; state.pobNodes = null; state.pobSup = null; pobLastBuild = ''; pobBuilt = false;
+    cfg.curChar = name; lastItem = null; state.sync = null; syncWait = null; buildReset(); state.pob = null; state.pobNodes = null; state.pobSup = null; pobLastBuild = ''; pobBuilt = false;
   }
   if (cfg.charBuild[name] === undefined) state.newChar = { name, cls }; else state.newChar = null;
   save(); dbg('perso actif : ' + name + ' (' + cls + ') build=' + (cfg.charBuild[name] ?? '?'));
 }
-ipcMain.on('set-build', (e, name, id) => { cfg.charBuild = cfg.charBuild || {}; cfg.charBuild[name || cfg.curChar] = id; state.newChar = null; save(); dbg('build choisi : ' + id); send(); });
+ipcMain.on('set-build', (e, name, id) => { cfg.charBuild = cfg.charBuild || {}; const who = name || cfg.curChar; if (who === cfg.curChar && cfg.charBuild[who] !== id) buildReset(); cfg.charBuild[who] = id; state.newChar = null; save(); dbg('build choisi : ' + id); send(); });
 // ---- builds ajoutés par la personne : elle télécharge le fichier du guide, l'overlay le lit et le range dans %APPDATA% ----
 const BST = new BF.Store(path.join(app.getPath('userData'), 'builds'));
 const bsend = m => { const P = { list: BST.list(), ...m }; for (const w of [gameWin, appWin, peek]) if (w && !w.isDestroyed()) w.webContents.send('builds', w === win ? P : { list: P.list }); };
@@ -726,7 +731,7 @@ ipcMain.on('builds', async (e, a, v) => {
   }
   if (a === 'pick') { const r = await dialog.showOpenDialog(win, { title: 'Fichier du build', defaultPath: app.getPath('downloads'), filters: [{ name: 'Build Path of Exile 2', extensions: ['build', 'zip'] }], properties: ['openFile'] }); if (!r.canceled && r.filePaths[0]) bAdd(r.filePaths[0], true); return; }
   if (a === 'stop') { bStop(); return bsend({ st: '' }); }
-  if (a === 'del') { const id = String(v || ''); BST.del(id); for (const o of [cfg.charBuild || {}]) for (const n in o) if (o[n] === id || String(o[n]).startsWith(id + '.')) o[n] = 'none'; save(); bsend({ st: '' }); send(); }
+  if (a === 'del') { const id = String(v || ''); BST.del(id); for (const o of [cfg.charBuild || {}]) for (const n in o) if (o[n] === id || String(o[n]).startsWith(id + '.')) { o[n] = 'none'; if (n === cfg.curChar) buildReset(); } save(); bsend({ st: '' }); send(); }
 });
 // ---- fiche instantanée : Alt en jeu → copie de l'objet survolé → bulle à côté de la souris ----
 let peek = null, peekTimer = null, altOther = false, clipBefore = null, peekHover = false, peekHideT = null;
@@ -890,7 +895,7 @@ function charList() {
   for (const n of Object.keys(LC.chars)) {
     const c = LC.view(n) || LC.chars[n], act = n === cfg.curChar, d = act ? cfg : (cfg.chars || {})[n] || {};
     out.push({ name: n, cls: c.cls, lv: c.lv, lvT: c.lvT, first: c.first, last: c.last, ms: c.ms, actMs: c.actMs, maps: c.maps, pts: c.pts || [], born: !!c.lvT.length && c.lvT[0][0] === 2, zone: c.zone, areaLevel: c.areaLevel, deaths: c.deaths, passives: passOf(n, c.passives), sp: c.sp, active: act, build: (cfg.charBuild || {})[n] ?? null,
-      wref: (k => k && !act ? { [k]: weaponRef(k, c.lv) } : null)(((/^Item Class: (.+)$/m.exec((d.items || {}).arme || '') || [])[1] || '').trim()), items: d.items || {}, gems: d.gems || {}, setup: d.setup || {}, done: d.done || {}, stage: d.stage || 'camp', pob: (cfg.charPob || {})[n] || null, hist: (cfg.hist || {})[n] || {} });
+      wref: (k => k && !act ? { [k]: weaponRef(k, c.lv) } : null)(((/^Item Class: (.+)$/m.exec((d.items || {}).arme || '') || [])[1] || '').trim()), items: d.items || {}, gems: d.gems || {}, setup: d.setup || {}, weap: weapOf(n), done: d.done || {}, stage: d.stage || 'camp', pob: (cfg.charPob || {})[n] || null, hist: (cfg.hist || {})[n] || {} });
   }
   if (cfg.curChar === NEWC) out.push({ name: 'Nouveau perso', cls: '', lv: 1, lvT: [], first: Date.now(), last: Date.now(), ms: 0, actMs: {}, maps: 0, zone: state.zone || '', deaths: [], passives: [], sp: {}, active: true, fresh: true, build: (cfg.charBuild || {})[NEWC] ?? null, items: cfg.items || {}, gems: {}, setup: {}, done: cfg.done || {}, stage: 'camp', pob: null, hist: {} });
   return out.sort((a, b) => b.active - a.active || b.last - a.last);

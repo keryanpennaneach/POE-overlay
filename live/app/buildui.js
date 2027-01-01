@@ -29,7 +29,7 @@
     const G = [...new Set(Object.values(own).map(B => B.own))], base = Object.keys(BS).filter(k => !own[k]);
     const mine = G.map(g => { const K = Object.keys(own).filter(k => own[k].own === g); return K.map(row).join('') + `<div class="bfd">${own[K[0]].link ? `<button data-bflink="${esc(own[K[0]].link)}">Rouvrir le guide</button>` : ''}<button data-bfdel="${esc(g)}">${drop === g ? 'Oui, supprimer ce guide' : 'Supprimer'}</button></div>`; }).join('');
     const m = MSG[st], n = added ? Object.values(own).filter(B => B.own === added).length : 0;
-    const msg = st === 'ok' ? `<div class="bfm go"><b>Build ajouté</b><p>${n > 1 ? `Ce guide a ${n} versions : choisis celle que tu joues dans la liste.` : 'Choisis-le dans la liste pour le suivre.'}</p></div>` : m ? `<div class="bfm ${m[0]}"><b>${m[1]}</b><p>${m[2]}</p>${st === 'wait' ? '<button data-bf="stop">Annuler</button>' : ''}</div>` : '';
+    const msg = st === 'ok' ? `<div class="bfm go"><b>Build ajouté</b><p>${n > 1 ? `Ce guide a ${n} versions : choisis celle que tu joues dans la liste.` : autoUse ? 'L\'overlay le suit déjà : arme, conseils et marché sont à jour.' : 'Choisis-le dans la liste pour le suivre.'}</p></div>` : m ? `<div class="bfm ${m[0]}"><b>${m[1]}</b><p>${m[2]}</p>${st === 'wait' ? '<button data-bf="stop">Annuler</button>' : ''}</div>` : '';
     return `<div class="bfb"><header><h3>${W ? `Build de ${esc(W[0] === '~' ? 'ton nouveau perso' : W)}` : 'Builds'}</h3><button data-bf="close">Fermer</button></header>
       ${W ? '' : '<p class="ms">Aucun perso reconnu pour l\'instant : ajoute ton build, tu le choisiras dès que le jeu sera lancé.</p>'}${msg}<section>${mine}${base.map(row).join('')}</section>
       <section class="bfa"><h4>Ajouter un build Mobalytics</h4><p>Colle le lien du guide, puis télécharge son fichier de build sur la page.</p>
@@ -37,7 +37,7 @@
       <p class="sm">Fichier déjà téléchargé ? <button data-bf="pick">Choisir le fichier</button></p>
       <p class="sm">Pas de bouton « Download Build File » sur la page ? Ce guide n'a pas de fichier, et Mobalytics interdit aux logiciels de lire ses pages. Demande un fichier .build à la personne qui t'a donné l'overlay.</p></section></div>`;
   }
-  let prev = '';
+  let prev = '', autoUse = '';
   function draw(force) {
     let el = $b(); if (!open || !state || !state.appMode) { if (el) el.hidden = true; prev = ''; return; }
     if (!el) { el = document.createElement('div'); el.id = 'bfx'; document.body.appendChild(el); }
@@ -61,6 +61,8 @@
   }, true);
   window.ov.onBuilds && window.ov.onBuilds(m => {
     load(m.list); if (m.st !== undefined) { st = m.st; if (m.st === 'ok') { added = m.id; link = ''; open = true; } }
+    // une seule version : le build chargé est suivi tout de suite ; plusieurs : la personne choisit la sienne
+    const V = m.st === 'ok' ? Object.keys(own).filter(k => own[k].own === m.id) : []; autoUse = V.length === 1 && who() ? V[0] : ''; if (autoUse) window.ov.setBuild(who(), autoUse);
     onNew(); draw(true);
   });
   window.BUILDUI = { state: s => { state = s; draw(); }, resolve, onNew: f => { onNew = f; }, btn: t => `<button data-bf="show">${t}</button>` };

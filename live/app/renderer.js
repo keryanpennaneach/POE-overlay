@@ -741,7 +741,10 @@ function renderPeek(s) {
 let peekRO = null;
 document.addEventListener('click', e => { const b = e.target.closest('[data-pk]'); if (!b) return; e.stopPropagation(); window.ov.peekAct(b.dataset.pk, b.dataset.arg); }, true);
 window.BUILDUI && window.BUILDUI.onNew(() => { window.__bId = null; if (!S0 || !S0.keys) return; applyBuild(S0.build, S0.charLevel); if (!PEEK) render(S0); });
-window.ov.onState(st => { window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st); });
+// autre arme (build, palier ou perso changé) : les filtres du marché dans l'appli suivent aussi
+let weapSeen = '';
+window.ov.onState(st => { window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st);
+  const P = window.OV_PROF || {}, k = [st.charName, st.build, P.arme, P.off, P.kind, P.el].join('|'); if (weapSeen && k !== weapSeen && META && TV['type_filters.category']) fillFromSlot(appSel, st); weapSeen = k; });
 setInterval(() => { if (S0 && S0.keys) render(S0); }, 5000);
 // touche 7 : coche la prochaine récompense non faite de la zone actuelle
 let cmpJump = 0;
@@ -1303,7 +1306,7 @@ const frArm = (s, id) => { const P = profNow(s), c = id === 'arme' ? P.arme : P.
 const slotName = (s, id) => id === 'arme' || id === 'carquois' ? frArm(s, id) : DSL[id] || { casque: 'Casque', torse: 'Torse', bottes: 'Bottes', ceinture: 'Ceinture' }[id] || id;
 // type d'arme recherché : celui du build, sinon celui de l'objet porté ; la personne peut le changer, et le choisit quand rien ne le dit
 function weapPick(s) {
-  const P = profNow(s), F = window.PROFIL.FR, M = s.weap || {}, A = profAuto(s), opt = (L, m, a) => `<option value="">${a ? 'Auto : ' + esc(F[a]) : 'À choisir'}</option>` + L.map(c => `<option value="${c}" ${m === c ? 'selected' : ''}>${esc(F[c])}</option>`).join('');
+  const P = profNow(s), F = window.PROFIL.FR, M = s.weap || {}, A = { ...profAuto(s), off: window.PROFIL.profil({ ...s, weap: { arme: M.arme } }, s.charLevel || 1).off }, opt = (L, m, a) => `<option value="">${a ? 'Auto : ' + esc(F[a]) : 'À choisir'}</option>` + L.map(c => `<option value="${c}" ${m === c ? 'selected' : ''}>${esc(F[c])}</option>`).join('');
   const offs = P.arme === 'Bows' ? ['Quivers', 'none'] : ['Shields', 'Bucklers', 'Foci', ...(P.arme && !window.PROFIL.TWO.test(P.arme) ? [P.arme] : []), 'none'];
   return `<div class="wpick"><label class="${P.arme ? '' : 'ask'}">${P.arme ? 'Arme du build' : 'Quelle arme pour ce build ?'} <select data-wp="arme">${opt(P.opts, M.arme, A.arme)}</select></label><label class="${P.off ? '' : 'ask'}">${P.off ? 'Main secondaire' : 'Et dans l\'autre main ?'} <select data-wp="off">${opt([...new Set(M.off ? [...offs, M.off] : offs)], M.off, A.off)}</select></label></div>`;
 }
@@ -1375,7 +1378,7 @@ function viewed(s) {
   const v = viewName && L.find(c => c.name === viewName); return v && !v.active ? v : null;
 }
 // même forme que l'état normal, avec les données du perso regardé : rien n'est écrit dans le perso en jeu
-const viewState = (s, c) => ({ ...s, charName: c.name, charClass: c.cls, charLevel: c.lv, build: c.build || 'none', items: c.items, gems: c.gems, setup: c.setup, done: c.done, stage: c.stage, passives: c.passives, alloc: c.passives.filter(p => !/^Ascendancy/i.test(p)).length, speakers: c.sp || {}, pts: c.pts, born: c.born, zone: c.zone, pob: c.pob, wref: c.wref || {}, pobNodes: null, pobSup: null, diag: null, lastItem: null, newChar: null, charAsk: null, itemVal: {}, viewing: true });
+const viewState = (s, c) => ({ ...s, charName: c.name, charClass: c.cls, charLevel: c.lv, build: c.build || 'none', items: c.items, gems: c.gems, setup: c.setup, weap: c.weap || {}, done: c.done, stage: c.stage, passives: c.passives, alloc: c.passives.filter(p => !/^Ascendancy/i.test(p)).length, speakers: c.sp || {}, pts: c.pts, born: c.born, zone: c.zone, pob: c.pob, wref: c.wref || {}, pobNodes: null, pobSup: null, diag: null, lastItem: null, newChar: null, charAsk: null, itemVal: {}, viewing: true });
 function withBuild(id, f, lv, stage) {
   const BS = window.BUILDS || {}, k = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', C = window.CAMPAIGN, keep = {}, cur = window.BUILD_CUR, lv0 = window.OV_LV, st0 = window.OV_STAGE;
   const N = buildData(BS[k], lv || 1); window.OV_LV = lv || 1; if (stage) window.OV_STAGE = stage;
