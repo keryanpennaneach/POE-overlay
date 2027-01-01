@@ -686,39 +686,56 @@ function pobDelta(li) {
   const pct = (a, b) => b ? (a / b - 1) * 100 : 0;
   return P.map(x => ({ slot: x.slot, dps: dmgOf(x).dps, ehp: pct(x.new.TotalEHP || 0, x.base.TotalEHP || 0) })).sort((a, b) => (b.dps + b.ehp) - (a.dps + a.ehp))[0];
 }
+// ---- conseil de la bulle (règles dans conseil.js) ----
+const planAt = { k: '', v: undefined };   // le plan de craft se calcule juste après l'affichage, pour ne pas retarder la bulle
+function bubblePlan(s, li, slot, worn) {
+  const k = [li.at, s.charLevel, s.build, (s.priceInfo || {}).at, worn || ''].join('|'); if (planAt.k === k) return planAt.v;
+  planAt.k = k; planAt.v = undefined;
+  setTimeout(() => { if (planAt.k !== k) return; let r = null; try { r = window.CRAFTP ? window.CRAFTP.plan(li.text, cpOpt(s, slot, worn)) : null; } catch (e) { console.error('conseil craft', e); } planAt.v = r; if (S0 && S0.lastItem && S0.lastItem.at === li.at) renderPeek(S0); }, 40);
+  return undefined;
+}
+// niveau où le build demande cet objet par son nom (0 = jamais)
+function guideLv(name) {
+  if (!name || name.length < 5) return 0; const C = window.CAMPAIGN || {}, B = ((window.BUILDS || {})[window.BUILD_CUR] || {}).data || {}, n = name.toLowerCase();
+  for (const L of [B.gear, C.GEAR]) for (const g of Array.isArray(L) ? L : []) if (Array.isArray(g) && String(g[1]).toLowerCase().includes(n)) return +g[0] || 1;
+  return 0;
+}
+function gemAdvice(s, t, name, lv) {
+  const GL = gemList(), GD = gemDone(s, GL), ty = (t.match(/Uncut (Skill|Spirit|Support) Gem/) || [])[1]; if (!ty) return { plan: GL.some(g => g.n === name && (g.to >= lv || gemUseful(g, lv))) };
+  // mêmes choix que la carte « gemme non taillée » de l'onglet Gemmes
+  const T = { Skill: 'C', Spirit: 'E', Support: 'S' }[ty], L = gemLevel(t), G = GL.filter(g => g.t === T), todo = G.filter(g => !GD[g.k] && g.from <= lv && gemUseful(g, lv)).sort((a, b) => b.from - a.from)[0], soon = G.find(g => !GD[g.k] && g.from > lv);
+  if (todo) return { cut: todo.n, on: todo.on }; const up = T !== 'S' && [...new Set(G.map(g => g.n))].map(n => [n, gemLevel((s.gems || {})[n] || ''), L]).find(([, l]) => l && L > l);
+  return up ? { up } : soon ? { later: [soon.n, soon.from] } : {};
+}
+function adviceOf(s, li, o) {
+  const t = li.text, lv = s.charLevel || 1, T = li.trade, { it, rar, cls, slot, worn, same, empty } = o, unid = isUnid(t), C = { text: t, cls, rar, lv, name: it.name, unid, price: li.price, mk: T && T.kind === 'trade' && T.mk ? T.mk.ex : null, tried: !T ? '' : T.kind === 'wait' ? 'wait' : T.kind === 'trade' && !T.total ? 'none' : '', locked: /^(Corrupted|Mirrored|Sanctified)$/m.test(t), guide: rar === 'Unique' ? guideLv(it.name) : 0 };
+  if (/Gem/.test(cls)) return window.CONSEIL.advise({ ...C, gem: gemAdvice(s, t, it.name, lv) });
+  if (!slot) { let u = 0; if (/Jewel/.test(cls) && window.NOTE) for (const l of t.split(/\r?\n\{[^}]*(?:Prefix|Suffix)[^}]*\}\r?\n/).slice(1)) try { if (window.NOTE.weight(l.split(/\r?\n/)[0].trim(), '', s) >= 5) u++; } catch (e) {} return window.CONSEIL.advise({ ...C, useful: u }); }
+  nameSlots(s, t);
+  const P = profNow(s), OFFS = ['Quivers', 'Shields', 'Bucklers', 'Foci'], fit = slot === 'arme' ? !P.arme || P.arme === cls || P.off === cls : OFFS.includes(cls) ? !P.off || P.off === cls : true;
+  const d = unid || same ? null : pobDelta(li), x = d && li.pob.find(y => y.slot === d.slot), on = d ? SLOTN2[d.slot] : slot, wt = same ? t : slot === 'anneau1' && !d ? worn.find(Boolean) : (s.items || {})[on];
+  const nx = slot === 'arme' ? nextWeapon(lv) : 0, E = window.ECH, B = (window.NOTEDATA || { bases: {} }).bases, b = window.CRAFTP && window.CRAFTP.findBase ? window.CRAFTP.findBase(t) : null, sc = unid ? null : scoreOf(t);
+  // valeur de la base face aux meilleures que ce niveau peut porter
+  const rel = b && B[b.n] ? (B[b.n][0] == null ? 1 : B[b.n][0] / Math.max(0.01, ...Object.values(B).filter(z => z[5] === B[b.n][5] && !z[3] && !z[4] && z[1] <= Math.max(lv, B[b.n][1])).map(z => z[0] || 0))) : 0;
+  const craft = fit && !unid && !C.locked && /^(Normal|Magic|Rare)$/.test(rar);
+  return window.CONSEIL.advise({ ...C, slot, fit, same, empty, d, diff: x ? E.diff(x.base, x.new) : [], fr: k => E.FR[k] || k, isRes: E.isRes, pobOn: !!s.pobOn, pobDone: !!li.pob, mine: SLW[on] || 'ta pièce', place: SLOTN3[slot], ms: wt ? E.gives(t).ms - E.gives(wt).ms : E.gives(t).ms,
+    pk: craft && (same || empty || d || li.pob || !s.pobOn) ? bubblePlan(s, li, on, wt) : craft ? undefined : null, sim: li.sim, soon: nx && nx - lv <= 4 ? nx : 0, sc, scw: worn.filter(Boolean).map(w => scoreOf(w)).filter(Boolean).map(w => w.v), base: rel });
+}
 function peekCard(s, li) {
   const t = li.text, it = window.ITEMS.parseItem(t), rar = (t.match(/^Rarity: (\w+)/m) || [])[1] || 'Normal', cls = it.cls || '';
   const slot = CLS2SLOT[cls], worn = slot ? (slot === 'anneau1' ? [s.items.anneau1, s.items.anneau2] : [s.items[slot]]) : [], same = worn.includes(t), empty = slot && worn.some(x => !x);
   const pr = li.price, fmt = v => v >= 1 ? v.toFixed(v >= 10 ? 0 : 1) : v.toFixed(2);
-  let vd = ['', ''], info = [], est = '';
-  if (/Gem/.test(cls)) {
-    const GL = gemList(), GD = gemDone(s, GL), lv = s.charLevel || 1, nx = nextGem(GL, GD, lv);
-    vd = /Uncut/.test(t) ? ['go', nx ? `À tailler : ${nx.n}${nx.on ? ' (pour ' + nx.on + ')' : ''}` : 'Gemme à tailler'] : GL.some(g => g.n === it.name) ? ['go', 'Dans ton plan de gemmes'] : ['mid', 'Pas dans ton plan de gemmes'];
-  }
-  if (pr && pr.kind === 'ok') {
-    const c = pr.chaos * (pr.stack > 1 ? pr.stack : 1);
-    est = `${pr.div >= 0.5 ? `<b>${fmt(pr.div)} div</b> · ` : ''}${fmt(pr.chaos)} chaos${pr.stack > 1 ? ` (×${pr.stack} = ${fmt(c)})` : ''} <small>poe.ninja</small>`;
-    if (!vd[1]) vd = pr.div >= 1 ? ['gold', 'Garde-le : ça vaut cher'] : c >= 15 ? ['go', 'À vendre au trade'] : c >= 2 ? ['mid', 'Petite valeur : vends si tu veux'] : /Currency/.test(cls) ? ['mid', 'Garde-le pour crafter ou échanger'] : ['no', 'Sans valeur : marchand'];
-  }
-  if (slot && !/Gem/.test(cls)) {
-    const un = isUnid(t), d = un ? null : pobDelta(li), sc = un ? null : scoreOf(t), scw = worn.filter(Boolean).map(scoreOf).filter(Boolean).map(x => x.v);
-    if (same) vd = ['mid', 'C\'est ta pièce portée'];
-    else if (empty) vd = ['go', `Équipe-le : ton emplacement ${SLOTN3[slot]} est vide`];
-    else if (un) vd = ['mid', 'Identifie-le d\'abord pour le comparer'];
-    else if (d) { const up = d.dps > 1 || d.ehp > 1, down = d.dps < -1 && d.ehp < 1 || d.ehp < -1 && d.dps < 1;
-      vd = up && !(d.dps < -1 || d.ehp < -1) ? ['go', `Équipe-le : ${d.dps > 0.5 ? '+' + d.dps.toFixed(0) + ' % dégâts ' : ''}${d.ehp > 0.5 ? '+' + d.ehp.toFixed(0) + ' % survie' : ''}`] : down ? ['no', `Moins bien que ton ${SLOTN3[d.slot] || 'objet'}${rar === 'Rare' ? ' : vends-le ou vérifie son prix' : ' : marchand'}`] : Math.abs(d.dps) <= 1 && Math.abs(d.ehp) <= 1 ? ['mid', 'Équivalent à ce que tu portes'] : ['mid', `${mixTxt(d)} : ${d.dps >= 0 ? '+' : ''}${d.dps.toFixed(0)} % dégâts, ${d.ehp >= 0 ? '+' : ''}${d.ehp.toFixed(0)} % survie`]; }
-    else if (li.pob) vd = ['mid', 'Comparaison impossible pour cet objet'];
-    else if (s.pobOn) vd = ['wait', 'Calcul Path of Building…'];
-    if (sc) info.push(`Note <b>${sc.v}/100</b>${scw.length ? ` · la tienne ${scw.join(' / ')}/100` : ''}`);
-  }
+  let info = [], est = '';
+  if (pr && pr.kind === 'ok') est = `${pr.div >= 0.5 ? `<b>${fmt(pr.div)} div</b> · ` : ''}${fmt(pr.chaos)} chaos${pr.stack > 1 ? ` (×${pr.stack} = ${fmt(pr.chaos * pr.stack)})` : ''} <small>poe.ninja</small>`;
+  if (slot && !isUnid(t)) { const sc = scoreOf(t), scw = worn.filter(Boolean).map(x => scoreOf(x)).filter(Boolean).map(x => x.v); if (sc) info.push(`Note <b>${sc.v}/100</b>${scw.length && !same ? ` · la tienne ${scw.join(' / ')}/100` : ''}`); }
+  const av = adviceOf(s, li, { it, rar, cls, slot, worn, same, empty });
   const canS = /^(Rare|Magic|Unique)$/.test(rar) || slot || !est || /Gem/.test(cls) && !/Uncut/.test(t), T = li.trade;
   const se = !canS ? '<small>inutile pour cet objet, l\'estimation suffit</small>' : !T ? '<button data-pk="price" class="pxb">Chercher <kbd>3</kbd></button>' : T.kind === 'wait' ? '<small>recherche…</small>' : T.kind === 'busy' ? '<small>attends quelques secondes, puis</small> <kbd>3</kbd>' : T.kind === 'err' ? `<small>${mktErr(T.err, T.at) || 'site injoignable'}</small>` : T.kind === 'unid' ? '<small>identifie l\'objet d\'abord</small>' : /^(nostat|ligne)$/.test(T.kind) ? `<small>${mktNo(T)}</small>` : !T.total ? '<small>aucune annonce semblable</small>' : !T.n ? `<small>${T.total} annonces, sans prix lisible</small>` : `<b class="mkp">${esc(T.mk.lbl)}</b> <small>${mktNote(T)}${T.mk.next ? `<br><i class="iso">${mktIso(T)}</i>` : ''}${mktCmp(T) ? '<br>' + mktCmp(T) : ''}${T.hadForge || T.rune ? `<br>${[T.rune ? 'sans compter ta socket' : '', T.hadForge ? (T.forge ? 'avec la même ligne de forge' : 'forge comptée dans les stats') : ''].filter(Boolean).join(', ')}` : ''}</small>`;
   const pxs = `<div class="pxs"><div><span>Prix estimé</span><p>${est || `<small>${rar === 'Rare' || rar === 'Magic' || rar === 'Normal' ? 'aucun pour un objet ' + { Rare: 'rare', Magic: 'magique', Normal: 'normal' }[rar] : 'inconnu de poe.ninja'}</small>`}</p></div><div><span>Prix du marché</span><p>${se}</p></div></div>`;
-  if (!vd[1]) vd = rar === 'Unique' ? ['mid', 'Unique sans prix connu'] : !slot && /^(Magic|Rare)$/.test(rar) ? ['mid', T && T.mk ? 'Se vend au marché' : 'Vérifie son prix avant de le jeter'] : ['no', 'Rien d\'utile pour toi'];
   const wikiName = rar === 'Unique' || rar === 'Currency' || /Gem|Currency|Stackable|Omen|Rune|Essence/.test(cls) || !it.base ? it.name : it.base;
   const btn = (a, l, arg) => `<button data-pk="${a}"${arg ? ` data-arg="${esc(arg)}"` : ''}>${l}</button>`;
   const btns = [slot && !same ? btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper') : '', slot === 'anneau1' && !same ? btn('equip2', 'Anneau 2') : '', slot && !same ? btn('compare', 'Comparer en détail') : '', slot && /^(Normal|Magic|Rare)$/.test(rar) && !isUnid(t) && !/^Corrupted$/m.test(t) ? btn('craft', li.craft ? 'Craft suivi ✓' : 'Craft en cours <kbd>*</kbd>') : '', canS ? btn('market', li.mkt ? 'Relâche Alt : le marché s\'ouvre' : 'Ouvrir le marché <kbd>4</kbd>') : '', wikiName ? btn('url', 'Wiki', 'https://poe2db.tw/us/' + encodeURIComponent(wikiName.replace(/ /g, '_'))) : '', btn('close', '✕')].join('');
-  return `<div class="pk"><header class="${RAR[rar] || ''}"><b>${esc(it.name)}</b>${it.base && it.base !== it.name ? `<span>${esc(it.base)}</span>` : ''}<small>${esc(cls)}</small></header><div class="pkv ${vd[0]}">${esc(vd[1])}</div>${info.map(x => `<p>${x}</p>`).join('')}${pxs}<div class="pkb">${btns}</div></div>`;
+  return `<div class="pk"><header class="${RAR[rar] || ''}"><b>${esc(it.name)}</b>${it.base && it.base !== it.name ? `<span>${esc(it.base)}</span>` : ''}<small>${esc(cls)}</small></header>${window.CONSEIL.html(av)}${info.map(x => `<p>${x}</p>`).join('')}${pxs}<div class="pkb">${btns}</div></div>`;
 }
 function cmpPopCard(s, li) {
   const { parseItem } = window.ITEMS, items = {}; for (const [k, t] of Object.entries(s.items || {})) items[k] = parseItem(t);
