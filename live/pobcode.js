@@ -16,7 +16,7 @@ function decode(t) {
 }
 const PLUR = { Bow: 'Bows', Crossbow: 'Crossbows', Quiver: 'Quivers', Wand: 'Wands', Sceptre: 'Sceptres', Staff: 'Staves', Quarterstaff: 'Quarterstaves', Spear: 'Spears', Flail: 'Flails', Talisman: 'Talismans', Dagger: 'Daggers', Claw: 'Claws', Focus: 'Foci', Buckler: 'Bucklers', Targe: 'Shields', 'Tower Shield': 'Shields', 'Crest Shield': 'Shields', Shield: 'Shields', Helmet: 'Helmets', 'Body Armour': 'Body Armours', Gloves: 'Gloves', Boots: 'Boots', Ring: 'Rings', Amulet: 'Amulets', Belt: 'Belts' };
 const clsOf = t => PLUR[t] || (/^(One|Two) Hand/.test(t || '') ? t + 's' : t || '');
-const SLOTS = { 'Weapon 1': 'arme', 'Weapon 2': 'carquois', 'Helmet': 'casque', 'Body Armour': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Amulet': 'amulette', 'Ring 1': 'anneau1', 'Ring 2': 'anneau2', 'Belt': 'ceinture' };
+const SLOTS = { 'Weapon 1': 'arme', 'Weapon 2': 'carquois', 'Helmet': 'casque', 'Body Armour': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Amulet': 'amulette', 'Ring 1': 'anneau1', 'Ring 2': 'anneau2', 'Belt': 'ceinture', 'Weapon 1 Swap': 'arme2', 'Weapon 2 Swap': 'carquois2' };
 const norm = s => String(s).replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '#').replace(/-?\d+(?:\.\d+)?/g, '#').replace(/\s+/g, ' ').trim().toLowerCase().replace(/^\+/, '');
 // la ligne lue entre-t-elle dans les fourchettes de ce mod ?
 function fits(tpl, line) {
