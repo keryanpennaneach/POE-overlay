@@ -18,6 +18,7 @@ const OLDK = window.OLDKEY || {}, isOn = (D, k) => !!(D[k] !== undefined ? D[k] 
 // ligne 'b' ou 'i' de court.js : sa coche, et si elle est faite (la coche peut être celle d'une récompense)
 const lineKey = (z, c, ci) => (c[3] && c[3].k) || 'gl|' + z.z + '|' + ci;
 function lineOn(s, k) { const m = /^(\d)\|(.+)\|(\d+)$/.exec(k), a = m && ACTS.find(x => x.n === +m[1]), zi = a ? a.zones.findIndex(x => x.z === m[2]) : -1; return zi >= 0 ? ['done', 'auto'].includes(rstatus(s, a, zi, a.zones[zi], +m[3])) : isOn(s.done || {}, k); }
+const lineOk = (s, z, c, ci) => lineOn(s, lineKey(z, c, ci)) || !!(c[3] && c[3].par && (s.done || {})[lineKey(z, c, ci)] === undefined && lineOn(s, c[3].par));   // par : récompense impossible sans cette ligne
 // statut d'une récompense : fait (coché), raté (zone dépassée sans cocher), ici, à venir
 const bossKey = b => (String(b || '').replace(/\(.*\)/, '').trim().split(/[ ,]+/).find(w => w.length > 3 && !/^(the|of)$/i.test(w)) || '').toLowerCase();
 function bossSeen(s, z) { const k = bossKey(z.b); return !!k && (s.speakers?.[z.z] || []).some(n => n.toLowerCase().includes(k)); }
@@ -51,7 +52,7 @@ function rstatus(s, act, zi, z, j) {
 
 // ---- feuille de route speedrun ----
 let runActN = 1;
-const RUNK = (n, i) => `run|${n}|${i}`;
+const RUNK = (n, i) => `run|${n}|${i}`, runId = (st, i) => st[7] ?? i;   // runId : n° de la coche, gardé si l'étape a changé de place
 function runState(s, info) {
   const RUN = window.CAMPAIGN.RUN || {}; if (info?.act) runActN = info.act.n;
   const n = runActN, R = RUN[n]; if (!R) return null;
@@ -85,7 +86,7 @@ function glanceRows(s, info) {
       return { t: 'r', k: rkey(info.act, z, x[1]), ok: st === 'done' || st === 'auto', b: asc ? 'Ascendance' : x[3] || short(r), s: asc ? (na ? na.n : '') : x[2] || '' };
     }
     if (x[0] === 'x') return { t: 'x', ok: false, b: x[1], s: '' };
-    return { t: x[0], k: gk, ok: lineOn(s, gk), b: x[1], s: x[2] || '' };
+    return { t: x[0], k: gk, ok: lineOk(s, z, x, i), b: x[1], s: x[2] || '' };
   });
   const now = rows.findIndex(r => !r.ok);
   rows.forEach((r, i) => { r.now = i === now; });
@@ -130,11 +131,11 @@ function rmRows(s, info, n) {
     const Z = rmZones(act, st), todo = [], keys = [], gain = [], names = []; let forget = false; // forget : il y a autre chose qu'un boss obligatoire à faire ici
     for (const { z, zi } of Z) {
       (z.r || []).forEach((r, j) => { const ok = ['done', 'auto'].includes(rstatus(s, act, zi, z, j)); todo.push(ok); keys.push(rkey(act, z, j)); forget = true; const v = r[0] === 'asc' ? 'Ascendance' : short(r); if (/^\+\d|^Asc/.test(v) && !gain.includes(v)) gain.push(v); });
-      courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') { if (c[0] === 'i' || n === 4 || n === 6) forget = true; const lk = lineKey(z, c, ci), fin = (c[3] || {}).fin; todo.push(lineOn(s, lk) || (fin != null && far >= fin)); keys.push(lk); if (!names.includes(c[1])) names.push(c[1]); } else if (c[0] === 'r' && c[3] && !/^\+/.test(c[3])) names.push(c[3]); });
+      courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') { if (c[0] === 'i' || n === 4 || n === 6) forget = true; const lk = lineKey(z, c, ci), fin = (c[3] || {}).fin; todo.push(lineOk(s, z, c, ci) || (fin != null && far >= fin)); keys.push(lk); if (!names.includes(c[1])) names.push(c[1]); } else if (c[0] === 'r' && c[3] && !/^\+/.test(c[3])) names.push(c[3]); });
     }
     if (st[6]) { const k = n + '|' + st[6]; todo.push(lineOn(s, k)); keys.push(k); forget = true; }   // étape qui valide la récompense d'une autre zone
     const past = i < far && !(i < fr && far < fr), off = keys.some((k, x) => !todo[x] && D[k] === 0);   // off : une ligne a été décochée exprès
-    rows.push({ t: 'z', i, k: RUNK(n, i), b: st[0], d: names.join(' · ') || (Z.length ? '' : st[1]), g: gain.join(' · '), ok: (!!D[RUNK(n, i)] && !off) || (todo.length > 0 && todo.every(Boolean)) || (past && !forget), cur: !!S && S.hi === i, past });
+    rows.push({ t: 'z', i, k: RUNK(n, runId(st, i)), b: st[0], d: names.join(' · ') || (Z.length ? '' : st[1]), g: gain.join(' · '), ok: (!!D[RUNK(n, runId(st, i))] && !off) || (todo.length > 0 && todo.every(Boolean)) || (past && !forget), cur: !!S && S.hi === i, past });
   });
   return rows;
 }
@@ -154,9 +155,9 @@ function roadmap(s, info) {
 // cocher une étape coche aussi ses récompenses et ses actions (carte de gauche, Campagne), et inversement
 function rmSet(n, k, on) {
   const v = on ? Date.now() : 0; window.ov.toggleDone(k, v);
-  const m = k.match(/^run\|\d+\|(\d+)$/), R = (window.CAMPAIGN.RUN || {})[n], act = ACTS.find(a => a.n === n); if (!m || !R || !act) return;
-  if (R.s[+m[1]][6]) window.ov.toggleDone(n + '|' + R.s[+m[1]][6], v);
-  for (const { z } of rmZones(act, R.s[+m[1]])) { (z.r || []).forEach((r, j) => window.ov.toggleDone(rkey(act, z, j), v)); courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') window.ov.toggleDone(lineKey(z, c, ci), v); }); }
+  const m = k.match(/^run\|\d+\|(\d+)$/), R = (window.CAMPAIGN.RUN || {})[n], act = ACTS.find(a => a.n === n); const st = m && R && R.s.find((x, i) => runId(x, i) === +m[1]); if (!st || !act) return;
+  if (st[6]) window.ov.toggleDone(n + '|' + st[6], v);
+  for (const { z } of rmZones(act, st)) { (z.r || []).forEach((r, j) => window.ov.toggleDone(rkey(act, z, j), v)); courtOf(z).forEach((c, ci) => { if (c[0] === 'b' || c[0] === 'i') window.ov.toggleDone(lineKey(z, c, ci), v); }); }
 }
 document.addEventListener('click', e => {
   const q = x => e.target.closest('[data-' + x + ']'); let b; if (!S0) return;
@@ -237,7 +238,7 @@ function render(s) {
   const tip = [...LEVEL_TIPS].reverse().find(x => x[0] <= lv && x[0] >= lv - 1) || LEVEL_TIPS.find(x => x[0] > lv);
   if (info?.zone) h += comboCard(lv, 'zcombo', info.zone.b ? 'boss' : 'packs');
   if (isTrial(s.zone)) h = ascCard(s) + h;
-  h = newCharCard(s) + swapCard(lv, true) + mapCard(s) + (GC ? '' : iciCard(s, info)) + h; if (!GC) h += glancePills(s, info);
+  h = newCharCard(s) + (window.FILTUI ? window.FILTUI.card() : '') + swapCard(lv, true) + mapCard(s) + (GC ? '' : iciCard(s, info)) + h; if (!GC) h += glancePills(s, info);
   $H('p-zone').html = h;
   $H('tl').html = `<li class="rmli">${roadmap(s, info)}</li>`;
   if (changedZone) setTimeout(() => { const h = document.querySelector('#tl .rmr.now'); if (h) h.scrollIntoView({ block: 'center' }); }, 60);
@@ -719,7 +720,7 @@ function adviceOf(s, li, o) {
   const rel = b && B[b.n] ? (B[b.n][0] == null ? 1 : B[b.n][0] / Math.max(0.01, ...Object.values(B).filter(z => z[5] === B[b.n][5] && !z[3] && !z[4] && z[1] <= Math.max(lv, B[b.n][1])).map(z => z[0] || 0))) : 0;
   const craft = fit && !unid && !C.locked && /^(Normal|Magic|Rare)$/.test(rar);
   return window.CONSEIL.advise({ ...C, slot, fit, same, empty, d, diff: x ? E.diff(x.base, x.new) : [], fr: k => E.FR[k] || k, isRes: E.isRes, pobOn: !!s.pobOn, pobDone: !!li.pob, mine: SLW[on] || 'ta pièce', place: SLOTN3[slot], ms: wt ? E.gives(t).ms - E.gives(wt).ms : E.gives(t).ms,
-    pk: craft && (same || empty || d || li.pob || !s.pobOn) ? bubblePlan(s, li, on, wt) : craft ? undefined : null, sim: li.sim, soon: nx && nx - lv <= 4 ? nx : 0, sc, scw: worn.filter(Boolean).map(w => scoreOf(w)).filter(Boolean).map(w => w.v), base: rel });
+    pk: craft && (same || empty || d || li.pob || !s.pobOn) ? bubblePlan(s, li, on, wt) : craft ? undefined : null, sim: li.sim, soon: nx && nx - lv <= 4 ? nx : 0, sc, scw: worn.filter(Boolean).map(w => scoreOf(w)).filter(Boolean).map(w => w.now), base: rel });
 }
 function peekCard(s, li) {
   const t = li.text, it = window.ITEMS.parseItem(t), rar = (t.match(/^Rarity: (\w+)/m) || [])[1] || 'Normal', cls = it.cls || '';
@@ -727,7 +728,7 @@ function peekCard(s, li) {
   const pr = li.price, fmt = v => v >= 1 ? v.toFixed(v >= 10 ? 0 : 1) : v.toFixed(2);
   let info = [], est = '';
   if (pr && pr.kind === 'ok') est = `${pr.div >= 0.5 ? `<b>${fmt(pr.div)} div</b> · ` : ''}${fmt(pr.chaos)} chaos${pr.stack > 1 ? ` (×${pr.stack} = ${fmt(pr.chaos * pr.stack)})` : ''} <small>poe.ninja</small>`;
-  if (slot && !isUnid(t)) { const sc = scoreOf(t), scw = worn.filter(Boolean).map(x => scoreOf(x)).filter(Boolean).map(x => x.v); if (sc) info.push(`Note <b>${sc.v}/100</b>${scw.length && !same ? ` · la tienne ${scw.join(' / ')}/100` : ''}`); }
+  if (slot && !isUnid(t)) { const sc = scoreOf(t), scw = worn.filter(Boolean).map(x => scoreOf(x)).filter(Boolean).map(x => x.v); if (sc) info.push(`Note <b>${sc.v}/100</b>${sc.pot ? ` = ${sc.now} maintenant + ${sc.pot} de potentiel` : ''}${scw.length && !same ? ` · la tienne ${scw.join(' / ')}/100` : ''}`); }
   const av = adviceOf(s, li, { it, rar, cls, slot, worn, same, empty });
   const canS = /^(Rare|Magic|Unique)$/.test(rar) || slot || !est || /Gem/.test(cls) && !/Uncut/.test(t), T = li.trade;
   const se = !canS ? '<small>inutile pour cet objet, l\'estimation suffit</small>' : !T ? '<button data-pk="price" class="pxb">Chercher <kbd>3</kbd></button>' : T.kind === 'wait' ? '<small>recherche…</small>' : T.kind === 'busy' ? '<small>attends quelques secondes, puis</small> <kbd>3</kbd>' : T.kind === 'err' ? `<small>${mktErr(T.err, T.at) || 'site injoignable'}</small>` : T.kind === 'unid' ? '<small>identifie l\'objet d\'abord</small>' : /^(nostat|ligne)$/.test(T.kind) ? `<small>${mktNo(T)}</small>` : !T.total ? '<small>aucune annonce semblable</small>' : !T.n ? `<small>${T.total} annonces, sans prix lisible</small>` : `<b class="mkp">${esc(T.mk.lbl)}</b> <small>${mktNote(T)}${T.mk.next ? `<br><i class="iso">${mktIso(T)}</i>` : ''}${mktCmp(T) ? '<br>' + mktCmp(T) : ''}${T.hadForge || T.rune ? `<br>${[T.rune ? 'sans compter ta socket' : '', T.hadForge ? (T.forge ? 'avec la même ligne de forge' : 'forge comptée dans les stats') : ''].filter(Boolean).join(', ')}` : ''}</small>`;
@@ -763,6 +764,7 @@ function renderPeek(s) {
 }
 let peekRO = null;
 document.addEventListener('click', e => { const b = e.target.closest('[data-pk]'); if (!b) return; e.stopPropagation(); window.ov.peekAct(b.dataset.pk, b.dataset.arg); }, true);
+window.FILTUI && !PEEK && window.FILTUI.onChange(() => { if (S0 && S0.keys) render(S0); });
 window.BUILDUI && window.BUILDUI.onNew(() => { window.__bId = null; if (!S0 || !S0.keys) return; applyBuild(S0.build, S0.charLevel); if (!PEEK) render(S0); });
 // autre arme (build, palier ou perso changé) : les filtres du marché dans l'appli suivent aussi
 let weapSeen = '';
@@ -822,7 +824,7 @@ let budget = { n: 10, c: 'Exalted Orb' }, budCur = ''; try { const o = localStor
 const budBar = () => window.BUD ? `<div class="mkbud">${window.BUD.field('marche', budget, { c: budCur, label: 'Budget max par objet' })}<small>${budget ? 'Respecté dans toutes les recherches au marché.' : 'Sans budget, les plus chères sortent en premier.'}</small></div>` : '';
 const onBud = e => { const r = window.BUD && window.BUD.read(e); if (!r || r.id !== 'marche') return; budget = r.b; budCur = r.c; try { localStorage.setItem('budgetMarche', JSON.stringify({ b: budget, c: budCur })); } catch (x) {} document.querySelectorAll('.mkbud').forEach(x => { x.outerHTML = budBar(); }); appCache.main = null; if (S0) renderApp(S0, S0.charLevel || 1); };
 document.addEventListener('change', onBud); document.addEventListener('click', onBud);
-const APP_PAGES = [['dash', 'Tableau de bord'], ['stuff', 'Équipement'], ['gems', 'Gemmes'], ['tree', 'Ascendance'], ['craft', 'Craft'], ['camp', 'Campagne']];
+const APP_PAGES = [['dash', 'Tableau de bord'], ['stuff', 'Équipement'], ['gems', 'Gemmes'], ['tree', 'Ascendance'], ['craft', 'Craft'], ['filt', 'Filtre'], ['camp', 'Campagne']];
 const nf = v => v == null ? '—' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('fr-FR') : (+v).toFixed(1).replace('.0', '');
 const RAR = { Normal: 'normal', Magic: 'magic', Rare: 'rare', Unique: 'unique' };
 // fiche d'objet façon jeu : en-tête à la couleur de la rareté, propriétés, puis stats avec leur tier
@@ -867,7 +869,7 @@ function weaponDps(t) {
 // note /100 : qualité des lignes de l'objet (note.js), la même quel que soit ton niveau
 function scoreOf(t, s) { s = s || S0; try { return window.NOTE && t ? window.NOTE.rate(t, { lv: (s && s.charLevel) || 1, s }) : null; } catch (e) { console.error('note', e); return null; } }
 const mixTxt = x => x.dps > x.ehp ? 'Plus de dégâts, moins solide' : 'Plus solide, moins de dégâts';
-function ring(sc) { const v = sc ? sc.v : null; const c = v == null ? '#3a3a40' : { g: '#3fd68c', m: '#e7c27d', b: '#ff6767' }[sc.col]; return `<div class="ring" style="--v:${v || 0};--c:${c}"><b>${v == null ? '—' : v}</b><small>/100</small></div>`; }
+function ring(sc) { const v = sc ? sc.v : null; const c = v == null ? '#3a3a40' : { g: '#3fd68c', m: '#e7c27d', b: '#ff6767' }[sc.col]; return `<div class="ring" style="--v:${v || 0};--n:${sc ? sc.now : 0};--c:${c}"${sc && sc.pot ? ` title="${sc.now} maintenant + ${sc.pot} de potentiel"` : ''}><b>${v == null ? '—' : v}</b><small>/100</small></div>`; }
 // ---- lignes perdues / gagnées et conseil ----
 const SLW = { arme: 'ton arme', carquois: 'ton carquois', casque: 'ton casque', torse: 'ton torse', gants: 'tes gants', bottes: 'tes bottes', amulette: 'ton amulette', anneau1: 'ton anneau', anneau2: 'ton anneau', ceinture: 'ta ceinture' };
 // déjà visibles ailleurs dans la fenêtre : stats du perso, ou dégâts de l'arme
@@ -1001,7 +1003,7 @@ function appCompare(s, items, li, lv) {
   const SLL = { arme: SLOTN.arme, carquois: SLOTN.carquois, casque: 'casque', torse: 'torse', gants: 'gants', bottes: 'bottes', amulette: 'amulette', anneau1: 'anneau 1', anneau2: 'anneau 2', ceinture: 'ceinture' };
   return `<div class="cmp3"><div class="verdict ${verdict[0]}"><b>${verdict[1]}</b>${slot ? `<span>remplace ${SLW[slot] || slot}</span>` : ''}</div>
     <div class="vsrow">${card(curT, cur, sC, 'Porté')}<div class="vs">VS</div>${card(li.text, nw, sN, 'Nouveau')}</div>
-    ${sN && sC && (verdict[0] === 'up' && sN.v < sC.v - 2 || verdict[0] === 'down' && sN.v > sC.v + 2) ? `<p class="ndiff">${verdict[0] === 'up' ? 'Sa note est plus basse, mais il te donne plus tout de suite' : 'Sa note est plus haute, mais il te donne moins tout de suite'} : la note juge ses lignes, le verdict calcule tes dégâts et ta survie.</p>` : ''}
+    ${sN && sC && (verdict[0] === 'up' && sN.v < sC.v - 2 || verdict[0] === 'down' && sN.v > sC.v + 2) ? `<p class="ndiff">${verdict[0] === 'down' && sN.pot && sN.now <= sC.now + 2 ? `Sa note est plus haute grâce à ses places libres : ${sN.pot} points sont du potentiel, à gagner en le craftant.</p>` : verdict[0] === 'up' && sC.pot && sN.now >= sC.now - 2 ? `La note de ta pièce est plus haute grâce à ses places libres (${sC.pot} points de potentiel), mais celle-ci te donne plus tout de suite.</p>` : `${verdict[0] === 'up' ? 'Sa note est plus basse, mais il te donne plus tout de suite' : 'Sa note est plus haute, mais il te donne moins tout de suite'} : la note juge ses lignes, le verdict calcule tes dégâts et ta survie.</p>`}` : ''}
     ${bars ? `<div class="dbars${bossOf(s, x) ? ' two' : ''}">${bars}</div>${skillLine(s, x, lv)}` : ''}${(z => z ? `<div class="dchips">${z}</div>` : '')((x && slot === 'arme' && curT ? weaponChips(li.text, curT) : '') + chips)}${x ? extrasHtml(s, x, slot) : ''}${x && curT ? diffHtml(li.text, curT) : ''}${x ? adviceHtml(s, li, x, verdict[0]) : ''}${x && !un ? pathsHtml(s, li.text, slot, curT, 'short') : ''}
     ${warn.map(w => `<p class="cw">⚠ ${esc(w)}</p>`).join('')}
     ${sN ? `<details class="seeit"><summary>Pourquoi ${sN.v}/100 ?</summary>${window.NOTE.why(sN, li.text)}</details>` : ''}<details class="seeit"><summary>Voir le nouvel objet</summary>${itemTooltip(li.text)}</details></div>`;
@@ -1563,12 +1565,12 @@ document.addEventListener('click', e => {
 }, true);
 function appDiag(s) {
   const I = s.items || {}; if (!Object.keys(I).length) return '<p class="empty-note">Pas de stuff enregistré.</p>';
-  const R = DOLL.map(([id, l]) => [id, l, I[id]]).map(([id, l, t]) => { const sc = isUnid(t) ? null : scoreOf(t, s); return { id, l: id === 'arme' || id === 'carquois' ? window.PROFIL.FR[((/^Item Class: (.+)$/m.exec(t || '') || [])[1] || '').trim()] || frArm(s, id) : id === 'anneau1' ? 'Anneau 1' : id === 'anneau2' ? 'Anneau 2' : l, t, sc, v: t ? (sc ? sc.v : null) : -1 }; }).sort((a, b) => (a.v == null ? 999 : a.v) - (b.v == null ? 999 : b.v));
+  const R = DOLL.map(([id, l]) => [id, l, I[id]]).map(([id, l, t]) => { const sc = isUnid(t) ? null : scoreOf(t, s); return { id, l: id === 'arme' || id === 'carquois' ? window.PROFIL.FR[((/^Item Class: (.+)$/m.exec(t || '') || [])[1] || '').trim()] || frArm(s, id) : id === 'anneau1' ? 'Anneau 1' : id === 'anneau2' ? 'Anneau 2' : l, t, sc, v: t ? (sc ? sc.v : null) : -1, o: t ? (sc ? sc.now : 999) : -1 }; }).sort((a, b) => a.o - b.o);
   { const i = R.findIndex(r => r.id === 'carquois'); if (i >= 0 && !R[i].t && profNow(s).off === 'none') R.splice(i, 1); }   // arme à deux mains : rien à remplir
   const { parseItem } = window.ITEMS;
   const row = r => { const it = r.t ? parseItem(r.t) : null, c = r.v == null ? 'na' : r.v < 0 ? 'b' : r.sc.col, open = r.t && whyOpen === r.id; return `<div class="srw"><button class="srow ${c}${open ? ' open' : ''}" ${r.t ? `data-why="${r.id}" title="Pourquoi cette note ?"` : `data-eqv="mine" data-sl="${r.id}"`}><span>${esc(r.l)}</span><b>${esc(it ? it.name : 'Vide')}</b>${window.NOTE.bar(r.sc)}<em>${r.v == null ? (isUnid(r.t) ? 'à identifier' : /^Rarity: Unique/m.test(r.t) ? 'Unique' : /^Rarity: Magic/m.test(r.t) ? 'Magique' : /^Rarity: Normal/m.test(r.t) ? 'Blanc' : '—') : r.v < 0 ? 'à remplir' : r.v + '/100'}</em></button>${s.viewing ? '' : mkBtn(s, r.id, 'smk')}</div>${s.viewing ? '' : keepLine(s, r.id)}${open ? `<div class="whbox">${window.NOTE.why(r.sc, r.t)}<button class="ghost" data-eqv="mine" data-sl="${r.id}">Voir la fiche</button></div>` : ''}`; };
   const dg = s.viewing ? '' : diagCard(s);
-  return `${s.viewing ? '' : budBar() + mkNote(s) + weapPick(s)}<div class="impr"><div class="icol">${s.viewing ? '' : resCard(s)}${dg || `<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">${s.viewing ? 'Calculé seulement pour le perso en jeu.' : (window.BUILD_CUR || 'none') === 'none' ? 'Choisis un build pour ce perso : le calcul en dépend.' : 'Choisis l\'arme du build en haut, et ton sort principal avec le bouton Packs de la page Gemmes.'}</p></section>`}</div><section><h3>Note de tes pièces</h3><p class="dnote">100 = l'objet parfait du jeu. Le trait = le maximum à ton niveau (${s.charLevel || 1}). <b>Clique sur une pièce pour voir pourquoi.</b></p>${R.map(row).join('')}</section></div>`;
+  return `${s.viewing ? '' : budBar() + mkNote(s) + weapPick(s)}<div class="impr"><div class="icol">${s.viewing ? '' : resCard(s)}${dg || `<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">${s.viewing ? 'Calculé seulement pour le perso en jeu.' : (window.BUILD_CUR || 'none') === 'none' ? 'Choisis un build pour ce perso : le calcul en dépend.' : 'Choisis l\'arme du build en haut, et ton sort principal avec le bouton Packs de la page Gemmes.'}</p></section>`}</div><section><h3>Note de tes pièces</h3><p class="dnote">100 = l'objet parfait du jeu. En hachuré, le potentiel : ce que ses places libres valent si tu le craftes. Le trait = le maximum à ton niveau (${s.charLevel || 1}). <b>Clique sur une pièce pour voir pourquoi.</b></p>${R.map(row).join('')}</section></div>`;
 }
 // ================= FIN TABLEAU DE BORD =================
 let craftForce = false, appJeu = false;
@@ -1671,10 +1673,10 @@ function appJeuPage(s) {
   return `<div class="jeu2"><section class="jz"><h3>${esc(s.zone || 'En attente du jeu…')}</h3><div class="gamecopy">${z}</div></section><section class="ja"><h3>Feuille de route${S ? `<small>niv. ${lv} · vise ${esc(S.R.lv)}</small>` : ''}</h3>${roadmap(s, info)}</section><button class="jmore" data-jmore="1">${jMore ? '▴ Masquer' : '▾ Combos et session'}</button>${more}</div>`;
 }
 function renderApp(s, lv) {
-  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
+  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, filt: s2 => window.FILTUI ? window.FILTUI.page(s2) : '', jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
   // on ne réécrit l'écran que si son contenu a changé : sinon les clics en cours sont perdus
   const V = appJeu ? null : viewed(s), vs = V && VIEWP.includes(appPage) ? viewState(s, V) : null;
-  const nav = `<div class="brand"><b>${esc(s.charName || 'Aucun perso')}</b><span>${esc(buildName())} · niveau ${lv}</span></div>` + APP_PAGES.map(([id, n]) => `<button data-ap="${id}" class="${appPage === id && !appJeu ? "on" : ""}">${n}</button>`).join('') + `<button data-sync="go" class="setb syb" title="Ouvre ta page poe.ninja : clique sur Copy PoB code, l\'overlay lit le reste">${s.sync && s.sync.kind === 'busy' ? 'Lecture du code…' : syncOld(s) ? `⚠ Mon perso sur poe.ninja (code du niv. ${s.syncLv})` : '⟳ Mon perso sur poe.ninja'}</button>` + '<button data-bf="show" class="setb" title="Choisir un build, ou en ajouter un depuis Mobalytics">◆ Changer de build</button>' + '<button data-moveon="1" class="setb" title="Déplacer l\'overlay, taille, transparence">⚙ Réglages <kbd>F8</kbd></button><button data-ap="#exit" class="exit" title="Échap ou 0">← Jeu</button><button data-quit="1" class="quit" title="Ferme l\'overlay">✕ Quitter</button>';
+  const nav = `<div class="brand"><b>${esc(s.charName || 'Aucun perso')}</b><span>${esc(buildName())} · niveau ${lv}</span></div>` + APP_PAGES.map(([id, n]) => `<button data-ap="${id}" class="${appPage === id && !appJeu ? "on" : ""}">${n}${id === 'filt' && window.FILTUI && window.FILTUI.dot() ? '<i class="fldot"></i>' : ''}</button>`).join('') + `<button data-sync="go" class="setb syb" title="Ouvre ta page poe.ninja : clique sur Copy PoB code, l\'overlay lit le reste">${s.sync && s.sync.kind === 'busy' ? 'Lecture du code…' : syncOld(s) ? `⚠ Mon perso sur poe.ninja (code du niv. ${s.syncLv})` : '⟳ Mon perso sur poe.ninja'}</button>` + '<button data-bf="show" class="setb" title="Choisir un build, ou en ajouter un depuis Mobalytics">◆ Changer de build</button>' + '<button data-moveon="1" class="setb" title="Déplacer l\'overlay, taille, transparence">⚙ Réglages <kbd>F8</kbd></button><button data-ap="#exit" class="exit" title="Échap ou 0">← Jeu</button><button data-quit="1" class="quit" title="Ferme l\'overlay">✕ Quitter</button>';
   if (nav !== appCache.nav) { $('appNav').innerHTML = nav; appCache.nav = nav; }
   const top = `<h2>${appJeu ? 'En jeu' : (APP_PAGES.find(x => x[0] === appPage) || [])[1] || ''}</h2><span>${esc(s.zone || '')}</span>${stageSel(s)}<button class="mswitch ${appJeu ? 'j' : ''}" data-mswitch="1" title="Bascule entre les pages de l'appli et les onglets du jeu"><span>Appli</span><span>Jeu</span><i></i></button>${priceBtn(s)}<span class="${s.pobOn ? 'on' : ''}">${s.pobOn ? '● PoB' : '○ PoB'}</span>`;
   if (top !== appCache.top) { $('appTop').innerHTML = top; appCache.top = top; }
@@ -1682,7 +1684,8 @@ function renderApp(s, lv) {
   if (appPage === 'stuff' && tfEl && tfEl.contains(document.activeElement) && $('tsRes')) { const r = tsResults(s); if (r !== appCache.res) { $('tsRes').innerHTML = r; appCache.res = r; } return; }
   if (appPage === 'craft' && $('appMain').contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]),select') && !craftForce) return;
   craftForce = false;
-  const html = newCharCard(s) + syncCard(s) + (appJeu ? appJeuPage(s) : vs ? viewBar(s, V) + withBuild(V.build, () => { profNow(vs); return P(vs, V.lv || 1); }, V.lv, V.stage) : P(s, lv));
+  if (appPage === 'filt' && document.activeElement && document.activeElement.matches('.flt input')) return;   // couleur ou montant en cours de choix
+  const html = newCharCard(s) + syncCard(s) + (window.FILTUI && (appPage !== 'filt' || appJeu) ? window.FILTUI.card() : '') + (appJeu ? appJeuPage(s) : vs ? viewBar(s, V) + withBuild(V.build, () => { profNow(vs); return P(vs, V.lv || 1); }, V.lv, V.stage) : P(s, lv));
   if (html === appCache.main && $('appMain').firstChild) return;
   appCache.main = html; appCache.res = null;
   $('appMain').innerHTML = html;
