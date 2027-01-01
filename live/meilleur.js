@@ -18,16 +18,17 @@ const martial = (slot, P) => /^weapon/.test(TC.catOf(slot, P) || '') && !PF.CAST
 function nom(t) { for (const k in PF.STAT) if (PF.STAT[k][0].split('|')[1] === t) return PF.STAT[k][2]; const m = ELR.exec(t); return m ? 'Résistance ' + { fire: 'feu', cold: 'froid', lightning: 'foudre' }[m[1]] : { '# to dexterity': 'Dextérité', '# to strength': 'Force', '# to intelligence': 'Intelligence', '# to accuracy rating': 'Précision', '# to maximum life': 'Vie', '# to maximum mana': 'Mana', '#% increased critical hit chance': 'Critique', '#% increased critical damage bonus': 'Dégâts critiques', '# to evasion rating': 'Évasion', '#% increased evasion rating': 'Évasion %', '#% to chaos resistance': 'Rés. chaos', '#% to all elemental resistances': 'Toutes résistances', '#% increased movement speed': 'Vitesse de déplacement' }[t] || t.replace(/# to # /, '').replace(/#%? ?(?:to |of |increased )?/, '').replace(/^./, c => c.toUpperCase()); }
 
 // lignes possibles sur cette pièce au niveau du perso : [{ t, line, v, id, name }], et la base qui sert à les mesurer
-function lignes(slot, P, lv, DB, map) {
-  const c = clsOf(slot, P), B = (DB.bases || []).filter(b => b.c === c && (b.r || 0) <= lv); if (!B.length) return null;
+function lignes(slot, P, lv, DB, map, only) {
+  const ally = P.kind === 'm' || P.ally, skip = t => only ? !only.test(t) : ally && /minion|allies|companion/.test(t) ? false : SKIP.test(t);
+  const c = clsOf(slot, P), B = (DB.bases || []).filter(b => b.c === c && (b.r || 0) <= lv && !b.tg.some(x => /^genesis_tree/.test(x))); if (!B.length) return null;
   const tags = [...new Set(B.map(b => b.tg.join(' ')))].map(x => x.split(' ')), arm = /^armour\.(?!quiver)/.test(TC.catOf(slot, P) || '');
   const can = m => tags.some(T => { for (const [k, w] of m.w) if (T.includes(k)) return w > 0; return false; }), G = {};
-  for (const m of Object.values(DB.mods || {})) { if (m.l > lv || /\n/.test(m.x) || !/\d/.test(m.x) || !can(m)) continue; const t = tpl(m.x); if (SKIP.test(t)) continue; (G[t] = G[t] || []).push(m); }
+  for (const m of Object.values(DB.mods || {})) { if (m.l > lv || /\n/.test(m.x) || !/\d/.test(m.x) || !can(m)) continue; const t = tpl(m.x); if (skip(t)) continue; (G[t] = G[t] || []).push(m); }
   const S = ECH.SITE, L = [];
   for (const t in G) {
     const T = G[t].sort((a, b) => b.l - a.l), m = T[1] || T[0], line = mid(m.x), r = ELR.exec(t);   // jet moyen du 2e meilleur tier : trouvable
     const id = t === '#% increased movement speed' ? map['pseudo|#% increased movement speed'] : r ? map[S[{ lightning: 'light' }[r[1]] || r[1]]] : t === '# to maximum life' ? map[S.life] : t === '#% to chaos resistance' ? map[S.chaos] : /^# to (strength|dexterity|intelligence)$/.test(t) ? map['pseudo|# total ' + t.slice(2)] : (arm && LOCAL.test(t) && map['explicit|' + t + ' (local)']) || map['explicit|' + t];
-    if (id && !/^#% to all elemental/.test(t)) L.push({ t, line, v: val(line), id, name: nom(t) });
+    if ((id || only) && !/^#% to all elemental/.test(t)) L.push({ t, line, v: val(line), id, name: nom(t), side: m.t, grp: m.g });
   }
   const b = B.filter(x => !/^Rune(forged|mastered)/.test(x.n)).sort((a, x) => (x.r || 0) - (a.r || 0))[0] || B[0];
   return { L, base: b.n, text: l => `Rarity: Rare\nMesure\n${b.n}\n--------\nItem Level: ${lv}\n--------\n${l || '+1 to Stun Threshold'}\n` };

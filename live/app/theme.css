@@ -358,6 +358,11 @@ cu-n.px cu-i{width:1.35em;height:1.35em;margin:-.3em .15em -.3em 0;vertical-alig
 #peekRoot .pkv.av{display:block;padding:11px 13px}#peekRoot .pkv.av b{display:block;font-size:19px;font-weight:750;letter-spacing:-.02em;line-height:1.2}#peekRoot .pkv.av span{display:block;margin-top:3px;font-size:13px;font-weight:500;line-height:1.4;color:var(--t1)}
 #peekRoot .pkv.av>svg{float:left;width:20px;height:20px;margin:2px 8px 0 0}#peekRoot .pkv.av span{clear:left}
 #peekRoot .pkv.craft{background:rgba(168,140,255,.17);color:#c9b6ff}
+/* Squire */
+.sqp{display:grid;grid-template-columns:1.15fr 1fr;gap:18px;align-items:start}.sqp>div{display:grid;gap:14px}.sqc{background:var(--fill);border-radius:14px;padding:14px 16px}.sqc p{margin:6px 0;line-height:1.5}
+.sqr{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--hl)}.sqr span{width:150px;color:var(--t2);flex:none}.sqr b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sqr em{font-style:normal;color:var(--t2)}.sqr .smk{margin:0}.sqr .x{all:unset;cursor:pointer;color:var(--t2);padding:4px 6px}
+.sqlast{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:6px}.sqlast .dfix{margin:0}.sqk{display:grid;gap:6px}.sqs{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:10px;background:var(--fill)}.sqs b{flex:1}.sqs em{font-style:normal;color:var(--t2)}.sqs i{width:15px;height:15px;border-radius:5px;box-shadow:inset 0 0 0 2px var(--t2);flex:none}.sqs.on i{background:var(--ok);box-shadow:none}.sqs:focus-visible,.sqr .x:focus-visible{outline:2px solid var(--t1)}
+.sqo{margin:6px 0;color:var(--t2)}.sqo .ghost{margin:0 0 0 8px!important;padding:3px 9px!important}
 /* note : part « maintenant » pleine, part « potentiel » hachurée */
 .nbar i.po,.nsp i.po,.why ul li.po s{background:repeating-linear-gradient(115deg,var(--pc,var(--g)) 0 2px,transparent 2px 5px)!important;opacity:.8}.nbar i.po{position:absolute;top:0;bottom:0;border-radius:0 6px 6px 0}.srow .nbar{--pc:var(--c)}
 .nsp{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:14px}.nsp i{display:inline-block;width:16px;height:8px;border-radius:3px;background:var(--g);margin-right:7px}.nsp b{font-size:17px;font-weight:700}
