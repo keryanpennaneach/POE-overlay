@@ -7,6 +7,7 @@ const { LogChars } = require(path.join(BASE, 'logchars.js'));
 const PC = require(path.join(BASE, 'pobcode.js'));
 const TC = require(path.join(BASE, 'tradecheck.js'));
 const BF = require(path.join(BASE, 'buildfile.js'));
+const PL = require(path.join(BASE, 'bulle.js'));
 const OV_ROOT = global.OV_ROOT || require('path').join(require('electron').app.getPath('documents'), 'Overlay Deadeye');
 // ---- une seule instance : si un ancien overlay est figé, on le ferme ----
 const PIDF = path.join(app.getPath('userData'), 'overlay.pid');
@@ -154,9 +155,10 @@ function attrFor(slot) {
   for (const [k, p, n] of [['S', 'Str', 'Strength'], ['D', 'Dex', 'Dexterity'], ['I', 'Int', 'Intelligence']]) { let v = b[p] || 0; for (const m of t.matchAll(/^\+(\d+)(?:\([^)]*\))? to (.+?)(?: \((?:implicit|rune|crafted|desecrated|fractured)\))?\s*$/gm)) if (m[2].split(' and ').includes(n) || m[2] === 'all Attributes') v -= +m[1]; o[k] = Math.max(0, v); }
   return o;
 }
+let testAttr = null;   // essais seulement : attributs d'un autre perso
 async function upgradeFor(slot, slim, prof, txt) {
   const t = txt != null ? txt : (cfg.items || {})[slot] || '', a = (cfg.items || {}).arme || '', W = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0), cls = slot === 'arme' ? prof.arme : prof.off;
-  return TC.upgrade(slot, t, { slim, lv: state.charLevel || 1, attr: attrFor(slot), ref: /^(arme|carquois)$/.test(slot) && cls ? weaponRef(cls) : 0, prof, hit: W && aps ? W.all / aps : 0 }, await loadTradeStats(), tradeCats());
+  return TC.upgrade(slot, t, { slim, lv: state.charLevel || 1, attr: testAttr || attrFor(slot), ref: /^(arme|carquois)$/.test(slot) && cls ? weaponRef(cls) : 0, prof, hit: W && aps ? W.all / aps : 0 }, await loadTradeStats(), tradeCats());
 }
 const upSlim = {};   // taille de recherche acceptée par le site, par famille de pièces
 async function upgradeSearch(slot, prof, txt) {
@@ -189,7 +191,7 @@ ipcMain.on('upgrade-market', async (e, slot, pr) => {
 // auto-test : test-amelioration.txt déposé (emplacements séparés par des espaces) → note les recherches, n'ouvre rien
 setInterval(async () => { const f = path.join(OV_ROOT, 'test-amelioration.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; }
   // variante : [{ "slot", "prof", "text" }] en JSON, pour essayer le profil d'un autre build
-  if (/^\s*\[/.test(t)) { try { const map = await loadTradeStats(); dbg('TEST profils : stats inconnues du site : ' + (Object.entries(require(path.join(BASE, 'app', 'profil.js')).STAT).filter(([, v]) => !map[v[0]]).map(([k]) => k).join(' ') || 'aucune')); for (const x of JSON.parse(t)) { const r = await upgradeSearch(x.slot, x.prof, x.text || ''); dbg('TEST profil ' + x.nom + ' ' + x.slot + ' → ' + JSON.stringify(r)); await new Promise(k => setTimeout(k, 7000)); } } catch (e) { dbg('TEST profils erreur ' + e.message); } return; }
+  if (/^\s*\[/.test(t)) { try { const map = await loadTradeStats(); dbg('TEST profils : stats inconnues du site : ' + (Object.entries(require(path.join(BASE, 'app', 'profil.js')).STAT).filter(([, v]) => !map[v[0]]).map(([k]) => k).join(' ') || 'aucune')); for (const x of JSON.parse(t)) { testAttr = x.attr || null; const r = await upgradeSearch(x.slot, x.prof, x.text || ''); testAttr = null; dbg('TEST profil ' + x.nom + ' ' + x.slot + ' → ' + JSON.stringify(r)); await new Promise(k => setTimeout(k, 7000)); } } catch (e) { dbg('TEST profils erreur ' + e.message); } return; }
   dbg('TEST amélioration niv ' + state.charLevel + ' attributs ' + JSON.stringify(attrFor('arme')) + ' profil ' + JSON.stringify(lastProf)); ipcMain.emit('diag', {});
   for (const sl of t.trim().split(/\s+/)) { if (!(sl in TCAT)) continue; try { const r = await upgradeSearch(sl, lastProf || {}); dbg('TEST amélioration ' + sl + ' → ' + JSON.stringify(r)); } catch (e) { dbg('TEST amélioration erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
 // auto-test : test-trade.txt déposé → construit la recherche, la lance et note le résultat
@@ -422,10 +424,18 @@ const CURLIST = ['Orb of Transmutation', 'Orb of Augmentation', 'Regal Orb', 'Or
 function curPrices() { if (!prices.ok) return null; const o = {}; for (const n of CURLIST) { const d = prices.byName[n.toLowerCase()]; if (d != null) o[n] = d * prices.exalted; } return o; }
 let craftCur = null, craftCurAt = 0;
 function getCraftCur() { if (!prices.ok) return null; if (craftCurAt === prices.at && craftCur) return craftCur; const o = {}; for (const [k, v] of Object.entries(prices.byName)) if (/orb|essence|omen|scrap|whetstone|alloy|jawbone|collarbone| rib$|crimson iron|scarlet hide|vermilion gold/.test(k)) o[k] = v * prices.exalted; craftCur = o; craftCurAt = prices.at; return o; }
-function send() { const P = { ...state, weap: (cfg.weap || {})[cfg.curChar] || {}, craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null }; if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
+function send() { const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: (cfg.weap || {})[cfg.curChar] || {}, craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null }; if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
 // Presse-papiers : on ne garde que les textes d'objet PoE (Ctrl+C sur un objet en jeu)
 const DBG = path.join(OV_ROOT, 'debug.txt');
 function dbg(m) { try { fs.appendFileSync(DBG, new Date().toISOString().slice(11, 19) + ' ' + m + '\n'); } catch (e) {} }
+// craft en cours sur l'objet affiché, puis estimation de sa valeur (magiques et rares, via le trade)
+function craftGo() {
+  if (!lastItem || lastItem.craft) return; dbg('craft en cours');
+  lastItem = { ...lastItem, craft: true }; send(); if (win) { reveal(); win.webContents.send('show-tab', '#craft'); }
+  if (/^Rarity: (Rare|Magic)/m.test(lastItem.text) && !/^(wait|trade)$/.test((lastItem.trade || {}).kind)) { const it = lastItem; it.trade = { kind: 'wait' }; send();
+    const end = r => { if (!lastItem || lastItem.at !== it.at) return; lastItem = { ...lastItem, trade: r }; send(); };
+    priceRare(it).then(end).catch(e => end({ kind: 'err', err: e.message })); }
+}
 function pollClip() {
   let t = '';
   try { t = clipboard.readText(); } catch (e) { return; }
@@ -449,9 +459,7 @@ function pollClip() {
         tradeFor(lastItem);
       }
     }
-    else if (nm === 'craft') { lastItem = { ...lastItem, craft: true }; send(); if (win) { reveal(); win.webContents.send('show-tab', 'stuff'); }
-      // estimation de la valeur à chaque étape du craft (objets magiques et rares, via le trade)
-      if (/^Rarity: (Rare|Magic)/m.test(t)) { const it = lastItem; it.trade = { kind: 'wait' }; send(); priceRare(it).then(r => { it.trade = r; if (lastItem === it) send(); }).catch(e => { it.trade = { kind: 'err', err: e.message }; if (lastItem === it) send(); }); } }
+    else if (nm === 'craft') craftGo();
     else if (nm === 'equip') pin(false, true);
     else if (nm === 'equip2') pin(true);
     else if (nm === 'compare') { lastItem = { ...lastItem, compare: true }; send(); pobCompare(); cmpShow(); }
@@ -721,23 +729,53 @@ ipcMain.on('builds', async (e, a, v) => {
 });
 // ---- fiche instantanée : Alt en jeu → copie de l'objet survolé → bulle à côté de la souris ----
 let peek = null, peekTimer = null, altOther = false, clipBefore = null, peekHover = false, peekHideT = null;
-function peekShow() {
+// la page mesure la carte, puis la bulle se montre à sa vraie taille (calcul de la place : bulle.js)
+let peekMode = 'peek', peekH = { k: '', h: 420 }, peekWant = null, peekPos = null, drag = null;
+const PW = { peek: 380, cmp: 620 }, peekKey = () => lastItem ? lastItem.at + (peekMode === 'cmp' ? 'c' : '') : '';
+function peekOpen(mode) {
   if (!peek || peek.isDestroyed()) return;
-  const p = screen.getCursorScreenPoint(), d = screen.getDisplayNearestPoint(p).workArea, W = 380, H = 560;
-  let x = p.x + 28, y = p.y - 60; if (x + W > d.x + d.width) x = p.x - W - 28; y = Math.max(d.y, Math.min(y, d.y + d.height - H));
-  peek.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H });
-  peekMode = 'peek'; peek.setIgnoreMouseEvents(true, { forward: true }); peekHover = false; peek.showInactive(); peek.setAlwaysOnTop(true, 'screen-saver');
+  dragEnd(); clearTimeout(peekHideT); peekMode = mode; const k = peekKey(), p = screen.getCursorScreenPoint();
+  clearTimeout(peekWant && peekWant.t); peekWant = { k, p, t: setTimeout(() => peekPut(k), 250) };   // la page tarde : on montre quand même
+  if (peekH.k === k) peekPut(k);
 }
-let peekMode = 'peek';
-function cmpShow() {
-  if (!peek || peek.isDestroyed()) return;
-  peekMode = 'cmp'; if (lastItem) lastItem = { ...lastItem, cmpPop: true };
-  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, W = 620, H = 640;
-  peek.setBounds({ x: Math.round(d.x + (d.width - W) / 2), y: Math.round(d.y + d.height * 0.12), width: W, height: H });
-  peek.setIgnoreMouseEvents(true, { forward: true }); peekHover = false; peek.showInactive(); peek.setAlwaysOnTop(true, 'screen-saver'); send();
+function peekPlace(p) {
+  const D = screen.getDisplayNearestPoint(p), wa = D.workArea, w = PW[peekMode], h = peekH.h;
+  let r, side = 't', K = peekMode === 'cmp' ? cfg.cmpAt : cfg.peekFix ? cfg.peekAt || PL.DEF : null;
+  if (K) { r = PL.fixed(K, wa, w, h); side = K.side; if (peekMode === 'peek' && PL.inside(r, p, 10)) K = null; }   // jamais sous la souris, sinon elle cache l'objet
+  if (!K) { side = 't'; r = peekMode === 'cmp' ? PL.fixed({ fx: 0.5, side, fy: 0.12 }, wa, w, h) : PL.auto(p, D.bounds, wa, w, h); }
+  peekPos = { r, side, wa, p }; peek.setBounds(r);
 }
-function peekHide(force) { clearTimeout(peekHideT); if (!peek || peek.isDestroyed()) return; if (!force && peekHover) return; peek.hide(); }
-ipcMain.on('peek-size', (e, h) => { if (peek && !peek.isDestroyed()) { const b = peek.getBounds(); peek.setBounds({ ...b, height: Math.max(80, Math.min(700, Math.round(h) + 16)) }); } });
+function peekPut(k) {
+  if (!peekWant || peekWant.k !== k) return; const p = peekWant.p; clearTimeout(peekWant.t); peekWant = null;
+  if (!peek || peek.isDestroyed() || peekMode === 'peek' && !altDown) return;
+  peekPlace(p); peek.setIgnoreMouseEvents(true, { forward: true }); peekHover = false; peek.showInactive(); peek.setAlwaysOnTop(true, 'screen-saver');
+}
+function peekShow() { peekOpen('peek'); }
+function cmpShow() { if (lastItem) lastItem = { ...lastItem, cmpPop: true }; peekOpen('cmp'); send(); }
+function peekHide(force) { clearTimeout(peekHideT); if (!peek || peek.isDestroyed()) return; if (!force && peekHover) return; dragEnd(); clearTimeout(peekWant && peekWant.t); peekWant = null; peek.hide(); }
+// glisser la bulle par son titre : elle suit la souris, et sa place est gardée
+function dragEnd() {
+  if (!drag) return; clearInterval(drag.t); const moved = drag.moved; drag = null; if (!moved || !peekPos) return;
+  const k = PL.keep(peekPos.r, peekPos.wa); peekPos.side = k.side;
+  if (peekMode === 'cmp') cfg.cmpAt = k; else { cfg.peekAt = k; cfg.peekFix = true; }
+  save(); send(); dbg('bulle déplacée : ' + JSON.stringify(k));
+}
+ipcMain.on('peek-drag', (e, on) => {
+  if (!on) return dragEnd(); if (drag || !peek || peek.isDestroyed() || !peek.isVisible() || !peekPos) return;
+  const c = screen.getCursorScreenPoint(), dx = c.x - peekPos.r.x, dy = c.y - peekPos.r.y;
+  drag = { moved: false, t: setInterval(() => {
+    if (!peek || peek.isDestroyed()) return dragEnd(); const q = screen.getCursorScreenPoint(); if (!drag.moved && Math.hypot(q.x - c.x, q.y - c.y) < 4) return;
+    drag.moved = true; const wa = screen.getDisplayNearestPoint(q).workArea, r = PL.fit({ ...peekPos.r, x: q.x - dx, y: q.y - dy }, wa);
+    if (r.x !== peekPos.r.x || r.y !== peekPos.r.y) { peekPos = { ...peekPos, r, wa }; peek.setBounds(r); } }, 16) };
+});
+// réglages F8 : près de la souris, place fixe, ou tout remettre comme à l'origine
+ipcMain.on('peek-set', (e, m) => { cfg.peekFix = m === 'fixed'; if (m === 'reset') { delete cfg.peekAt; delete cfg.cmpAt; } save(); send(); });
+ipcMain.on('peek-size', (e, h, k) => {
+  h = Math.ceil(+h || 0) + 4; if (h < 40) return; peekH = { k, h };
+  if (peekWant) return peekPut(k);
+  if (!peek || peek.isDestroyed() || !peek.isVisible() || !peekPos || k !== peekKey()) return;
+  peekPos.r = PL.grow(peekPos.r, h, peekPos.side, peekPos.wa); peek.setBounds(peekPos.r);
+});
 ipcMain.on('peek-hover', (e, on) => { peekHover = !!on; if (peek && !peek.isDestroyed()) peek.setIgnoreMouseEvents(!on, { forward: true }); });
 ipcMain.on('peek-act', (e, a, arg) => {
   if (!lastItem) return;
@@ -745,6 +783,8 @@ ipcMain.on('peek-act', (e, a, arg) => {
   else if (a === 'compare') { lastItem = { ...lastItem, compare: true }; send(); pobCompare(); cmpShow(); }
   else if (a === 'price') tradeFor(lastItem);
   else if (a === 'market') openMarket(lastItem);
+  else if (a === 'craft') craftGo();
+  else if (a === 'auto') { if (peekMode === 'cmp') delete cfg.cmpAt; else cfg.peekFix = false; save(); if (peekPos) peekPlace(peekPos.p); send(); }
   else if (a === 'url' && /^https:\/\/(poe2db\.tw|www\.poe2wiki\.net|poe2wiki\.net|www\.pathofexile\.com)\//.test(String(arg))) shell.openExternal(String(arg));
   else if (a === 'close') peekHide(true);
 });
@@ -896,7 +936,7 @@ function setupAlt() {
     const isCtrl = e => e.keycode === UiohookKey.Ctrl || e.keycode === UiohookKey.CtrlRight;
     uIOhook.on('keydown', e => {
       if (isAlt(e) && !altDown) { altDown = true; applyMouse(); send(); altOther = false; clearTimeout(peekTimer);
-        peekTimer = setTimeout(() => { if (!altDown || altOther || !poeFront() || fgName == null && appMode && win && win.isFocused()) return; try { clipBefore = clipboard.readText(); } catch (err) { clipBefore = null; } numMode = { kind: 'peek', at: Date.now() }; lastClip = ''; try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} setTimeout(pollClip, 90); setTimeout(pollClip, 220); setTimeout(() => { if (numMode && numMode.kind === 'peek') { numMode = null; clipBefore = null; } }, 700); }, 160); }
+        peekTimer = setTimeout(() => { if (!altDown || altOther || !poeFront() || fgName == null && appMode && win && win.isFocused()) return; try { clipBefore = clipboard.readText(); } catch (err) { clipBefore = null; } numMode = { kind: 'peek', at: Date.now() }; lastClip = ''; if (/^Item Class: /m.test(clipBefore || '')) try { clipboard.clear(); } catch (err) {} try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} setTimeout(pollClip, 90); setTimeout(pollClip, 220); setTimeout(() => { if (numMode && numMode.kind === 'peek') { numMode = null; try { if (clipBefore && !clipboard.readText()) { clipboard.writeText(clipBefore); lastClip = clipBefore; } } catch (err) {} clipBefore = null; } }, 700); }, 160); }
       else if (altDown && !isAlt(e)) altOther = true;
       if (isCtrl(e)) ctrlDown = true;
       // Pavé numérique (Verr. Num activé) : 1 équiper · 2 comparer · 3 prix · 4 équiper anneau 2 · 5 onglet · 6 masquer · 7 récompense de la zone faite · 8 onglet Stuff · 9 réglages
@@ -911,7 +951,8 @@ function setupAlt() {
         return;
       }
       if (NUM[e.keycode]) { dbg('touche ' + NUM[e.keycode]); numMode = { kind: NUM[e.keycode], at: Date.now() }; lastClip = ''; setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} }, 30); }
-      else if (e.keycode === UiohookKey.NumpadMultiply) { dbg('touche craft'); numMode = { kind: 'craft', at: Date.now() }; lastClip = ''; setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl, UiohookKey.Alt]); } catch (err) {} }, 30); }
+      else if (e.keycode === UiohookKey.NumpadMultiply && altDown && peekMode === 'peek' && peek && peek.isVisible() && lastItem && lastItem.peek) { dbg('touche bulle : craft'); craftGo(); }
+      else if (e.keycode === UiohookKey.NumpadMultiply) { dbg('touche craft'); const held = altDown; numMode = { kind: 'craft', at: Date.now() }; lastClip = ''; setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, held ? [UiohookKey.Ctrl] : [UiohookKey.Ctrl, UiohookKey.Alt]); } catch (err) {} }, 30); }
       else if (e.keycode === UiohookKey.Numpad5) { if (win) win.webContents.send('tab'); }
       else if (e.keycode === UiohookKey.Numpad6) toggleWin();
       else if (e.keycode === UiohookKey.Numpad7) { if (win) win.webContents.send('show-tab', '#markzone'); }
@@ -927,7 +968,7 @@ function setupAlt() {
     uIOhook.on('keyup', e => {
       if (isAlt(e) && altDown) { altDown = false; applyMouse(); send(); clearTimeout(peekTimer); if (openOnUp) { openOnUp = false; const it = lastItem; lastItem = { ...lastItem, mkt: false }; if (it) setTimeout(() => openMarket(it), 80); }
         // un prix demandé reste affiché quelques secondes après avoir relâché Alt
-        if (peekMode === 'peek') { const T = lastItem && lastItem.peek && lastItem.trade; if (T) { const t0 = Date.now(), chk = () => { if (altDown || peekMode !== 'peek') return; const k = lastItem && lastItem.trade && lastItem.trade.kind; if (k === 'wait' && Date.now() - t0 < 15000) return setTimeout(chk, 400); peekHideT = setTimeout(() => { if (!altDown && peekMode === 'peek') peekHide(); }, 5000); }; chk(); } else peekHide(true); } }
+        if (peekMode === 'peek') { dragEnd(); const T = lastItem && lastItem.peek && !lastItem.craft && lastItem.trade; if (T) { const t0 = Date.now(), chk = () => { if (altDown || peekMode !== 'peek') return; const k = lastItem && lastItem.trade && lastItem.trade.kind; if (k === 'wait' && Date.now() - t0 < 15000) return setTimeout(chk, 400); peekHideT = setTimeout(() => { if (!altDown && peekMode === 'peek') peekHide(); }, 5000); }; chk(); } else peekHide(true); } }
       if (isCtrl(e)) ctrlDown = false;
     });
     uIOhook.start();
@@ -1028,7 +1069,7 @@ app.whenReady().then(() => {
   win.on('moved', keepB); win.on('resized', keepB);
   let firstLoad = true;
   win.webContents.on('did-finish-load', () => { bsend({}); readLog(true); send(); if (firstLoad) { firstLoad = false; const rp = (process.argv.find(a => /^--reprise=/.test(a)) || '').slice(10); if (rp ? rp !== 'jeu' : cfg.startMode !== 'game') setTimeout(() => setAppMode(true, rp === 'calme'), 300); } });
-  peek = new BrowserWindow({ width: 380, height: 560, show: false, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, resizable: false, focusable: false, hasShadow: false, title: 'Fiche objet', webPreferences: { preload: path.join(BASE, 'preload.js'), contextIsolation: true } });
+  peek = new BrowserWindow({ width: 380, height: 560, show: false, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, resizable: false, focusable: false, hasShadow: false, title: 'Fiche objet', webPreferences: { backgroundThrottling: false, preload: path.join(BASE, 'preload.js'), contextIsolation: true } });
   peek.on('closed', () => { peek = null; });
   peek.setAlwaysOnTop(true, 'screen-saver'); peek.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
   peek.loadFile(path.join(BASE, 'app', 'index.html'), { search: 'peek=1' });

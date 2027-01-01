@@ -209,7 +209,7 @@ function render(s) {
   S0 = s;
   document.body.classList.toggle('move', !!s.moveMode);
   document.body.classList.toggle('alt', !!s.altDown && !s.moveMode);
-  $('tabSet').hidden = !s.moveMode;
+  $('tabSet').hidden = !s.moveMode; document.querySelectorAll('[data-pkset]').forEach(b => b.classList.toggle('on', b.dataset.pkset === (s.peekFix ? 'fixed' : 'mouse')));
   if (s.moveMode && tab !== 'set') showTab('set');
   if (!s.moveMode && tab === 'set') showTab('zone');
   if (document.activeElement !== $('league')) $('league').value = s.league || '';
@@ -711,7 +711,7 @@ function peekCard(s, li) {
   if (!vd[1]) vd = rar === 'Unique' ? ['mid', 'Unique sans prix connu'] : ['no', 'Rien d\'utile pour toi'];
   const wikiName = rar === 'Unique' || rar === 'Currency' || /Gem|Currency|Stackable|Omen|Rune|Essence/.test(cls) || !it.base ? it.name : it.base;
   const btn = (a, l, arg) => `<button data-pk="${a}"${arg ? ` data-arg="${esc(arg)}"` : ''}>${l}</button>`;
-  const btns = [slot && !same ? btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper') : '', slot === 'anneau1' && !same ? btn('equip2', 'Anneau 2') : '', slot && !same ? btn('compare', 'Comparer en détail') : '', canS ? btn('market', li.mkt ? 'Relâche Alt : le marché s\'ouvre' : 'Ouvrir le marché <kbd>4</kbd>') : '', wikiName ? btn('url', 'Wiki', 'https://poe2db.tw/us/' + encodeURIComponent(wikiName.replace(/ /g, '_'))) : '', btn('close', '✕')].join('');
+  const btns = [slot && !same ? btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper') : '', slot === 'anneau1' && !same ? btn('equip2', 'Anneau 2') : '', slot && !same ? btn('compare', 'Comparer en détail') : '', slot && /^(Normal|Magic|Rare)$/.test(rar) && !isUnid(t) && !/^Corrupted$/m.test(t) ? btn('craft', li.craft ? 'Craft suivi ✓' : 'Craft en cours <kbd>*</kbd>') : '', canS ? btn('market', li.mkt ? 'Relâche Alt : le marché s\'ouvre' : 'Ouvrir le marché <kbd>4</kbd>') : '', wikiName ? btn('url', 'Wiki', 'https://poe2db.tw/us/' + encodeURIComponent(wikiName.replace(/ /g, '_'))) : '', btn('close', '✕')].join('');
   return `<div class="pk"><header class="${RAR[rar] || ''}"><b>${esc(it.name)}</b>${it.base && it.base !== it.name ? `<span>${esc(it.base)}</span>` : ''}<small>${esc(cls)}</small></header><div class="pkv ${vd[0]}">${esc(vd[1])}</div>${info.map(x => `<p>${x}</p>`).join('')}${pxs}<div class="pkb">${btns}</div></div>`;
 }
 function cmpPopCard(s, li) {
@@ -721,11 +721,24 @@ function cmpPopCard(s, li) {
   const done = li.pinned ? '<div class="pkv go">✓ Équipé</div>' : '';
   return `<div class="pk pkc"><header><b>Comparaison</b><small>${esc(it.name)} · ${esc(it.base || it.cls)}</small></header>${done}${appCompare(s, items, li, s.charLevel || 1)}<div class="pkb">${li.pinned ? '' : btn('equip', slot === 'anneau1' ? 'Équiper (anneau 1)' : 'Équiper', 'main') + (slot === 'anneau1' ? btn('equip2', 'Anneau 2') : '')}${btn('close', 'Fermer')}</div></div>`;
 }
+let peekK = '', peekSent = '';
+const peekMeasure = () => { const root = document.getElementById('peekRoot'); if (!root || !peekK || !root.firstChild) return; const h = root.scrollHeight, m = h + '|' + peekK; if (m === peekSent) return; peekSent = m; window.ov.peekSize && window.ov.peekSize(h, peekK); };
 function renderPeek(s) {
   S0 = s; let root = document.getElementById('peekRoot');
-  if (!root) { root = document.createElement('div'); root.id = 'peekRoot'; document.body.appendChild(root); root.addEventListener('mouseover', () => window.ov.peekHover(true)); root.addEventListener('mouseleave', () => window.ov.peekHover(false)); }
-  const li = s.lastItem, h = li && li.cmpPop && li.compare ? cmpPopCard(s, li) : li && li.peek ? peekCard(s, li) : ''; if (h !== peekLast) { root.innerHTML = h; peekLast = h; requestAnimationFrame(() => window.ov.peekSize && window.ov.peekSize(root.offsetHeight)); }
+  if (!root) {
+    root = document.createElement('div'); root.id = 'peekRoot'; document.body.appendChild(root); root.addEventListener('mouseover', () => window.ov.peekHover(true)); root.addEventListener('mouseleave', () => window.ov.peekHover(false));
+    // glisser par le titre
+    let on = false; const end = () => { if (on) { on = false; document.body.classList.remove('drag'); window.ov.peekDrag(false); } };
+    root.addEventListener('pointerdown', e => { if (e.button || !e.target.closest('header') || e.target.closest('button')) return; e.preventDefault(); on = true; try { root.setPointerCapture(e.pointerId); } catch (x) {} document.body.classList.add('drag'); window.ov.peekDrag(true); });
+    for (const n of ['pointerup', 'pointercancel', 'lostpointercapture']) root.addEventListener(n, end);
+  }
+  const li = s.lastItem, cmp = !!(li && li.cmpPop && li.compare), card = cmp ? cmpPopCard(s, li) : li && li.peek ? peekCard(s, li) : '';
+  const h = card.replace('</header>', () => `<div class="pkm">${(cmp ? s.cmpMoved : s.peekFix) ? `<button data-pk="auto" title="${cmp ? 'Revenir à la place d\'origine' : 'Revenir à côté de la souris'}">Place auto</button>` : ''}<i title="Glisse le titre pour déplacer la bulle">⠿</i></div></header>`);
+  peekK = li ? li.at + (cmp ? 'c' : '') : ''; root.style.width = cmp ? '620px' : '380px';
+  if (h !== peekLast) { root.innerHTML = h; root.scrollTop = 0; peekLast = h; if (root.firstElementChild && window.ResizeObserver) { peekRO && peekRO.disconnect(); peekRO = new ResizeObserver(peekMeasure); peekRO.observe(root.firstElementChild); } }
+  setTimeout(peekMeasure, 0);   // après l'habillage des icônes
 }
+let peekRO = null;
 document.addEventListener('click', e => { const b = e.target.closest('[data-pk]'); if (!b) return; e.stopPropagation(); window.ov.peekAct(b.dataset.pk, b.dataset.arg); }, true);
 window.BUILDUI && window.BUILDUI.onNew(() => { window.__bId = null; if (!S0 || !S0.keys) return; applyBuild(S0.build, S0.charLevel); if (!PEEK) render(S0); });
 window.ov.onState(st => { window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st); });
@@ -741,6 +754,9 @@ function goCompare() {
 window.ov.onShowTab && window.ov.onShowTab(t => {
   if (t === 'stuff') { showTab('stuff'); cmpJump = Date.now(); if (goCompare()) cmpJump = 0; return; }
   if (t === '#retour') return showTab(tab);   // retour dans le jeu : la fenêtre reprend la taille de l'onglet ouvert
+  if (t === '#craft') {   // là où se trouve « Craft en cours » : page Craft de l'appli, onglet Stuff du jeu
+    if (!S0 || !S0.appMode) { showTab('stuff'); setTimeout(() => { const el = document.querySelector('#p-stuff .clive'); if (el) el.scrollIntoView({ block: 'start' }); }, 120); return; }
+    appPage = 'craft'; appJeu = false; appCache.main = null; appCache.nav = null; renderApp(S0, S0.charLevel || 1); setTimeout(() => { const el = document.querySelector('#appMain .clivebox'); if (el) el.scrollIntoView({ block: 'start' }); }, 150); return; }
   if (t === '#build') { const b = document.querySelector('#appNav [data-bf=show]'); if (b) b.click(); return; }
   if (t !== '#markzone') return showTab(t);
   const s = S0, here = norm(s.zone);
@@ -760,6 +776,7 @@ function applyAlpha(a) {
 let alphaSet = false;
 function applyZoom(z) { z = +z || 1; document.documentElement.style.setProperty('--z', z); if (document.activeElement !== $('opZ')) $('opZ').value = z; $('vZ').textContent = Math.round(z * 100) + ' %'; $('vBg').textContent = Math.round($('opBg').value * 100) + ' %'; $('vTx').textContent = Math.round($('opTx').value * 100) + ' %'; }
 $('opZ').oninput = () => { applyZoom($('opZ').value); window.ov.setZoom && window.ov.setZoom(+$('opZ').value); };
+document.querySelectorAll('[data-pkset]').forEach(b => b.onclick = () => window.ov.peekSet && window.ov.peekSet(b.dataset.pkset));
 $('setBtn').onclick = () => window.ov.moveOn && window.ov.moveOn();
 document.querySelectorAll('[data-place]').forEach(b => b.onclick = () => window.ov.place && window.ov.place(b.dataset.place));
 document.addEventListener('click', e => { if (e.target.closest('[data-moveon]')) window.ov.moveOn && window.ov.moveOn(); });

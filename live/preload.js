@@ -41,5 +41,6 @@ contextBridge.exposeInMainWorld('ov', {
   setBuild: (name, id) => ipcRenderer.send('set-build', name, id),
   peekAct: (a, arg) => ipcRenderer.send('peek-act', a, arg),
   peekHover: on => ipcRenderer.send('peek-hover', on),
-  peekSize: h => ipcRenderer.send('peek-size', h),
+  peekSize: (h, k) => ipcRenderer.send('peek-size', h, k),
+  peekDrag: on => ipcRenderer.send('peek-drag', on), peekSet: m => ipcRenderer.send('peek-set', m),
 });

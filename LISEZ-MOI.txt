@@ -44,6 +44,8 @@ TOUCHES (pavé numérique, en jeu)
 0 appli   1 équiper   2 comparer   3 prix   5 onglet   6 masquer   7 fait
 Alt maintenu sur un objet : verdict rapide
    Alt + 3 : prix chez les vendeurs   Alt + 4 : ouvrir le marché déjà filtré
+   Alt + * : suivre le craft de l'objet   Glisse la bulle par son titre pour la
+   déplacer (F8 > Bulle Alt pour revenir près de la souris)
 F6 masquer   F8 réglages
 
 LA FENETRE DE L'APPLI
