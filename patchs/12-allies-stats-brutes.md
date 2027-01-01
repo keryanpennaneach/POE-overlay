@@ -17,7 +17,7 @@
 
 ## Risques
 - Si `live/pobserver.lua` plantait, plus aucun dégât ne s'afficherait (point « PoB » éteint en haut).
-- La qualité posée par un catalyseur sur un bijou n'est pas retirée.
+- La qualité posée par un catalyseur sur un bijou reste comprise dans la valeur de ses lignes : seule la mention de qualité est ignorée.
 - Les dégâts du Squire servent à comparer deux objets : sa survie et le temps où il ne tape pas ne sont pas comptés. Certaines compétences restent à 0 dans le moteur, la page écrit alors « pas calculé par le moteur ».
 - Une recherche avec un minimum de dégâts ou de défenses lit jusqu'à 20 annonces au lieu de 10 si les premières ne passent qu'avec leurs runes.
 

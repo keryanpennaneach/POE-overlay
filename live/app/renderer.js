@@ -1460,7 +1460,7 @@ function viewed(s) {
   const v = viewName && L.find(c => c.name === viewName); return v && !v.active ? v : null;
 }
 // même forme que l'état normal, avec les données du perso regardé : rien n'est écrit dans le perso en jeu
-const viewState = (s, c) => ({ ...s, charName: c.name, charClass: c.cls, charLevel: c.lv, build: c.build || 'none', items: c.items, gems: c.gems, setup: c.setup, weap: c.weap || {}, done: c.done, stage: c.stage, passives: c.passives, alloc: c.passives.filter(p => !/^Ascendancy/i.test(p)).length, speakers: c.sp || {}, pts: c.pts, born: c.born, zone: c.zone, pob: c.pob, wref: c.wref || {}, pobNodes: null, pobSup: null, diag: null, lastItem: null, newChar: null, charAsk: null, itemVal: {}, viewing: true });
+const viewState = (s, c) => ({ ...s, charName: c.name, charClass: c.cls, charLevel: c.lv, build: c.build || 'none', items: c.items, gems: c.gems, setup: c.setup, weap: c.weap || {}, done: c.done, stage: c.stage, squire: c.squire || {}, passives: c.passives, alloc: c.passives.filter(p => !/^Ascendancy/i.test(p)).length, speakers: c.sp || {}, pts: c.pts, born: c.born, zone: c.zone, pob: c.pob, wref: c.wref || {}, pobNodes: null, pobSup: null, diag: null, lastItem: null, newChar: null, charAsk: null, itemVal: {}, viewing: true });
 function withBuild(id, f, lv, stage) {
   const BS = window.BUILDS || {}, k = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', C = window.CAMPAIGN, keep = {}, cur = window.BUILD_CUR, lv0 = window.OV_LV, st0 = window.OV_STAGE;
   const N = buildData(BS[k], lv || 1); window.OV_LV = lv || 1; if (stage) window.OV_STAGE = stage;

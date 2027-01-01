@@ -197,7 +197,7 @@ const sqProf = P => { const a = sqWeap() || (P && P.sqArme) || ''; return { arme
 const sqEch = sl => { const A = ((state.pob || {}).squire || {}).attr; if (!A) return null; const G = ECH.gives(wornOf(sl)); return { after: { S: A.Str - (G.S || 0), D: A.Dex - (G.D || 0), I: A.Int - (G.I || 0) }, keep: [] }; };
 ipcMain.on('squire', (e, a, v) => {
   const Q = cfg.squire = cfg.squire || {}; Q.items = Q.items || {}; Q.sk = Q.sk || {};
-  if (a === 'wear') { const t = lastItem && lastItem.text, c = t && (t.match(/^Item Class: (.+)$/m) || [])[1]; if (!c || !SQCLS.test(c.trim())) return; Q.items[SLOT[c.trim()]] = t; lastItem = { ...lastItem, pinned: true, slot: 'sq_' + SLOT[c.trim()] }; }
+  if (a === 'wear' || a === 'wear2') { const t = lastItem && lastItem.text, c = ((t && t.match(/^Item Class: (.+)$/m) || [])[1] || '').trim(); if (!c || !SQCLS.test(c)) return; const two = a === 'wear2' && SLOT[c] === 'arme' && !/^(Two Hand|Quarterstaves)/.test(c), sl = two ? 'carquois' : SLOT[c]; Q.items[sl] = t; lastItem = { ...lastItem, pinned: true, slot: 'sq_' + sl }; }
   else if (a === 'drop' && SQSL.includes(sqOf(v))) delete Q.items[sqOf(v)];
   else if (a === 'sk') { const n = String(v || '').slice(0, 60); if (Q.sk[n]) delete Q.sk[n]; else Q.sk[n] = 1; }
   else if (a === 'mode') Q.mode = ['perso', 'squire'].includes(v) ? v : '';
@@ -234,6 +234,7 @@ async function bestFor(slot, prof, b0) {
   if (sq && !(P.squire && (P.squire.skills || []).some(x => x.dps > 0))) throw new Error('donne d\'abord au Squire son arme et une compétence d\'attaque');
   if (!cat) throw new Error((prof || {})[slot === 'arme' ? 'arme' : 'off'] === 'none' ? 'ton arme prend les deux mains' : 'choisis d\'abord le type d\'arme, en haut de la page');
   if (!sq && (!pobBuilt || !P.ok || !P.base) || !sq && !(P.base.CombinedDPS > 0)) return null;
+  if (!sq && prof && (prof.sq || prof.kind === 'm') && !(P.ally > 0)) return null;   // allié que le moteur ne sait pas calculer : recherche simple, pas les dégâts d'un autre sort
   if (sq && !pobBuilt) throw new Error('le calcul n\'est pas prêt, réessaie dans quelques secondes');
   const map = await loadTradeStats(), W = MX.martial(in0, prof) ? [] : await gainsOf(slot, prof), bf = budFilter(b), fam = 'm|' + TC.famOf(in0, prof) + '|' + ((ech() || {}).keep || []).some(x => ECH.isAttr(x.k) || x.k === 'spirit') + !!bf;
   const C = { slot: in0, P: prof, lv, text, ech: ech(), W, map, slim: upSlim[fam] || 0 };
@@ -319,9 +320,10 @@ function tradeWeights(map, slot) {
     : [...(slot === 'bottes' ? [['pseudo|#% increased movement speed', 4]] : []), ...K.L.map(k => [k === 'res' && map[R] && !mixed ? R : ST[k][0], Math.round(K.w(k) * 10) / 10])];
   return P.map(([k, w]) => map[k] ? { id: map[k], value: { weight: w } } : null).filter(Boolean);
 }
+const ELV = { 4: 'fire', 5: 'cold', 6: 'lightning' };   // couleur des dégâts sur le site
 function tradeJsonToText(it) {
   const L = [`Rarity: ${it.rarity || 'Rare'}`]; if (it.name) L.push(it.name); L.push(it.baseType || it.typeLine);
-  const props = (it.properties || []).filter(p => p.values && p.values.length).map(p => `${p.name.replace(/\[(?:[^|\]]*\|)?([^\]]*)\]/g, '$1')}: ${p.values.map(v => v[0]).join(', ')}`);
+  const props = (it.properties || []).filter(p => p.values && p.values.length).map(p => `${p.name.replace(/\[(?:[^|\]]*\|)?([^\]]*)\]/g, '$1')}: ${p.values.map(v => v[0] + (/^Elemental Damage/.test(p.name.replace(/\[(?:[^|\]]*\|)?([^\]]*)\]/g, '$1')) && ELV[v[1]] ? ` (${ELV[v[1]]})` : '')).join(', ')}`);
   if (props.length) L.push('--------', ...props);
   L.push('--------', `Item Level: ${it.ilvl || 1}`);
   const clean = m => String(m && m.description != null ? m.description : m).replace(/\[(?:[^|\]]*\|)?([^\]]*)\]/g, '$1');
@@ -1054,7 +1056,7 @@ function charList() {
   for (const n of Object.keys(LC.chars)) {
     const c = LC.view(n) || LC.chars[n], act = n === cfg.curChar, d = act ? cfg : (cfg.chars || {})[n] || {};
     out.push({ name: n, cls: c.cls, lv: c.lv, lvT: c.lvT, first: c.first, last: c.last, ms: c.ms, actMs: c.actMs, maps: c.maps, pts: c.pts || [], born: !!c.lvT.length && c.lvT[0][0] === 2, zone: c.zone, areaLevel: c.areaLevel, deaths: c.deaths, passives: passOf(n, c.passives), sp: c.sp, active: act, build: (cfg.charBuild || {})[n] ?? null,
-      wref: (k => k && !act ? { [k]: weaponRef(k, c.lv) } : null)(((/^Item Class: (.+)$/m.exec((d.items || {}).arme || '') || [])[1] || '').trim()), items: d.items || {}, gems: d.gems || {}, setup: d.setup || {}, weap: weapOf(n), done: d.done || {}, stage: d.stage || 'camp', pob: (cfg.charPob || {})[n] || null, hist: (cfg.hist || {})[n] || {} });
+      wref: (k => k && !act ? { [k]: weaponRef(k, c.lv) } : null)(((/^Item Class: (.+)$/m.exec((d.items || {}).arme || '') || [])[1] || '').trim()), items: d.items || {}, gems: d.gems || {}, setup: d.setup || {}, weap: weapOf(n), done: d.done || {}, stage: d.stage || 'camp', squire: d.squire || {}, pob: (cfg.charPob || {})[n] || null, hist: (cfg.hist || {})[n] || {} });
   }
   if (cfg.curChar === NEWC) out.push({ name: 'Nouveau perso', cls: '', lv: 1, lvT: [], first: Date.now(), last: Date.now(), ms: 0, actMs: {}, maps: 0, zone: state.zone || '', deaths: [], passives: [], sp: {}, active: true, fresh: true, build: (cfg.charBuild || {})[NEWC] ?? null, items: cfg.items || {}, gems: {}, setup: {}, done: cfg.done || {}, stage: 'camp', pob: null, hist: {} });
   return out.sort((a, b) => b.active - a.active || b.last - a.last);
