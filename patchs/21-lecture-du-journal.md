@@ -23,7 +23,7 @@ Corrigé au passage : si tu quittais le jeu dans une map, le temps entre la fin 
 
 ## Risques
 - L'affichage attend la fin de la première lecture. Si elle échouait, l'overlay s'affiche quand même et dit que le journal est introuvable.
-- La zone, les persos et les maps trouvés sont les mêmes qu'avant sur 11 journaux inventés, de 0,05 à 45 Mo (seule différence : la correction du temps de map). Un vrai journal peut contenir des lignes que je n'ai pas imaginées.
+- La zone, les persos et les maps trouvés sont les mêmes qu'avant sur 11 journaux inventés, de 0,05 à 45 Mo (seule différence : la correction du temps de map, car les lignes vides ou sans date sont maintenant ignorées). Un vrai journal peut contenir des lignes que je n'ai pas imaginées.
 
 ## Pas testé en jeu
 Aucun vrai `Client.txt` n'a été lu. À essayer : lancer l'overlay, vérifier le perso, le niveau et la zone, puis changer de zone.

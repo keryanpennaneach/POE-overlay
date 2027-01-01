@@ -649,9 +649,8 @@ function pin(second, auto) {
 let pos = 0;
 function parse(lines, S = state) {   // S : un brouillon pendant la relecture du journal, pour ne pas afficher les anciennes zones
   for (const line of lines) {
-    if (!line) continue;   // une ligne vide compterait comme « maintenant » et rallongerait la dernière map
     let m;
-    const tm = line.match(/^(\d{4})\/(\d\d)\/(\d\d) (\d\d:\d\d:\d\d)/); const ts = tm ? Date.parse(`${tm[1]}-${tm[2]}-${tm[3]}T${tm[4]}`) : Date.now();
+    const tm = line.match(/^(\d{4})\/(\d\d)\/(\d\d) (\d\d:\d\d:\d\d)/); if (!tm) continue; const ts = Date.parse(`${tm[1]}-${tm[2]}-${tm[3]}T${tm[4]}`);   // sans date, une ligne compterait comme « maintenant » et rallongerait la map
     track(line, ts, S);
     if ((m = line.match(/Generating level (\d+) area "([^"]+)"/))) { S.areaLevel = +m[1]; S.areaId = m[2]; }
     else if ((m = line.match(/\] : You have entered (.+?)\.\s*$/))) S.zone = m[1].trim();
@@ -1132,7 +1131,7 @@ function readLog(initial) {
   try {
     const st = fs.statSync(cfg.logPath);
     state.logOk = true;
-    if (st.size < pos || (!pos && st.size)) initial = true;
+    if (st.size < pos || (pos <= 0 && st.size)) initial = true;
     if (initial) { readAll(st.size); return; }
     if (st.size > pos) {
       const fd = fs.openSync(cfg.logPath, 'r');
@@ -1152,9 +1151,9 @@ function readLog(initial) {
 function logFail(tell) { logJob++; logBusy = false; logDone = true; const was = state.logOk; state.logOk = false; if (was || tell) send(); }
 // journal entier (40 derniers Mo au plus), par morceaux : entre deux, l'overlay répond
 async function readAll(size) {
-  const job = ++logJob, rest = () => new Promise(setImmediate), t0 = Date.now(); logBusy = true; let fh = null;
+  const job = ++logJob, rest = () => new Promise(setImmediate), t0 = Date.now(), man = cfg.manual; logBusy = true; let fh = null;
   try {
-    const C = new LogChars(cfg.manual), S = { ...state }, parts = []; let at = Math.max(0, size - 40 * 1024 * 1024), tail = Buffer.alloc(0);
+    const C = new LogChars(man), S = { ...state }, parts = []; let at = Math.max(0, size - 40 * 1024 * 1024), tail = Buffer.alloc(0);
     fh = await fs.promises.open(cfg.logPath, 'r');
     while (at < size) {
       const buf = Buffer.alloc(Math.min(262144, size - at)), { bytesRead } = await fh.read(buf, 0, buf.length, at); if (job !== logJob) return; if (!bytesRead) break; at += bytesRead;
@@ -1164,11 +1163,12 @@ async function readAll(size) {
     }
     C.scanned();
     for (const text of parts) { const L = text.split(/\r?\n/); filtStart(text); parse(L, S); for (const l of L) C.line(l); await rest(); if (job !== logJob) return; }
+    if (cfg.manual !== man) return readAll(size);   // perso choisi à la main pendant la lecture
     LC = C; logRest = tail; pos = at; for (const k of ['zone', 'areaLevel', 'areaId', 'inMap']) state[k] = S[k];
     logBusy = false; logDone = true; syncChar();
     dbg('journal relu en ' + (Date.now() - t0) + ' ms : ' + (state.charName || '?') + ' niv ' + state.charLevel + ', ' + state.alloc + ' points, derniers : ' + (state.passives || []).slice(-4).join(', '));
     send();
-  } catch (e) { if (job === logJob) { dbg('journal illisible : ' + e.message); logFail(true); } }
+  } catch (e) { if (job === logJob) { if (pos >= 0) dbg('journal illisible : ' + e.message); logFail(pos >= 0); pos = -1; } }
   finally { if (fh) fh.close().catch(() => {}); }
 }
 
