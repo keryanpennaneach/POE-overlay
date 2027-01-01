@@ -1,6 +1,6 @@
 // Recherche de prix : du texte copié d'un objet à une recherche du site trade officiel (aucun appel réseau ici)
 const PF = require(require('path').join(__dirname, 'app', 'profil.js'));
-const ECH = require(require('path').join(__dirname, 'app', 'echange.js'));
+const ECH = require(require('path').join(__dirname, 'app', 'echange.js')), BRUT = require(require('path').join(__dirname, 'app', 'brut.js'));
 const CAT = { Talismans: 'weapon.talisman', Bows: 'weapon.bow', Crossbows: 'weapon.crossbow', Spears: 'weapon.spear', Flails: 'weapon.flail', Quarterstaves: 'weapon.warstaff', Staves: 'weapon.staff', Wands: 'weapon.wand', Sceptres: 'weapon.sceptre', Claws: 'weapon.claw', Daggers: 'weapon.dagger',
   'One Hand Swords': 'weapon.onesword', 'Two Hand Swords': 'weapon.twosword', 'One Hand Axes': 'weapon.oneaxe', 'Two Hand Axes': 'weapon.twoaxe', 'One Hand Maces': 'weapon.onemace', 'Two Hand Maces': 'weapon.twomace',
   Quivers: 'armour.quiver', Shields: 'armour.shield', Bucklers: 'armour.buckler', Foci: 'armour.focus', Helmets: 'armour.helmet', 'Body Armours': 'armour.chest', Gloves: 'armour.gloves', Boots: 'armour.boots', Amulets: 'accessory.amulet', Rings: 'accessory.ring', Belts: 'accessory.belt', Jewels: 'jewel' };
@@ -41,7 +41,11 @@ function without(text, out, all) {
 }
 // le texte de l'objet sans ce que donnent ses sockets
 const bare = text => String(text || '').split('\n').filter(l => !/\(rune\)\s*$/i.test(l)).join('\n');
-function build(text, map, cats) {
+// dégâts et défenses demandés, à vérifier en brut sur chaque annonce (le site y ajoute la qualité et les runes)
+function need(o) { const e = (((o.query || {}).filters || {}).equipment_filters || {}).filters || {}, r = {}; for (const k of ['dps', 'pdps', 'edps', 'ar', 'ev', 'es']) if (e[k] && e[k].min) r[k] = e[k].min; return Object.keys(r).length ? r : null; }
+function fits(text, N) { const t = BRUT.raw(text), D = weaponDps(t) || { phys: 0, elem: 0, all: 0 }, V = { dps: D.all, pdps: D.phys, edps: D.elem, ar: num(t, /^Armour: ([\d,]+)/m), ev: num(t, /^Evasion Rating: ([\d,]+)/m), es: num(t, /^Energy Shield: ([\d,]+)/m) }; return Object.keys(N).every(k => V[k] >= N[k] * 0.995); }
+function build(text0, map, cats) {
+  const text = BRUT.raw(text0);   // ni qualité ni sockets dans la recherche
   const L = text.split(/\r?\n/).map(l => l.trim()), cls = (L.find(l => /^Item Class:/.test(l)) || '').slice(11).trim(), rar = (text.match(/^Rarity: (\w+)/m) || [])[1] || '';
   const head = []; for (const l of L) { if (/^-{4,}/.test(l)) break; if (l && !/^(Item Class|Rarity):/.test(l)) head.push(l); }
   const name = head[0] || '', base = (rar === 'Magic' ? '' : head[1] || head[0] || '').replace(/^(Superior|Exceptional) /, ''), q = { status: { option: 'securable' }, filters: {} }, out = { query: q, sort: { price: 'asc' } };
@@ -57,7 +61,6 @@ function build(text, map, cats) {
   const eq = {}, show = [];
   if (dps && dps.all) { const k = dps.phys >= dps.all * 0.75 ? 'pdps' : dps.elem >= dps.all * 0.75 ? 'edps' : 'dps', v = { pdps: dps.phys, edps: dps.elem, dps: dps.all }[k]; eq[k] = { min: Math.floor(v * 0.9) }; show.push(`${Math.round(v)} dégâts/s`); }
   if (ARMOUR.test(CAT[cls])) for (const [k, re] of [['ar', /^Armour: ([\d,]+)/m], ['ev', /^Evasion Rating: ([\d,]+)/m], ['es', /^Energy Shield: ([\d,]+)/m]]) { const v = EX.noRune.def[k]; if (v) eq[k] = { min: lo(v) }; }
-  if (EX.sockets) eq.rune_sockets = { min: EX.sockets };
   if (Object.keys(eq).length) q.filters.equipment_filters = { filters: eq };
   const on = [], off = [], must = []; let frac = false, kind = null, res = 0, nres = 0; const rl = [];
   const local = wp || ARMOUR.test(CAT[cls]);
@@ -82,13 +85,13 @@ function build(text, map, cats) {
   if (!on.length && !(dps && dps.all)) on.push(...off.splice(0));
   q.stats = []; if (on.length) q.stats.push({ type: 'count', filters: on, value: { min: on.length > 2 ? on.length - 1 : on.length } });
   q.stats.push({ type: 'and', filters: must });
-  return { q: out, used: on.length + must.length + Object.keys(eq).length, off, forge: must.length > 0, rune: EX.runes.length > 0 };
+  return { q: out, used: on.length + must.length + Object.keys(eq).length, off, forge: must.length > 0, rune: text !== text0 };
 }
 // même recherche, un peu plus large, quand rien ne ressemble assez
 function loosen(o) {
-  const q = JSON.parse(JSON.stringify(o)), A = q.query.stats.find(x => x.type === 'and'), E = ((q.query.filters || {}).equipment_filters || {}).filters || {};
-  // d'abord sans la ligne de forge ni le nombre de sockets, rares sur le marché
-  if ((A && A.filters.some(f => !f.disabled)) || E.rune_sockets) { if (A) A.filters.forEach(f => { f.disabled = true; }); delete E.rune_sockets; if (q.query.filters.equipment_filters && !Object.keys(E).length) delete q.query.filters.equipment_filters; return q; }
+  const q = JSON.parse(JSON.stringify(o)), A = q.query.stats.find(x => x.type === 'and');
+  // d'abord sans la ligne de forge, rare sur le marché
+  if (A && A.filters.some(f => !f.disabled)) { A.filters.forEach(f => { f.disabled = true; }); return q; }
   const g = q.query.stats.find(x => x.type === 'count'), e = ((q.query.filters || {}).equipment_filters || {}).filters || {}; let ok = false;
   if (g && g.value.min > 1) { g.value.min = Math.max(1, Math.floor(g.filters.length * 0.6)); ok = true; }
   for (const k in e) { e[k].min = Math.floor(e[k].min * 0.85); ok = true; }
@@ -126,6 +129,7 @@ const famOf = (slot, P) => { const c = catOf(slot, P) || ''; return slot === 'bo
 // C.ech (echange.js) : ce que la pièce portée donne et que la nouvelle doit garder
 const KMAX = [5, 4, 3];
 function upgrade(slot, text, C, map, cats) {
+  text = text && BRUT.raw(text);
   const E = C.ech, K = E ? E.keep.filter(x => map[ECH.SITE[x.k]]) : [], min = (id, v) => ({ id, value: { min: Math.ceil(v) } });
   const slim = C.slim || 0;
   const P = C.prof || {}, cls = slot === 'arme' ? P.arme : slot === 'carquois' ? P.off : '', SLC = catOf(slot, P); if (!SLC) return { err: cls === 'none' ? 'rien' : 'choix' };
@@ -171,4 +175,4 @@ function upgrade(slot, text, C, map, cats) {
 }
 // objets dont s'occupe ce fichier ; tous les autres passent par marche.js
 const known = text => { const c = ((/^Item Class: (.+)$/m.exec(text) || [])[1] || '').trim(), r = (/^Rarity: (\w+)/m.exec(text) || [])[1] || ''; return r === 'Unique' || !!CAT[c] || /Gems?$/.test(c) && !/Uncut/.test(text); };
-module.exports = { known, extras, bare, build, loosen, url, weaponDps, upgrade, pick, catOf, famOf };
+module.exports = { known, extras, bare, need, fits, build, loosen, url, weaponDps, upgrade, pick, catOf, famOf };
