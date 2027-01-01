@@ -545,7 +545,7 @@ function curPrices() { if (!prices.ok) return null; const o = {}; for (const n o
 let craftCur = null, craftCurAt = 0;
 function getCraftCur() { if (!prices.ok) return null; if (craftCurAt === prices.at && craftCur) return craftCur; const o = {}; for (const [k, v] of Object.entries(prices.byName)) if (/orb|essence|omen|scrap|whetstone|etcher|alloy|jawbone|collarbone| rib$| iron$| hide$| gold$|sanguar|bloodvial|verisium|catalyst|infuser|rune|soul core|idol|hinekora|prism$|mirror of|shard$|scroll of/.test(k)) o[k] = v * prices.exalted; craftCur = o; craftCurAt = prices.at; return o; }
 let sigA = '', sigB = '', sigAt = 0, sends = 0;
-function send(quiet) { const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: weapOf(cfg.curChar), craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, squire: cfg.squire || {}, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null };
+function send(quiet) { if (!logDone) return; const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: weapOf(cfg.curChar), craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, squire: cfg.squire || {}, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null };
   const B = JSON.stringify(P), A = JSON.stringify({ ...P, maps: P.maps.map(({ last, ...r }) => r), chars: P.chars && P.chars.map(({ last, ms, actMs, ...r }) => r) });
   if (quiet === 'log' && A === sigA && (B === sigB || Date.now() - sigAt < 10000)) return; sigA = A; sigB = B; sigAt = Date.now(); sends++;
   if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
@@ -647,14 +647,15 @@ function pin(second, auto) {
 
 // ---- Lecture du Client.txt ----
 let pos = 0;
-function parse(text) {
-  for (const line of text.split(/\r?\n/)) {
+function parse(lines, S = state) {   // S : un brouillon pendant la relecture du journal, pour ne pas afficher les anciennes zones
+  for (const line of lines) {
+    if (!line) continue;   // une ligne vide compterait comme « maintenant » et rallongerait la dernière map
     let m;
     const tm = line.match(/^(\d{4})\/(\d\d)\/(\d\d) (\d\d:\d\d:\d\d)/); const ts = tm ? Date.parse(`${tm[1]}-${tm[2]}-${tm[3]}T${tm[4]}`) : Date.now();
-    track(line, ts);
-    if ((m = line.match(/Generating level (\d+) area "([^"]+)"/))) { state.areaLevel = +m[1]; state.areaId = m[2]; }
-    else if ((m = line.match(/\] : You have entered (.+?)\.\s*$/))) state.zone = m[1].trim();
-    else if ((m = line.match(/\[SCENE\] Set Source \[(.+?)\]/)) && !/^\(null\)$|^\(unknown\)$|^Act \d+$/i.test(m[1])) state.zone = m[1].trim();
+    track(line, ts, S);
+    if ((m = line.match(/Generating level (\d+) area "([^"]+)"/))) { S.areaLevel = +m[1]; S.areaId = m[2]; }
+    else if ((m = line.match(/\] : You have entered (.+?)\.\s*$/))) S.zone = m[1].trim();
+    else if ((m = line.match(/\[SCENE\] Set Source \[(.+?)\]/)) && !/^\(null\)$|^\(unknown\)$|^Act \d+$/i.test(m[1])) S.zone = m[1].trim();
 
 
 
@@ -662,7 +663,7 @@ function parse(text) {
 }
 // Suivi : rythme des niveaux, morts, maps (durée + valeur du loot vérifié avec 3 / Ctrl+D)
 let curMap = null;
-function track(line, ts) {
+function track(line, ts, S) {
   let m;
   cfg.maps = cfg.maps || {};
 
@@ -670,11 +671,11 @@ function track(line, ts) {
     if (/^Map/.test(m[2])) {
       const k = m[2] + '|' + m[3];
       if (!cfg.maps[k]) { cfg.maps[k] = { id: m[2], name: '', lvl: +m[1], who: state.charName || '', start: ts, last: ts, loot: 0, seen: [] }; dirty = true; }
-      curMap = k; state.inMap = true;
-    } else state.inMap = false;
+      curMap = k; S.inMap = true;
+    } else S.inMap = false;
   }
 
-  if (state.inMap && curMap && cfg.maps[curMap]) { const r = cfg.maps[curMap]; r.last = Math.max(r.last, ts); if (!r.name && (m = line.match(/\[SCENE\] Set Source \[(.+?)\]/)) && !/^\(/.test(m[1])) r.name = m[1]; }
+  if (S.inMap && curMap && cfg.maps[curMap]) { const r = cfg.maps[curMap]; r.last = Math.max(r.last, ts); if (!r.name && (m = line.match(/\[SCENE\] Set Source \[(.+?)\]/)) && !/^\(/.test(m[1])) r.name = m[1]; }
 }
 let dirty = false;
 setInterval(() => { if (dirty) { dirty = false; const ks = Object.keys(cfg.maps || {}); if (ks.length > 300) ks.sort((a, b) => cfg.maps[a].start - cfg.maps[b].start).slice(0, ks.length - 300).forEach(k => delete cfg.maps[k]); save(); } }, 5000);
@@ -1125,28 +1126,50 @@ function snapPob(b, main) {
   cfg.hist = cfg.hist || {}; const H = cfg.hist[n] = cfg.hist[n] || {}; H[state.charLevel || 1] = [Math.round(b.CombinedDPS || 0), Math.round(b.Life || 0), Math.round(b.TotalEHP || 0)];
   dirty = true;
 }
+let logJob = 0, logBusy = false, logDone = false;   // logDone : premier journal lu, la fenêtre peut s'afficher
 function readLog(initial) {
+  if (logBusy && !initial) return;
   try {
     const st = fs.statSync(cfg.logPath);
     state.logOk = true;
-    if (st.size < pos) initial = true;
-    if (initial) pos = Math.max(0, st.size - 40 * 1024 * 1024);
+    if (st.size < pos || (!pos && st.size)) initial = true;
+    if (initial) { readAll(st.size); return; }
     if (st.size > pos) {
       const fd = fs.openSync(cfg.logPath, 'r');
       const buf = Buffer.alloc(st.size - pos);
       fs.readSync(fd, buf, 0, buf.length, pos);
       fs.closeSync(fd);
       pos = st.size;
-      if (initial) { LC = new LogChars(cfg.manual); logRest = Buffer.alloc(0); }
       // on ne traite que des lignes complètes : la fin coupée attend la lecture suivante
       const all = Buffer.concat([logRest, buf]), cut = all.lastIndexOf(10) + 1; logRest = all.subarray(cut);
-      const text = all.subarray(0, cut).toString('utf8');
-      filtStart(text); parse(text); if (initial) LC.load(text); else for (const l of text.split(/\r?\n/)) LC.line(l);
+      const text = all.subarray(0, cut).toString('utf8'), L = text.split(/\r?\n/);
+      filtStart(text); parse(L); for (const l of L) LC.line(l);
       syncChar();
-      if (initial) dbg('journal relu : ' + (state.charName || '?') + ' niv ' + state.charLevel + ', ' + state.alloc + ' points, derniers : ' + (state.passives || []).slice(-4).join(', '));
-      send(initial ? '' : 'log');
+      send('log');
     }
-  } catch (e) { if (state.logOk) { state.logOk = false; send(); } state.logOk = false; }
+  } catch (e) { logFail(initial); }
+}
+function logFail(tell) { logJob++; logBusy = false; logDone = true; const was = state.logOk; state.logOk = false; if (was || tell) send(); }
+// journal entier (40 derniers Mo au plus), par morceaux : entre deux, l'overlay répond
+async function readAll(size) {
+  const job = ++logJob, rest = () => new Promise(setImmediate), t0 = Date.now(); logBusy = true; let fh = null;
+  try {
+    const C = new LogChars(cfg.manual), S = { ...state }, parts = []; let at = Math.max(0, size - 40 * 1024 * 1024), tail = Buffer.alloc(0);
+    fh = await fs.promises.open(cfg.logPath, 'r');
+    while (at < size) {
+      const buf = Buffer.alloc(Math.min(262144, size - at)), { bytesRead } = await fh.read(buf, 0, buf.length, at); if (job !== logJob) return; if (!bytesRead) break; at += bytesRead;
+      const all = Buffer.concat([tail, buf.subarray(0, bytesRead)]), cut = all.lastIndexOf(10) + 1; tail = all.subarray(cut); if (!cut) continue;
+      const text = all.subarray(0, cut).toString('utf8'); parts.push(text); C.scan(text.split(/\r?\n/));
+      await rest(); if (job !== logJob) return;
+    }
+    C.scanned();
+    for (const text of parts) { const L = text.split(/\r?\n/); filtStart(text); parse(L, S); for (const l of L) C.line(l); await rest(); if (job !== logJob) return; }
+    LC = C; logRest = tail; pos = at; for (const k of ['zone', 'areaLevel', 'areaId', 'inMap']) state[k] = S[k];
+    logBusy = false; logDone = true; syncChar();
+    dbg('journal relu en ' + (Date.now() - t0) + ' ms : ' + (state.charName || '?') + ' niv ' + state.charLevel + ', ' + state.alloc + ' points, derniers : ' + (state.passives || []).slice(-4).join(', '));
+    send();
+  } catch (e) { if (job === logJob) { dbg('journal illisible : ' + e.message); logFail(true); } }
+  finally { if (fh) fh.close().catch(() => {}); }
 }
 
 let altDown = false, ctrlDown = false, priceOnly = 0, numMode = null;
@@ -1291,7 +1314,7 @@ app.whenReady().then(() => {
   win.setIgnoreMouseEvents(true, { forward: true });
   win.on('moved', keepB); win.on('resized', keepB);
   let firstLoad = true;
-  win.webContents.on('did-finish-load', () => { bsend({}); readLog(true); send(); if (firstLoad) { firstLoad = false; const rp = (process.argv.find(a => /^--reprise=/.test(a)) || '').slice(10); if (rp ? rp !== 'jeu' : cfg.startMode !== 'game') setTimeout(() => setAppMode(true, rp === 'calme'), 300); } });
+  win.webContents.on('did-finish-load', () => { bsend({}); if (firstLoad) readLog(true); else send(); if (firstLoad) { firstLoad = false; const rp = (process.argv.find(a => /^--reprise=/.test(a)) || '').slice(10); if (rp ? rp !== 'jeu' : cfg.startMode !== 'game') setTimeout(() => setAppMode(true, rp === 'calme'), 300); } });
   peek = new BrowserWindow({ width: 380, height: 560, show: false, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, resizable: false, focusable: false, hasShadow: false, title: 'Fiche objet', webPreferences: { backgroundThrottling: false, preload: path.join(BASE, 'preload.js'), contextIsolation: true } });
   peek.on('closed', () => { peek = null; });
   peek.setAlwaysOnTop(true, 'screen-saver'); peek.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
@@ -1308,9 +1331,9 @@ app.whenReady().then(() => {
 });
 
 ipcMain.on('set-step', (e, s) => { cfg.step = Math.max(0, Math.min(99, s | 0)); save(); send(); });
-setInterval(() => { if (!state.logOk) { const f = findLog(); if (f && f !== cfg.logPath) { cfg.logPath = f; save(); pos = 0; readLog(true); send(); } } }, 20000);
+setInterval(() => { if (!state.logOk) { const f = findLog(); if (f && f !== cfg.logPath) { cfg.logPath = f; save(); pos = 0; readLog(true); } } }, 20000);
 ipcMain.on('set-league', (e, n) => { cfg.league = String(n || '').trim().slice(0, 60); save(); priceTry = 0; refreshPrices(); send(); });
-ipcMain.on('set-log', (e, p) => { cfg.logPath = String(p || '').trim().replace(/^"|"$/g, ''); save(); pos = 0; readLog(true); send(); });
+ipcMain.on('set-log', (e, p) => { cfg.logPath = String(p || '').trim().replace(/^"|"$/g, ''); save(); pos = 0; readLog(true); });
 ipcMain.on('copy-text', (e, t) => { try { lastClip = String(t); clipboard.writeText(String(t)); } catch (err) {} });
 ipcMain.on('set-alpha', (e, a) => { cfg.alpha = { bg: Math.max(0, Math.min(1, +a.bg)), tx: Math.max(0.3, Math.min(1, +a.tx)) }; cfg.opacity = 1; if (win) win.setOpacity(1); save(); send(); });
 ipcMain.on('set-opacity', (e, o) => { cfg.opacity = Math.max(0.3, Math.min(1, +o || 0.9)); if (!wide) win.setOpacity(cfg.opacity); save(); });
