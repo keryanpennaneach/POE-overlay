@@ -1,0 +1,150 @@
+// Recherche de prix : du texte copié d'un objet à une recherche du site trade officiel (aucun appel réseau ici)
+const CAT = { Bows: 'weapon.bow', Crossbows: 'weapon.crossbow', Spears: 'weapon.spear', Flails: 'weapon.flail', Quarterstaves: 'weapon.warstaff', Staves: 'weapon.staff', Wands: 'weapon.wand', Sceptres: 'weapon.sceptre', Claws: 'weapon.claw', Daggers: 'weapon.dagger',
+  'One Hand Swords': 'weapon.onesword', 'Two Hand Swords': 'weapon.twosword', 'One Hand Axes': 'weapon.oneaxe', 'Two Hand Axes': 'weapon.twoaxe', 'One Hand Maces': 'weapon.onemace', 'Two Hand Maces': 'weapon.twomace',
+  Quivers: 'armour.quiver', Shields: 'armour.shield', Bucklers: 'armour.buckler', Foci: 'armour.focus', Helmets: 'armour.helmet', 'Body Armours': 'armour.chest', Gloves: 'armour.gloves', Boots: 'armour.boots', Amulets: 'accessory.amulet', Rings: 'accessory.ring', Belts: 'accessory.belt', Jewels: 'jewel' };
+const CASTER = /^(Wands|Staves|Sceptres)$/, ARMOUR = /^armour\.(?!quiver)/;
+// lignes déjà comptées dans les dégâts par seconde de l'arme, ou dans l'armure / évasion / bouclier de la pièce
+const IN_DPS = /^(adds # to # (physical|fire|cold|lightning|chaos) damage|#% increased (physical damage|attack speed|elemental damage with attacks))$/;
+const IN_DEF = /^(#% increased (armour|evasion rating|energy shield)( and (armour|evasion rating|energy shield)|, evasion and energy shield)*|# to (armour|evasion rating|maximum energy shield))$/;
+// lignes qui pèsent peu sur un prix : présentes dans la recherche, mais pas cochées
+const MINOR = /accuracy|attribute|to (strength|dexterity|intelligence)|requirements|light radius|thorns|stun|regenerat|flask|mana per|life per|gain # (life|mana)|recover|freeze|ignite|shock|bleed|poison|charm/;
+const ELEM = /^#% to (fire|cold|lightning) resistance$/, ALLR = /^#% to all elemental resistances$/;
+const num = (t, re) => { const m = re.exec(t); return m ? +m[1].replace(/,/g, '') : 0; };
+const lo = v => Math.max(1, Math.floor(v * 0.85));
+function weaponDps(text) {
+  let phys = 0, elem = 0; const aps = num(text, /^Attacks per Second: ([\d.]+)/m); if (!aps) return null;
+  for (const m of text.matchAll(/^(Physical|Elemental|Fire|Cold|Lightning|Chaos) Damage: (.+)$/gm)) for (const r of m[2].matchAll(/([\d,]+)-([\d,]+)/g)) { const v = (+r[1].replace(/,/g, '') + +r[2].replace(/,/g, '')) / 2 * aps; if (m[1] === 'Physical') phys += v; else elem += v; }
+  return { phys, elem, all: phys + elem };
+}
+// ce que l'objet doit à ses sockets (lignes « rune ») et à la forge (mod verrouillé « Fractured »)
+const plain = l => l.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '').replace(/\s*\((implicit|rune|crafted|desecrated|fractured|augmented)\)\s*$/i, '');
+function extras(text) {
+  const L = String(text || '').split(/\r?\n/).map(l => l.trim()), runes = [], forge = [], all = []; let k = '';
+  for (const l of L) {
+    if (/^\{/.test(l)) { k = /Fractured/.test(l) ? 'f' : 'm'; continue; } if (/^-{4,}/.test(l)) { k = ''; continue; }
+    if (/\(rune\)$/i.test(l)) { runes.push(plain(l)); all.push(plain(l)); } else if (k === 'f' || /\(fractured\)$/i.test(l)) { if (l) { forge.push(plain(l)); all.push(plain(l)); } } else if (k) all.push(plain(l));
+  }
+  const S = (/^Sockets: (.+)$/m.exec(text || '') || [])[1] || '', sockets = (S.match(/S/g) || []).length;
+  return { runes, forge, all, sockets, dps: weaponDps(text || ''), noRune: without(text || '', runes, all), noForge: without(text || '', forge, all) };
+}
+// stats affichées de l'objet, une fois certaines lignes retirées : dégâts/s et défenses
+function without(text, out, all) {
+  const W = weaponDps(text), inc = (ls, re) => ls.reduce((a, l) => { const m = /^([\d.]+)% increased (.+)$/.exec(l); return a + (m && re.test(m[2]) ? +m[1] : 0); }, 0), ratio = re => { const a = inc(all, re), o = inc(out, re); return (100 + a - o) / (100 + a); };
+  let R = null;
+  if (W) { const aps = num(text, /^Attacks per Second: ([\d.]+)/m), pi = 1 + (inc(all, /^Physical Damage$/) - inc(out, /^Physical Damage$/)) / 100; let p = W.phys * ratio(/^Physical Damage$/), e = W.elem;
+    for (const l of out) { const m = /^Adds ([\d.]+) to ([\d.]+) (\w+) Damage$/.exec(l); if (m) { const v = (+m[1] + +m[2]) / 2 * aps; if (m[3] === 'Physical') p -= v * pi; else e -= v; } }
+    const s = ratio(/^Attack Speed$/); p = Math.max(0, p * s); e = Math.max(0, e * s); R = { phys: p, elem: e, all: p + e }; }
+  const def = {}; for (const [k, nm, re] of [['ar', 'Armour', /^Armour: ([\d,]+)/m], ['ev', 'Evasion', /^Evasion Rating: ([\d,]+)/m], ['es', 'Energy Shield', /^Energy Shield: ([\d,]+)/m]]) { const v = num(text, re); if (!v) continue; const r = ratio(new RegExp(nm)); const fl = out.reduce((a, l) => { const m = /^\+([\d.]+) to (?:maximum )?(.+)$/.exec(l); return a + (m && m[2].startsWith(nm) ? +m[1] : 0); }, 0); def[k] = Math.max(0, v * r - fl); }
+  return { dps: R, def };
+}
+// le texte de l'objet sans ce que donnent ses sockets
+const bare = text => String(text || '').split('\n').filter(l => !/\(rune\)\s*$/i.test(l)).join('\n');
+function build(text, map, cats) {
+  const L = text.split(/\r?\n/).map(l => l.trim()), cls = (L.find(l => /^Item Class:/.test(l)) || '').slice(11).trim(), rar = (text.match(/^Rarity: (\w+)/m) || [])[1] || '';
+  const head = []; for (const l of L) { if (/^-{4,}/.test(l)) break; if (l && !/^(Item Class|Rarity):/.test(l)) head.push(l); }
+  const name = head[0] || '', base = (rar === 'Magic' ? '' : head[1] || head[0] || '').replace(/^(Superior|Exceptional) /, ''), q = { status: { option: 'securable' }, filters: {} }, out = { query: q, sort: { price: 'asc' } };
+  if (/^Unidentified$/m.test(text)) return { err: 'unid' };
+  if (/Gems?$/.test(cls) && !/^Uncut/.test(name)) { q.type = name; const l = num(text, /^(\d+) Levels? from Gem/m) || num(text, /^Level: (\d+)/m); if (/Skill/.test(cls) && l) q.filters.misc_filters = { filters: { gem_level: { min: l } } }; q.stats = [{ type: 'and', filters: [] }]; return { q: out, used: 1, lines: [] }; }
+  if (rar === 'Unique') { if (head.length < 2) return { err: 'unid' }; q.name = name; q.type = head[1]; q.stats = [{ type: 'and', filters: [] }]; return { q: out, used: 1, lines: [] }; }
+  let cat = CAT[cls]; if (cats && cat && !cats.includes(cat)) cat = null;
+  if (!CAT[cls] || !/^(Rare|Magic|Normal)$/.test(rar)) return { err: 'nostat' };
+  const wp = /^weapon/.test(CAT[cls]), EX = extras(text), dps = wp && !CASTER.test(cls) && EX.dps ? EX.noRune.dps : null;
+  if (rar === 'Normal') { q.type = base; const il = num(text, /^Item Level: (\d+)/m); q.filters.type_filters = { filters: { rarity: { option: 'normal' }, ...(il ? { ilvl: { min: il } } : {}) } }; q.stats = [{ type: 'and', filters: [] }]; return { q: out, used: 1, lines: [] }; }
+  if (cat) q.filters.type_filters = { filters: { category: { option: cat }, rarity: { option: 'nonunique' } } };
+  else if (base) q.type = base; else return { err: 'nostat' };
+  const eq = {}, show = [];
+  if (dps && dps.all) { const k = dps.phys >= dps.all * 0.75 ? 'pdps' : dps.elem >= dps.all * 0.75 ? 'edps' : 'dps', v = { pdps: dps.phys, edps: dps.elem, dps: dps.all }[k]; eq[k] = { min: Math.floor(v * 0.9) }; show.push(`${Math.round(v)} dégâts/s`); }
+  if (ARMOUR.test(CAT[cls])) for (const [k, re] of [['ar', /^Armour: ([\d,]+)/m], ['ev', /^Evasion Rating: ([\d,]+)/m], ['es', /^Energy Shield: ([\d,]+)/m]]) { const v = EX.noRune.def[k]; if (v) eq[k] = { min: lo(v) }; }
+  if (EX.sockets) eq.rune_sockets = { min: EX.sockets };
+  if (Object.keys(eq).length) q.filters.equipment_filters = { filters: eq };
+  const on = [], off = [], must = []; let frac = false, kind = null, res = 0, nres = 0; const rl = [];
+  const local = wp || ARMOUR.test(CAT[cls]);
+  for (const raw of L) {
+    if (/^\{/.test(raw)) { frac = /Fractured/.test(raw); kind = /Implicit/.test(raw) ? 'implicit' : /Modifier/.test(raw) ? 'explicit' : null; continue; }
+    if (/^-{4,}/.test(raw)) { kind = null; frac = false; continue; }
+    if (/\(rune\)$/i.test(raw)) { const t = plain(raw).replace(/\+?-?\d+(?:\.\d+)?/g, '#').toLowerCase(), i = (local && map['rune|' + t + ' (local)']) || map['rune|' + t], n = +((plain(raw).match(/\d+(?:\.\d+)?/) || [])[0] || 0); if (i) off.push({ id: i, value: n ? { min: lo(n) } : {} }); continue; }
+    if (!kind || !raw) continue;
+    const line = raw.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '').replace(/\s*\((implicit|rune|crafted|desecrated|fractured|augmented)\)\s*$/i, ''), ns = (line.match(/-?\d+(?:\.\d+)?/g) || []).map(Number), tpl = line.replace(/\+?-?\d+(?:\.\d+)?/g, '#').toLowerCase();
+    const id = (local && map[kind + '|' + tpl + ' (local)']) || map[kind + '|' + tpl] || map['desecrated|' + tpl]; if (!id) continue;
+    const v = ns.length > 1 && /# to #/.test(tpl) ? (ns[0] + ns[1]) / 2 : ns[0], f = { id, value: v > 0 ? { min: /^# to level/.test(tpl) ? v : lo(v) } : {} };
+    // ligne de forge : le site la range à part (« fractured »), on cherche la même
+    const fid = (frac || /\(fractured\)$/i.test(raw)) && ((local && map['fractured|' + tpl + ' (local)']) || map['fractured|' + tpl]); if (fid) { must.push({ ...f, id: fid }); continue; }
+    if (kind === 'implicit') { off.push(f); continue; }
+    if (ELEM.test(tpl) || ALLR.test(tpl)) { res += v * (ALLR.test(tpl) ? 3 : 1); nres++; rl.push(f); continue; }
+    const same = (dps && dps.all && (IN_DPS.test(tpl) || /critical hit chance$/.test(tpl))) || (ARMOUR.test(CAT[cls]) && IN_DEF.test(tpl));
+    (same || MINOR.test(tpl) ? off : on).push(f);
+  }
+  const PR = map['pseudo|#% total elemental resistance'] || map['pseudo|#% total to elemental resistance'];
+  if (nres > 1 && PR) { on.push({ id: PR, value: { min: lo(res) } }); off.push(...rl); } else on.push(...rl);
+  // rien d'important : on garde les petites lignes, sinon la recherche ne voudrait rien dire
+  if (!on.length && !(dps && dps.all)) on.push(...off.splice(0));
+  q.stats = []; if (on.length) q.stats.push({ type: 'count', filters: on, value: { min: on.length > 2 ? on.length - 1 : on.length } });
+  q.stats.push({ type: 'and', filters: must });
+  return { q: out, used: on.length + must.length + Object.keys(eq).length, off, forge: must.length > 0, rune: EX.runes.length > 0 };
+}
+// même recherche, un peu plus large, quand rien ne ressemble assez
+function loosen(o) {
+  const q = JSON.parse(JSON.stringify(o)), A = q.query.stats.find(x => x.type === 'and'), E = ((q.query.filters || {}).equipment_filters || {}).filters || {};
+  // d'abord sans la ligne de forge ni le nombre de sockets, rares sur le marché
+  if ((A && A.filters.some(f => !f.disabled)) || E.rune_sockets) { if (A) A.filters.forEach(f => { f.disabled = true; }); delete E.rune_sockets; if (q.query.filters.equipment_filters && !Object.keys(E).length) delete q.query.filters.equipment_filters; return q; }
+  const g = q.query.stats.find(x => x.type === 'count'), e = ((q.query.filters || {}).equipment_filters || {}).filters || {}; let ok = false;
+  if (g && g.value.min > 1) { g.value.min = Math.max(1, Math.floor(g.filters.length * 0.6)); ok = true; }
+  for (const k in e) { e[k].min = Math.floor(e[k].min * 0.85); ok = true; }
+  const f = q.query.filters.type_filters && q.query.filters.type_filters.filters; if (f && f.ilvl) { delete f.ilvl; ok = true; }
+  return ok ? q : null;
+}
+// adresse du site, recherche déjà remplie ; les petites lignes y sont, décochées. Windows refuse une adresse de plus de 2081 caractères.
+function url(league, o, off) {
+  const mk = n => { const q = JSON.parse(JSON.stringify(o)), a = q.query.stats.find(x => x.type === 'and'); if (a && n) a.filters.push(...off.slice(0, n).map(f => ({ ...f, disabled: true })));
+    return 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(league) + '?q=' + encodeURIComponent(JSON.stringify(q)).replace(/%3A/g, ':').replace(/%2C/g, ','); };
+  let n = (off || []).length, u = mk(n); while (u.length > 2000 && n > 0) u = mk(--n); return u;
+}
+// ---- Améliorer une pièce portée : ce que le perso peut porter à son niveau, un peu mieux que ce qu'il a ----
+const SCAT = { arme: 'weapon.bow', carquois: 'armour.quiver', casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
+// stats utiles par emplacement, de la plus importante à la moins importante (3 au plus par recherche : limite du site sans compte)
+const WANT = { carquois: ['proj', 'as', 'cold', 'light', 'phys', 'fire', 'crit'], gants: ['life', 'res', 'cold', 'light', 'phys', 'fire', 'as'], anneau: ['life', 'res', 'cold', 'light', 'phys', 'fire'], amulette: ['proj', 'life', 'res', 'spirit'], casque: ['life', 'res', 'chaos'], torse: ['life', 'res', 'chaos'], bottes: ['life', 'res', 'chaos'], ceinture: ['life', 'res', 'chaos'] };
+const DMG = /^(proj|as|cold|light|phys|fire|crit)$/;
+const STAT = {
+  life: ['pseudo|# total maximum life', /^\+?([\d.]+) to maximum Life$/i, 1], chaos: ['pseudo|#% total to chaos resistance', /^\+?([\d.]+)% to Chaos Resistance$/i, 0.4],
+  res: ['pseudo|#% total elemental resistance', /^\+?([\d.]+)% to (?:(Fire|Cold|Lightning) Resistance|(all) Elemental Resistances|(?:Fire|Cold|Lightning) and (?:Fire|Cold|Lightning) (Resistances))$/i, 0.8],
+  proj: ['explicit|# to level of all projectile skills', /^\+?([\d.]+) to Level of all Projectile Skills$/i, 30], as: ['explicit|#% increased attack speed', /^([\d.]+)% increased Attack Speed$/i, 3], crit: ['explicit|#% increased critical hit chance for attacks', /^([\d.]+)% increased Critical Hit Chance for Attacks$/i, 1],
+  spirit: ['explicit|# to spirit', /^\+?([\d.]+) to Spirit$/i, 1.5],
+};
+for (const [k, n] of [['cold', 'Cold'], ['light', 'Lightning'], ['phys', 'Physical'], ['fire', 'Fire']]) STAT[k] = ['explicit|adds # to # ' + n.toLowerCase() + ' damage to attacks', new RegExp('^Adds ([\\d.]+) to ([\\d.]+) ' + n + ' damage to Attacks$', 'i'), 0];
+function wornStats(text) {
+  const o = {}; for (const raw of String(text || '').split(/\r?\n/)) { const l = plain(raw.trim()); for (const k in STAT) { const m = STAT[k][1].exec(l); if (!m) continue; o[k] = (o[k] || 0) + (STAT[k][0].includes('# to # ') ? (+m[1] + +m[2]) / 2 : k === 'res' ? +m[1] * (m[3] ? 3 : m[4] ? 2 : 1) : +m[1]); }
+    const s = /^([\d.]+)% increased Movement Speed$/i.exec(l); if (s) o.ms = (o.ms || 0) + +s[1]; }
+  return o;
+}
+// C : { lv, attr (valeurs du perso, ou null), ref (bonne arme portable, dégâts/s), dmg (le build connaît ses dégâts), hit (dégâts moyens d'un coup d'arme) }
+// → plusieurs recherches, de la plus exigeante à la plus large ; toutes portables et au-dessus de la pièce portée
+// C.slim : 0 à 2, recherche de plus en plus courte quand le site la trouve trop complexe (limite sans compte)
+function upgrade(slot, text, C, map, cats) {
+  const slim = C.slim || 0;
+  const cls = ((/^Item Class: (.+)$/m.exec(text || '') || [])[1] || '').trim(), SLC = slot === 'carquois' || slot === 'arme' ? CAT[cls] || SCAT[slot] : SCAT[slot]; if (!SLC) return { err: 'nostat' };
+  const lv = Math.max(1, C.lv || 1), W = wornStats(text), EX = text ? extras(text) : null, req = { lvl: { max: lv } };
+  // attributs : seulement là où les bases en demandent, et les plus bas du perso, les seuls qui bloquent vraiment
+  const armour = ARMOUR.test(SLC), low = C.attr ? [['S', 'str'], ['D', 'dex'], ['I', 'int']].filter(([k]) => C.attr[k] != null && C.attr[k] < 2 * lv + 10).sort((a, b) => C.attr[a[0]] - C.attr[b[0]]) : [];
+  for (const [k, n] of slot === 'arme' ? low : armour ? low.slice(0, 2 - slim) : []) req[n] = { max: Math.max(0, Math.floor(C.attr[k])) };
+  const mk = (eq, stats) => { const q = { status: { option: 'securable' }, filters: { req_filters: { filters: JSON.parse(JSON.stringify(req)) } }, stats }; if (!cats || cats.includes(SLC)) q.filters.type_filters = { filters: { category: { option: SLC }, ...(slim < 1 && !armour ? { rarity: { option: 'nonunique' } } : {}) } }; if (Object.keys(eq).length) q.filters.equipment_filters = { filters: eq }; return { query: q, sort: { price: 'asc' } }; };
+  const none = [{ type: 'and', filters: [] }];
+  if (cats && !cats.includes(SLC)) return { err: 'nostat' };
+  if (slot === 'arme' && !CASTER.test(cls)) {
+    const have = EX && EX.dps ? EX.dps.all : 0, a = Math.ceil(Math.max(have * 1.1, (C.ref || 0) * 0.6)), b = Math.ceil(have * 1.03);
+    const V = [...new Set([a, Math.ceil((a + b) / 2), b])].filter(v => v > 0);
+    return { lv, have, qs: (V.length ? V : [0]).map(v => ({ q: mk(v ? { dps: { min: v } } : {}, none), txt: v ? 'dès ' + v + ' dégâts/s' : '' })) };
+  }
+  let L = (WANT[slot.replace(/\d$/, '')] || ['life', 'res', 'chaos']).filter(k => map[STAT[k][0]] && (C.dmg || W[k] || !DMG.test(k)));
+  const w = k => STAT[k][2] || Math.max(1, Math.min(20, 300 / (C.hit || 60)));
+  // d'abord les stats que la pièce a déjà : sinon on ne saurait pas si l'annonce est meilleure
+  L = [...L.filter(k => W[k]).sort((a, b) => W[b] * w(b) - W[a] * w(a)), ...L.filter(k => !W[k])].slice(0, armour || slim > 1 ? 2 : 3); if (!L.length) return { err: 'nostat' };
+  const have = L.reduce((a, k) => a + (W[k] || 0) * w(k), 0), base = (lv + 0.8 * (8 + 0.4 * lv)) * 0.9, V = [Math.max(have * 1.15, base), Math.max(have * 1.08, base * 0.6), have * 1.03 || 1];
+  const def = {}; if (EX && armour && slim > 1) { const d = Object.entries(EX.noRune.def).sort((a, b) => b[1] - a[1])[0]; if (d) def[d[0]] = { min: Math.floor(d[1] * 0.7) }; }
+  // bottes : jamais plus lentes que les tiennes, avec plus de vie et de résistances (des minimums simples, moins chers pour le site)
+  if (slot === 'bottes') {
+    const ids = { ms: map['pseudo|#% increased movement speed'], life: map[STAT.life[0]], res: map[STAT.res[0]] }, M = [{ ms: W.ms || 10, life: Math.max((W.life || 0) * 1.1, lv * 0.5), res: Math.max((W.res || 0) * 1.1, 8 + lv * 0.3) }, { ms: W.ms || 10, life: (W.life || 0) + 1, res: (W.res || 0) + 1 }];
+    return { lv, have, qs: M.map(m => ({ q: mk({}, [{ type: 'and', filters: Object.keys(m).filter(k => ids[k]).map(k => ({ id: ids[k], value: { min: Math.ceil(m[k]) } })) }]), txt: '' })) };
+  }
+  return { lv, have, qs: V.map((v, i) => ({ q: mk(i ? {} : def, [{ type: 'weight', filters: L.map(k => ({ id: map[STAT[k][0]], value: { weight: Math.round(w(k) * 10) / 10 } })), value: { min: Math.ceil(v) } }]), txt: '' })) };
+}
+module.exports = { extras, bare, build, loosen, url, weaponDps, upgrade };

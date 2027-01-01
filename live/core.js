@@ -1,0 +1,1164 @@
+// Overlay de campagne PoE 2 - Ice Shot Deadeye
+const { app, BrowserWindow, globalShortcut, ipcMain, screen, clipboard, net, shell, dialog, session } = require('electron');
+const fs = require('fs');
+const path = require('path');
+const BASE = global.OV_BASE || __dirname;
+const { LogChars } = require(path.join(BASE, 'logchars.js'));
+const PC = require(path.join(BASE, 'pobcode.js'));
+const TC = require(path.join(BASE, 'tradecheck.js'));
+const BF = require(path.join(BASE, 'buildfile.js'));
+const OV_ROOT = global.OV_ROOT || require('path').join(require('electron').app.getPath('documents'), 'Overlay Deadeye');
+// ---- une seule instance : si un ancien overlay est figé, on le ferme ----
+const PIDF = path.join(app.getPath('userData'), 'overlay.pid');
+if (!app.requestSingleInstanceLock()) {
+  let n = 0;
+  const t = setInterval(() => {
+    if (app.requestSingleInstanceLock()) { clearInterval(t); app.relaunch(); app.exit(0); return; }
+    if (++n === 8) { try { const old = +fs.readFileSync(PIDF, 'utf8'); if (old && old !== process.pid) process.kill(old); } catch (e) {} }
+    if (n > 30) { clearInterval(t); app.exit(0); }
+  }, 500);
+  return;
+}
+try { fs.writeFileSync(PIDF, String(process.pid)); } catch (e) {}
+
+const CFG = path.join(app.getPath('userData'), 'config.json');
+const DEFAULT_LOGS = [
+  'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt',
+  'C:\\Program Files\\Steam\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt',
+  'C:\\Program Files (x86)\\Grinding Gear Games\\Path of Exile 2\\logs\\Client.txt',
+  'D:\\SteamLibrary\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt',
+];
+let cfg = {
+  logPath: '', step: 0, x: null, y: null, w: 340, h: 380, opacity: 0.92,
+  keys: { toggle: 'F6', move: 'F8', tab: 'F9', pin: 'F10', pin2: 'Shift+F10' }, items: {}, gems: {}, baseAttr: null, done: {},
+};
+try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(CFG, 'utf8')), keys: { ...cfg.keys, ...(JSON.parse(fs.readFileSync(CFG, 'utf8')).keys || {}) } }; } catch (e) {}
+function save() { try { fs.mkdirSync(path.dirname(CFG), { recursive: true }); fs.writeFileSync(CFG, JSON.stringify(cfg, null, 2)); } catch (e) {} }
+// journal du jeu : bibliothèques Steam déclarées, puis dossiers habituels de chaque disque ; le plus récent gagne
+function findLog() {
+  const TAIL = ['logs', 'Client.txt'], G = 'Path of Exile 2', roots = new Set(DEFAULT_LOGS.map(p => p.replace(/\\logs\\Client\.txt$/, '')));
+  if (process.platform === 'win32') {
+    const steam = ['C:\\Program Files (x86)\\Steam'];
+    try { const o = require('child_process').execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'], { windowsHide: true, timeout: 3000 }).toString(); const m = /REG_SZ\s+(.+)/.exec(o); if (m) steam.unshift(path.normalize(m[1].trim())); } catch (e) {}
+    for (const s of steam) for (const l of steamLibs(s)) roots.add(path.join(l, 'steamapps', 'common', G));
+    for (const d of 'CDEFGHIJKLMNOPQRSTUVWXYZ') { const r = d + ':\\'; try { if (!fs.existsSync(r)) continue; } catch (e) { continue; }
+      for (const b of ['', 'Games', 'Jeux', 'Program Files', 'Program Files (x86)']) for (const s of ['SteamLibrary\\steamapps\\common', 'Steam\\steamapps\\common', 'Grinding Gear Games', 'Epic Games', '']) roots.add(path.join(r, b, s, G));
+    }
+  }
+  let best = '', at = 0;
+  for (const r of roots) { const f = path.join(r, ...TAIL); try { const t = fs.statSync(f).mtimeMs; if (t > at) { at = t; best = f; } } catch (e) {} }
+  return best;
+}
+function steamLibs(dir) { try { const t = fs.readFileSync(path.join(dir, 'steamapps', 'libraryfolders.vdf'), 'utf8'); return [dir, ...[...t.matchAll(/"path"\s+"([^"]+)"/g)].map(m => m[1].replace(/\\\\/g, '\\'))]; } catch (e) { return [dir]; } }
+if (!cfg.logPath || !fs.existsSync(cfg.logPath)) cfg.logPath = findLog() || cfg.logPath || DEFAULT_LOGS[0];
+
+let wide = false, normalB = null, appMode = false, appPrevB = null;
+let gameWin = null, appWin = null;   // win = la fenêtre du mode en cours (jeu ou appli)
+let win, moveMode = false, state = { zone: null, areaLevel: null, charLevel: null, logOk: false, alloc: 0, speakers: {} };
+
+let lastItem = null, lastClip = '';
+// ---- Prix poe.ninja (API publique d'économie, rafraîchie toutes les 30 min) ----
+const LEAGUE = () => cfg.league || 'Conquerors of Wraeclast';
+let prices = { byName: {}, chaos: 0, exalted: 0, at: 0, ok: false };
+const PGAP = 5 * 60000; let priceBusy = false, priceTry = 0, priceErr = false;   // 5 min au moins entre deux demandes
+const priceInfo = () => ({ at: prices.at, busy: priceBusy, err: priceErr, next: priceTry + PGAP });
+async function refreshPrices() {
+  if (priceBusy || Date.now() < priceTry + PGAP) return;
+  priceBusy = true; priceTry = Date.now(); send(); const was = prices.at;
+  try { await loadPrices(); } catch (e) {}
+  priceBusy = false; priceErr = prices.at === was; dbg('prix poe.ninja ' + (priceErr ? 'injoignables' : 'à jour')); send();
+}
+ipcMain.on('refresh-prices', () => refreshPrices());
+async function loadPrices() {
+  const L = encodeURIComponent(LEAGUE()).replace(/%20/g, '+');
+  const H = { 'User-Agent': 'OverlayDeadeye/1.0 (overlay perso)' };
+  const ex = ['Currency', 'Fragments', 'Runes', 'Essences', 'SoulCores', 'Expedition', 'UncutGems', 'Idols', 'LineageSupportGems', 'Verisium', 'Ritual', 'Delirium', 'Breach', 'Abyss'];
+  const st = ['UniqueWeapons', 'UniqueArmours', 'UniqueAccessories', 'UniqueFlasks', 'UniqueCharms', 'UniqueJewels', 'UniqueTablets', 'PrecursorTablets'];
+  const byName = {}; let chaos = 0, exalted = 0, n = 0;
+  for (const t of ex) {
+    try {
+      const j = await (await fetch(`https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${L}&type=${t}`, { headers: H })).json();
+      if (j.core?.rates) { chaos = j.core.rates.chaos || chaos; exalted = j.core.rates.exalted || exalted; }
+      const names = {}; (j.items || []).forEach(i => names[i.id] = i.name);
+      (j.lines || []).forEach(l => { if (names[l.id]) { byName[names[l.id].toLowerCase()] = l.primaryValue; n++; } });
+    } catch (e) {}
+  }
+  for (const t of st) {
+    try {
+      const j = await (await fetch(`https://poe.ninja/poe2/api/economy/stash/current/item/overview?league=${L}&type=${t}`, { headers: H })).json();
+      (j.lines || []).forEach(l => { const k = (l.name || '').toLowerCase(); if (!byName[k] || l.listingCount > 3) byName[k] = l.primaryValue; n++; });
+    } catch (e) {}
+  }
+  if (n) prices = { byName, chaos, exalted, at: Date.now(), ok: true };
+}
+// ---- Prix des objets rares : recherche d'objets semblables sur le trade officiel (trade2) ----
+const TRADE = 'https://www.pathofexile.com/api/trade2';
+const TH = { 'User-Agent': 'OverlayDeadeye/1.0 (overlay perso, usage manuel)', 'Content-Type': 'application/json', 'Accept': 'application/json' };
+let tradeStats = null, tradeBusyUntil = 0;
+const CUR = { exalted: 'exalted orb', divine: 'divine orb', chaos: 'chaos orb', regal: 'regal orb', alch: 'orb of alchemy', annul: 'orb of annulment', vaal: 'vaal orb', mirror: 'mirror of kalandra', chance: 'orb of chance', transmute: 'orb of transmutation', aug: 'orb of augmentation', 'greater-exalted-orb': 'greater exalted orb', 'perfect-exalted-orb': 'perfect exalted orb' };
+async function tfetch(url, opt) { const f = net && net.fetch ? net.fetch : fetch; const r = await f(url, { ...opt, headers: { ...TH, ...((opt || {}).headers || {}) } }); if (!r.ok) { let b = ''; try { b = (await r.text()).slice(0, 200); } catch (e) {} throw new Error('trade ' + r.status + ' ' + b); } return r.json(); }
+async function loadTradeStats() {
+  if (tradeStats) return tradeStats;
+  const f = path.join(app.getPath('userData'), 'trade-stats.json');
+  try { const c = JSON.parse(fs.readFileSync(f, 'utf8')); if (Date.now() - c.at < 7 * 86400000) return (tradeStats = c.map); } catch (e) {}
+  const j = await tfetch(TRADE + '/data/stats');
+  const map = {};
+  for (const g of j.result || []) for (const e of g.entries || []) { if (!/^(explicit|implicit|rune|desecrated|fractured|pseudo)\./.test(e.id)) continue; const k = g.id + '|' + e.text.toLowerCase().replace(/\+#/g, '#'); if (!map[k]) map[k] = e.id; }
+  try { fs.writeFileSync(f, JSON.stringify({ at: Date.now(), map })); } catch (e) {}
+  return (tradeStats = map);
+}
+const tradeCats = () => { try { const g = (tradeMeta.filters || []).flatMap(x => x.filters || []).find(f => f.id === 'category'); return g.option.options.map(o => o.id).filter(Boolean); } catch (e) { return null; } };
+// prix réel : annonces du site trade qui ressemblent à l'objet (une recherche par appui, jamais au survol)
+async function priceRare(it) {
+  if (Date.now() < tradeBusyUntil) return { kind: 'busy' };
+  tradeBusyUntil = Date.now() + 6000;
+  const B = TC.build(it.text, await loadTradeStats(), tradeCats());
+  if (B.err) return { kind: B.err };
+  const ask = q => tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
+  let q = B.q, loose = false, s = await ask(q);
+  let steps = 0;
+  while ((s.result || []).length < 3 && steps < 2) { const l = TC.loosen(q); if (!l) break; steps++; await new Promise(r => setTimeout(r, 1300)); const n = await ask(l); if (!(n.result || []).length) { q = l; continue; } s = n; q = l; loose = true; }
+  const forge = B.forge && (q.query.stats.find(x => x.type === 'and') || { filters: [] }).filters.some(f => !f.disabled);
+  const url = TC.url(LEAGUE(), q, B.off), ids = (s.result || []).slice(0, 10);
+  const ex = { forge, hadForge: B.forge, rune: B.rune };
+  if (!ids.length) return { kind: 'trade', n: 0, total: s.total || 0, used: B.used, url, ...ex };
+  const f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + s.id);
+  const L = (f.result || []).map(r => r && r.listing && r.listing.price).filter(Boolean).map(p => { const nm = CUR[p.currency] || p.currency; const d = prices.byName[nm]; return { p, ex: p.currency === 'exalted' ? p.amount : d != null ? p.amount * d * prices.exalted : null }; }), vals = L.map(x => x.ex).filter(v => v != null).sort((a, b) => a - b);
+  const med = vals.length ? vals[Math.floor((vals.length - 1) / 2)] : null;
+  // prix du marché = la première annonce du site, dans sa propre monnaie ; une annonce isolée est signalée, pas corrigée
+  const n2 = v => String(v >= 100 ? Math.round(v) : +v.toFixed(v >= 1 ? 1 : 2)).replace('.', ','), SH = { exalted: 'ex', divine: 'div', chaos: 'chaos' };
+  const lab = x => `${n2(x.p.amount)} ${SH[x.p.currency] || CUR[x.p.currency] || x.p.currency}`, one = L[0], two = L[1];
+  const mk = one ? { lbl: lab(one), ex: one.p.currency !== 'exalted' && one.ex != null ? n2(one.ex) + ' ex' : '', next: L.length > 2 && one.ex && two.ex >= one.ex * 2 ? lab(two) : '' } : null;
+  return { kind: 'trade', n: L.length, at: Date.now(), mk, total: s.total || 0, min: vals[0], med, used: B.used, loose, url, ...ex };
+}
+// lance la recherche pour l'objet affiché, et garde le résultat même si l'objet a été recalculé entre-temps
+function tradeFor(it) {
+  const put = r => { if (lastItem && lastItem.at === it.at) { lastItem = { ...lastItem, trade: r }; send(); } };
+  put({ kind: 'wait' });
+  return priceRare(it).then(r => { dbg('trade ' + JSON.stringify({ ...r, url: undefined })); put(r); }).catch(e => { dbg('trade erreur ' + e.message); put({ kind: 'err', err: e.message }); });
+}
+// ouvre le marché dans le navigateur, filtres déjà remplis ; la personne garde la main sur le site
+let openOnUp = false;
+async function openMarket(it) {
+  try { const B = TC.build(it.text, await loadTradeStats(), tradeCats()); if (B.err) { lastItem = { ...lastItem, trade: { kind: B.err } }; return send(); }
+    const u = (it.trade && it.trade.url) || TC.url(LEAGUE(), B.q, B.off); dbg('marché ouvert (' + u.length + ' car.)'); shell.openExternal(u); }
+  catch (e) { dbg('marché erreur ' + e.message); lastItem = { ...lastItem, trade: { kind: 'err', err: e.message } }; send(); }
+}
+// Équipement > À améliorer : ouvre le marché avec une recherche portable au niveau du perso et au-dessus de sa pièce.
+// Une recherche anonyme vérifie d'abord qu'il y a des annonces, et élargit un peu sinon.
+const BUILD_DMG = () => { const b = (cfg.charBuild || {})[cfg.curChar]; return !!b && b !== 'none'; };
+// attributs du perso sans ceux de la pièce qu'on remplace
+function attrFor(slot) {
+  const b = state.pob && state.pob.base; if (!b || b.Dex == null) return null; const t = (cfg.items || {})[slot] || '', o = {};
+  for (const [k, p, n] of [['S', 'Str', 'Strength'], ['D', 'Dex', 'Dexterity'], ['I', 'Int', 'Intelligence']]) { let v = b[p] || 0; for (const m of t.matchAll(/^\+(\d+)(?:\([^)]*\))? to (.+?)(?: \((?:implicit|rune|crafted|desecrated|fractured)\))?\s*$/gm)) if (m[2].split(' and ').includes(n) || m[2] === 'all Attributes') v -= +m[1]; o[k] = Math.max(0, v); }
+  return o;
+}
+async function upgradeFor(slot, slim) {
+  const t = (cfg.items || {})[slot] || '', a = (cfg.items || {}).arme || '', W = TC.weaponDps(a), aps = +((/^Attacks per Second: ([\d.]+)/m.exec(a) || [])[1] || 0), cls = ((/^Item Class: (.+)$/m.exec(t) || [])[1] || 'Bows').trim();
+  return TC.upgrade(slot, t, { slim, lv: state.charLevel || 1, attr: attrFor(slot), ref: slot === 'arme' ? weaponRef(cls) : 0, dmg: BUILD_DMG(), hit: W && aps ? W.all / aps : 0 }, await loadTradeStats(), tradeCats());
+}
+const upSlim = {};   // taille de recherche acceptée par le site, par famille de pièces
+async function upgradeSearch(slot) {
+  const fam = /^(arme|bottes)$/.test(slot) ? slot : /^(casque|torse|gants)$/.test(slot) ? 'armure' : 'bijou';
+  let U = await upgradeFor(slot, upSlim[fam] || 0); if (U.err) return { kind: 'err', slot, err: 'stats non reconnues' };
+  let r = null;
+  if (Date.now() >= tradeBusyUntil) {
+    tradeBusyUntil = Date.now() + 6000;
+    try {
+      for (let i = 0, tries = 0; i < U.qs.length && tries < 7; tries++) {
+        if (tries) await new Promise(k => setTimeout(k, 1500));
+        const x = U.qs[i]; let s;
+        try { s = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(x.q) }); }
+        catch (e) { if (!/too complex/i.test(e.message) || (upSlim[fam] || 0) >= 2) throw e; upSlim[fam] = (upSlim[fam] || 0) + 1; U = await upgradeFor(slot, upSlim[fam]); continue; }
+        r = { x, n: s.total || (s.result || []).length || 0 }; if (r.n >= 3) break; i++;
+      }
+    }
+    catch (e) { dbg('amélioration : recherche non vérifiée, ' + e.message); r = null; }
+  }
+  const x = r ? r.x : U.qs[0];
+  return { kind: r && !r.n ? 'none' : 'ok', slot, slim: upSlim[fam] || 0, lv: U.lv, n: r ? r.n : null, txt: x.txt, url: TC.url(LEAGUE(), x.q, []) };
+}
+ipcMain.on('upgrade-market', async (e, slot) => {
+  if (!TCAT[slot] || (state.mk && state.mk.kind === 'wait' && Date.now() - state.mk.at < 20000)) return; state.mk = { kind: 'wait', slot, at: Date.now() }; send();
+  try { state.mk = { ...(await upgradeSearch(slot)), at: Date.now() }; dbg('amélioration ' + slot + ' : ' + state.mk.kind + ', ' + state.mk.n + ' annonces'); if (state.mk.kind === 'ok') shell.openExternal(state.mk.url); }
+  catch (err) { dbg('amélioration erreur ' + err.message); state.mk = { kind: 'err', slot, err: 'marché injoignable', at: Date.now() }; }
+  send();
+});
+// auto-test : test-amelioration.txt déposé (emplacements séparés par des espaces) → note les recherches, n'ouvre rien
+setInterval(async () => { const f = path.join(OV_ROOT, 'test-amelioration.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; }
+  dbg('TEST amélioration niv ' + state.charLevel + ' attributs ' + JSON.stringify(attrFor('arme')) + ' réf arme ' + weaponRef('Bows')); ipcMain.emit('diag', {});
+  for (const sl of t.trim().split(/\s+/)) { if (!TCAT[sl]) continue; try { const r = await upgradeSearch(sl); dbg('TEST amélioration ' + sl + ' → ' + JSON.stringify(r)); } catch (e) { dbg('TEST amélioration erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
+// auto-test : test-trade.txt déposé → construit la recherche, la lance et note le résultat
+setInterval(async () => { const f = path.join(OV_ROOT, 'test-trade.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; }
+  for (const x of t.split('=====')) { try { const B = TC.build(x.trim(), await loadTradeStats(), tradeCats()); dbg('TEST marché ' + JSON.stringify(B.q || B)); const r = await priceRare({ text: x.trim() }); dbg('TEST marché → ' + JSON.stringify(r)); } catch (e) { dbg('TEST marché erreur ' + e.message); } await new Promise(r => setTimeout(r, 9000)); } }, 2000);
+// ---- Achat malin : objets du trade qui améliorent un emplacement pour un budget ----
+const TCAT = { arme: 'weapon.bow', carquois: 'armour.quiver', casque: 'armour.helmet', torse: 'armour.chest', gants: 'armour.gloves', bottes: 'armour.boots', amulette: 'accessory.amulet', anneau1: 'accessory.ring', anneau2: 'accessory.ring', ceinture: 'accessory.belt' };
+const TPOB = { arme: 'Weapon 1', carquois: 'Weapon 2', casque: 'Helmet', torse: 'Body Armour', gants: 'Gloves', bottes: 'Boots', amulette: 'Amulet', anneau1: 'Ring 1', anneau2: 'Ring 2', ceinture: 'Belt' };
+// poids des stats pour un Ice Shot Deadeye (ce qui compte le plus pour le build)
+function tradeWeights(map, slot) {
+  // le site limite la complexité sans compte connecté : 3 stats pondérées maximum par recherche
+  // résistance visée : celle qui est la plus loin du cap (75 %) d'après PoB
+  const pb = (state.pob && state.pob.base) || {};
+  const worst = [['fire', 'FireResist'], ['cold', 'ColdResist'], ['lightning', 'LightningResist']].sort((a, b) => (pb[a[1]] || 0) - (pb[b[1]] || 0))[0][0];
+  const L = 'pseudo|# total maximum life', R = 'pseudo|#% total to ' + worst + ' resistance', C = 'pseudo|#% total to chaos resistance';
+  const P = {
+    arme: [['explicit|adds # to # physical damage', 2.5], ['explicit|#% increased physical damage', 1], ['explicit|#% increased attack speed (local)', 3]],
+    carquois: [['explicit|# to level of all projectile skills', 40], ['explicit|adds # to # cold damage to attacks', 1.5], ['explicit|#% increased attack speed', 3]],
+    gants: [[L, 1], [R, 0.8], ['explicit|adds # to # cold damage to attacks', 1.5]],
+    casque: [[L, 1], [R, 0.8], ['explicit|#% increased evasion rating (local)', 0.6]],
+    torse: [[L, 1], [R, 0.8], ['explicit|#% increased evasion rating (local)', 0.6]],
+    bottes: [['pseudo|#% increased movement speed', 4], [L, 1], [R, 0.8]],
+    amulette: [['explicit|# to level of all projectile skills', 40], [L, 1], [R, 0.8]],
+    anneau1: [['explicit|adds # to # cold damage to attacks', 1.5], [L, 1], [R, 0.8]],
+    anneau2: [['explicit|adds # to # cold damage to attacks', 1.5], [L, 1], [R, 0.8]],
+    ceinture: [[L, 1], [R, 0.8], [C, 0.4]],
+  }[slot] || [[L, 1], [R, 0.8]];
+  return P.map(([k, w]) => map[k] ? { id: map[k], value: { weight: w } } : null).filter(Boolean);
+}
+function tradeJsonToText(it) {
+  const L = [`Rarity: ${it.rarity || 'Rare'}`]; if (it.name) L.push(it.name); L.push(it.baseType || it.typeLine);
+  const props = (it.properties || []).filter(p => p.values && p.values.length).map(p => `${p.name.replace(/\[(?:[^|\]]*\|)?([^\]]*)\]/g, '$1')}: ${p.values.map(v => v[0]).join(', ')}`);
+  if (props.length) L.push('--------', ...props);
+  L.push('--------', `Item Level: ${it.ilvl || 1}`);
+  const clean = m => String(m).replace(/\[(?:[^|\]]*\|)?([^\]]*)\]/g, '$1');
+  if ((it.runeMods || []).length) L.push('--------', ...it.runeMods.map(m => clean(m) + ' (rune)'));
+  if ((it.implicitMods || []).length) L.push('--------', ...it.implicitMods.map(m => clean(m) + ' (implicit)'));
+  if ((it.explicitMods || []).length) L.push('--------', ...it.explicitMods.map(clean));
+  if (it.corrupted) L.push('--------', 'Corrupted');
+  return L.join('\n');
+}
+const iconCache = {};
+async function evalCands(results, slot) {
+  const cands = (results || []).filter(Boolean).map(r => { const it = r.item, p = r.listing.price || {}; const d = prices.byName[CUR[p.currency] || p.currency]; if (it.icon && it.rarity !== 'Unique' && !/Unique/.test(it.frameType || '')) iconCache[(it.baseType || '').toLowerCase()] = it.icon; return { text: tradeJsonToText(it), name: it.name || it.typeLine, base: it.baseType, rarity: it.rarity, icon: it.icon, price: p, ex: d != null ? p.amount * d * prices.exalted : null, whisper: r.listing.whisper, seller: r.listing.account && r.listing.account.name, sec: (r.listing.price || {}).type === '~b/o' || !!r.listing.fee }; });
+  // chaque candidat passe dans Path of Building : vrai gain de dégâts et de survie
+  const pct = (a, c) => c ? ((a || 0) / c - 1) * 100 : 0;
+  if (slot) await Promise.all(cands.map(c => new Promise(res => { const to = setTimeout(res, 6000); pobCall({ cmd: 'compare', slot: TPOB[slot], text: c.text }, r => { clearTimeout(to); if (r.ok) { c.dps = pct(r.new.CombinedDPS, r.base.CombinedDPS); c.ehp = pct(r.new.TotalEHP, r.base.TotalEHP); c.life = (r.new.Life || 0) - (r.base.Life || 0); c.res = ['FireResist', 'ColdResist', 'LightningResist', 'ChaosResist'].reduce((a, k) => a + (Math.min(75, r.new[k] || 0) - Math.min(75, r.base[k] || 0)), 0); } res(); }); })));
+  cands.forEach(c => c.score = (c.dps || 0) + (c.ehp || 0) * 0.8 + (c.res || 0) * 0.3);
+  cands.sort((a, b) => b.score - a.score);
+  return cands;
+}
+async function tradeUpgrades(slot, budget) {
+  if (!TCAT[slot]) throw new Error('emplacement inconnu');
+  const map = await loadTradeStats();
+  const W = tradeWeights(map, slot);
+  const b = (state.pob && state.pob.base) || {};
+  const q = { query: { status: { option: 'online' }, stats: [{ type: 'weight', filters: W, value: { min: 1 } }],
+    filters: { type_filters: { filters: { category: { option: TCAT[slot] } } }, trade_filters: { filters: { price: { max: budget } } },
+      req_filters: { filters: { lvl: { max: state.charLevel || 100 } } } } },
+    sort: { 'statgroup.0': 'desc' } };
+  const sr = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
+  const ids = (sr.result || []).slice(0, 10);
+  if (!ids.length) return { slot, list: [], total: sr.total || 0 };
+  await new Promise(r => setTimeout(r, 1200));
+  const f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + sr.id);
+  const cands = await evalCands(f.result, slot);
+  saveIcons();
+  return { slot, list: cands.filter(c => c.score > 0.5).slice(0, 5), total: sr.total || 0, budget, url: 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '/' + sr.id };
+}
+// images des objets : prises dans les annonces du trade (une recherche par base, gardée en mémoire)
+function saveIcons() { cfg.icons = { ...(cfg.icons || {}), ...iconCache }; dirty = true; }
+let iconQ = [], iconBusy = false, tradeBases = null;
+// liste des bases du jeu (pour retrouver la base d'un objet magique : « Humming Shortbow of Skill » → Shortbow)
+async function loadBases() {
+  if (tradeBases) return tradeBases;
+  const j = await tfetch(TRADE + '/data/items');
+  const set = new Set(); for (const g of j.result || []) for (const e of g.entries || []) if (e.type && !e.name) set.add(e.type);
+  return (tradeBases = [...set].sort((x, y) => y.length - x.length));
+}
+async function iconFor(base, unique, name) {
+  const k = (unique || base || name || '').toLowerCase(); if (!k || (cfg.icons || {})[k] || iconQ.some(q => q.k === k)) return;
+  iconQ.push({ k, base, unique, name }); if (iconBusy) return; iconBusy = true;
+  while (iconQ.length) {
+    const job = iconQ.shift();
+    try {
+      let type = job.base;
+      if (!job.unique) { const B = await loadBases(); const hay = (job.base || job.name || ''); type = B.find(b => hay === b) || B.find(b => hay.includes(b)); }
+      if (job.unique || type) {
+        const q = { query: { status: { option: 'any' }, ...(job.unique ? { name: job.unique, type: job.base } : { type }) }, sort: { price: 'asc' } };
+        const sr = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
+        const id = (sr.result || [])[0];
+        if (id) { await new Promise(r => setTimeout(r, 1500)); const f = await tfetch(TRADE + '/fetch/' + id + '?query=' + sr.id); const it = f.result && f.result[0] && f.result[0].item; if (it && it.icon) { cfg.icons = cfg.icons || {}; cfg.icons[job.k] = it.icon; dirty = true; send(); } }
+        else dbg('image : rien trouvé pour ' + job.k);
+      }
+    } catch (e) { dbg('image erreur ' + e.message); }
+    await new Promise(r => setTimeout(r, 7000));
+  }
+  iconBusy = false;
+}
+// Recherche libre avec les filtres du site de trade (formulaire du mode appli)
+let lastRaw = null;
+async function tradeRaw(q, slot) {
+  lastTradeQ = q;
+  const sr = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
+  const ids = (sr.result || []).slice(0, 20);
+  const url = 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '/' + sr.id; lastTradeUrl = url;
+  lastRaw = { id: sr.id, all: sr.result || [], off: ids.length, slot };
+  if (!ids.length) return { list: [], total: sr.total || 0, url };
+  const res = [];
+  for (let i = 0; i < ids.length; i += 10) { await new Promise(r => setTimeout(r, 1200)); const f = await tfetch(TRADE + '/fetch/' + ids.slice(i, i + 10).join(',') + '?query=' + sr.id); res.push(...(f.result || [])); }
+  const list = await evalCands(res, TPOB[slot] ? slot : null);
+  if (!TPOB[slot]) list.sort((a, b) => (a.ex ?? 1e9) - (b.ex ?? 1e9));
+  saveIcons();
+  return { list, total: sr.total || 0, url, slot: TPOB[slot] ? slot : null, more: lastRaw.all.length > lastRaw.off };
+}
+async function tradeSearch(F) {
+  const num = v => v === '' || v == null || isNaN(+v) ? null : +v;
+  const rng = (mn, mx) => { const o = {}; if (num(mn) != null) o.min = +mn; if (num(mx) != null) o.max = +mx; return Object.keys(o).length ? o : null; };
+  const pack = obj => { const o = {}; for (const [k, v] of Object.entries(obj)) if (v) o[k] = v; return Object.keys(o).length ? { filters: o } : null; };
+  const filters = {};
+  const tf = pack({ category: F.cat ? { option: F.cat } : null, rarity: F.rar ? { option: F.rar } : null, ilvl: rng(F.ilvlMin, F.ilvlMax), quality: rng(F.qMin) }); if (tf) filters.type_filters = tf;
+  const ef = pack({ damage: rng(F.dmg), aps: rng(F.aps), crit: rng(F.crit), dps: rng(F.dps), pdps: rng(F.pdps), edps: rng(F.edps), ar: rng(F.ar), ev: rng(F.ev), es: rng(F.es), spirit: rng(F.spirit), rune_sockets: rng(F.sock) }); if (ef) filters.equipment_filters = ef;
+  const rf = pack({ lvl: rng(null, F.lvl), str: rng(null, F.str), dex: rng(null, F.dex), int: rng(null, F.int) }); if (rf) filters.req_filters = rf;
+  const trf = pack({ price: rng(null, F.price) }); if (trf) filters.trade_filters = trf;
+  const stats = (F.stats || []).filter(x => x.id).map(x => ({ id: x.id, value: num(x.min) != null ? { min: +x.min } : {} }));
+  const q = { query: { status: { option: F.status || 'securable' }, stats: [{ type: 'and', filters: stats }], filters }, sort: { price: 'asc' } };
+  if (F.name) q.query.term = F.name;
+  lastTradeQ = q;
+  const sr = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
+  const ids = (sr.result || []).slice(0, 10);
+  const url = 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '/' + sr.id; lastTradeUrl = url;
+  if (!ids.length) return { list: [], total: sr.total || 0, url };
+  await new Promise(r => setTimeout(r, 1200));
+  const f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + sr.id);
+  const list = await evalCands(f.result, TPOB[F.slot] ? F.slot : null);
+  saveIcons();
+  return { list, total: sr.total || 0, url, slot: F.slot };
+}
+
+// ---- Ouvrir une annonce sur le site officiel (là, bouton « Travel to Hideout ») ----
+let lastTradeQ = null, lastTradeUrl = null;
+async function openListing(o, open = true) {
+  // le site, lui, tourne avec ton compte connecté : on lui passe la recherche affichée + le vendeur dans l'adresse (?q=)
+  const q = JSON.parse(JSON.stringify(lastTradeQ || { query: { status: { option: 'securable' }, stats: [{ type: 'and', filters: [] }], filters: {} }, sort: { price: 'asc' } }));
+  const f = q.query.filters = q.query.filters || {};
+  f.trade_filters = f.trade_filters || { filters: {} }; f.trade_filters.filters = f.trade_filters.filters || {};
+  if (o.seller) f.trade_filters.filters.account = { input: o.seller };
+  if (o.rarity === 'Unique' && o.name) q.query.name = o.name; else if (o.base && !q.query.type) q.query.type = o.base;
+  const url = 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '?q=' + encodeURIComponent(JSON.stringify(q));
+  dbg('ouvrir annonce ' + o.seller + ' (' + url.length + ' car.)');
+  if (open) shell.openExternal(url);
+  return url;
+}
+ipcMain.on('trade-open', (e, o) => openListing(o));
+// 20 résultats de plus sur la même recherche
+ipcMain.on('trade-more', async () => {
+  if (!lastRaw || tradeBusy || !state.tsearch || !state.tsearch.list) return;
+  const ids = lastRaw.all.slice(lastRaw.off, lastRaw.off + 20); if (!ids.length) return;
+  tradeBusy = true; tradeBusyAt = Date.now(); state.tsearch = { ...state.tsearch, moreBusy: true }; send();
+  try {
+    const res = []; for (let i = 0; i < ids.length; i += 10) { await new Promise(r => setTimeout(r, 1200)); const f = await tfetch(TRADE + '/fetch/' + ids.slice(i, i + 10).join(',') + '?query=' + lastRaw.id); res.push(...(f.result || [])); }
+    const list = await evalCands(res, TPOB[lastRaw.slot] ? lastRaw.slot : null); saveIcons();
+    lastRaw.off += ids.length;
+    state.tsearch = { ...state.tsearch, list: state.tsearch.list.concat(list), more: lastRaw.all.length > lastRaw.off, moreBusy: false };
+  } catch (err) { state.tsearch = { ...state.tsearch, moreBusy: false, moreErr: err.message }; }
+  tradeBusy = false; send();
+});
+ipcMain.on('trade-search', async (e, F) => {
+  dbg('recherche demandée');
+  if (tradeBusy && Date.now() - tradeBusyAt < 90000) { dbg('recherche refusée : une autre recherche tourne'); state.tsearch = { err: 'une recherche est déjà en cours, réessaie dans quelques secondes' }; send(); return; }
+  tradeBusy = true; tradeBusyAt = Date.now(); state.tsearch = { busy: true }; send();
+  try { if (F.query) dbg('recherche ' + JSON.stringify(F.query).slice(0, 600)); state.tsearch = F.query ? await tradeRaw(F.query, F.slot) : await tradeSearch(F); dbg('recherche → ' + (state.tsearch.total || 0) + ' en vente, ' + (state.tsearch.list || []).length + ' affichés'); } catch (err) { dbg('recherche erreur ' + err.message); state.tsearch = { err: /complex/i.test(err.message) ? 'trop de filtres pour le site (retire une stat ou un filtre)' : err.message }; dbg('recherche erreur ' + err.message); }
+  tradeBusy = false; send();
+});
+let tradeMeta = null;
+// auto-test : test-compare.txt déposé → simule la touche 2 sur ce texte
+setInterval(() => { const f = path.join(OV_ROOT, 'test-compare.txt'); if (!fs.existsSync(f)) return; let t = ''; try { t = fs.readFileSync(f, 'utf8'); fs.unlinkSync(f); } catch (e) { return; } dbg('TEST comparer'); numMode = { kind: 'compare', at: Date.now() }; try { clipboard.writeText(t); } catch (e) {} pollClip(); setTimeout(() => dbg('TEST comparer → pob ' + JSON.stringify(lastItem && lastItem.pob || null).slice(0, 300)), 8000); }, 2000);
+// auto-test : un fichier test-search.json déposé dans le dossier lance la recherche et note le résultat
+setInterval(async () => {
+  const f = path.join(OV_ROOT, 'test-search.json');
+  if (!fs.existsSync(f)) return;
+  let F; try { F = JSON.parse(fs.readFileSync(f, 'utf8')); fs.unlinkSync(f); } catch (e) { return; }
+  dbg('TEST lancé, occupé=' + tradeBusy + ', preload trade-meta ok');
+  try { const r = await tradeRaw(F.query, F.slot); dbg('TEST → total ' + r.total + ', ' + r.list.length + ' objets, 1er : ' + (r.list[0] ? r.list[0].name + ' ' + JSON.stringify(r.list[0].price) + ' dps ' + r.list[0].dps : '—')); if (r.list && r.list[0]) { await new Promise(z => setTimeout(z, 1500)); const c = r.list[0]; const n = await openListing({ seller: c.seller, base: c.base, name: c.name, rarity: c.rarity }, false); dbg('TEST ouvrir → ' + n + ' résultat(s) pour ' + c.seller); } }
+  catch (e) { dbg('TEST erreur ' + e.message); }
+  try { if (!tradeMeta) { const fi = await tfetch(TRADE + '/data/filters'); dbg('TEST meta filtres ' + (fi.result || []).length); } else dbg('TEST meta déjà chargée'); } catch (e) { dbg('TEST meta erreur ' + e.message); }
+}, 3000);
+ipcMain.on('trade-meta', async e => {
+  try {
+    if (!tradeMeta) {
+      const fcache = path.join(app.getPath('userData'), 'trade-meta.json');
+      try { const c = JSON.parse(fs.readFileSync(fcache, 'utf8')); if (Date.now() - c.at < 3 * 86400000) tradeMeta = c.m; } catch (err) {}
+      if (!tradeMeta) {
+        const [fi, it, st] = [await tfetch(TRADE + '/data/filters'), await tfetch(TRADE + '/data/items'), await tfetch(TRADE + '/data/stats')];
+        tradeMeta = { filters: fi.result, items: (it.result || []).flatMap(g => (g.entries || []).map(x => ({ n: x.name || '', t: x.type, x: x.text || '', g: g.id }))), stats: (st.result || []).filter(g => g.id !== 'sanctum').map(g => ({ id: g.id, label: g.label, e: (g.entries || []).map(x => [x.id, x.text, x.option ? x.option.options.map(o => [o.id, o.text]) : null]) })) };
+        try { fs.writeFileSync(fcache, JSON.stringify({ at: Date.now(), m: tradeMeta })); } catch (err) {}
+      }
+    }
+    e.sender.send('trade-meta', tradeMeta);
+  } catch (err) { dbg('meta erreur ' + err.message); e.sender.send('trade-meta', { err: err.message }); }
+});
+ipcMain.on('stats-list', async e => {
+  try { const map = await loadTradeStats(); const L = Object.entries(map).filter(([k]) => /^(explicit|pseudo)\|/.test(k)).map(([k, id]) => ({ t: (k.startsWith('pseudo') ? '(total) ' : '') + k.split('|')[1], id })); e.sender.send('stats-list', L); } catch (err) { dbg('stats erreur ' + err.message); }
+});
+let tradeBusy = false, tradeBusyAt = 0;
+ipcMain.on('trade-upgrades', async (e, req) => {
+  if (tradeBusy && Date.now() - tradeBusyAt < 90000) return; tradeBusy = true; tradeBusyAt = Date.now(); state.trade = { ...(state.trade || {}), busy: true, err: null }; send();
+  const slots = req.slot === '*' ? Object.keys(TCAT).filter(k => k !== 'anneau2') : [req.slot];
+  const out = { ...((state.trade || {}).res || {}) };
+  for (const sl of slots) {
+    try { state.trade.cur = sl; send(); out[sl] = await tradeUpgrades(sl, +req.budget || 10); out[sl].at = Date.now(); }
+    catch (err) { out[sl] = { slot: sl, err: err.message }; dbg('achat erreur ' + err.message); }
+    state.trade.res = out; send();
+    if (slots.length > 1) await new Promise(r => setTimeout(r, 8000));
+  }
+  state.trade = { res: out, busy: false }; tradeBusy = false; send();
+});
+ipcMain.on('item-value', async (e, slot) => {
+  const t = (cfg.items || {})[slot]; if (!t) return;
+  state.itemVal = { ...(state.itemVal || {}), [slot]: { kind: 'wait' } }; send();
+  try { const r = await priceRare({ text: t }); state.itemVal[slot] = r; } catch (err) { state.itemVal[slot] = { kind: 'err', err: err.message }; }
+  send();
+});
+ipcMain.on('want-icon', (e, b) => iconFor(b.base, b.unique, b.name));
+function priceOf(text) {
+  if (!prices.ok) return null;
+  const lines = text.split(/\r?\n/).map(l => l.trim());
+  const rar = (text.match(/^Rarity: (\w+)/m) || [])[1] || '';
+  const head = lines.filter(l => l && !/^(Item Class|Rarity):/.test(l));
+  const name = (head[0] || '').toLowerCase();
+  if (rar === 'Rare' || rar === 'Magic' || rar === 'Normal') return { kind: 'none', rar };
+  const v = prices.byName[name] ?? prices.byName[(head[1] || '').toLowerCase()];
+  if (v == null) return { kind: 'unknown', rar };
+  const stack = +((text.match(/^Stack Size: ([\d,.]+)\//m) || [])[1] || '1').replace(/[,.]/g, '') || 1;
+  return { kind: 'ok', div: v, chaos: v * prices.chaos, ex: v * prices.exalted, stack };
+}
+const CURLIST = ['Orb of Transmutation', 'Orb of Augmentation', 'Regal Orb', 'Orb of Alchemy', 'Exalted Orb', 'Greater Exalted Orb', 'Perfect Exalted Orb', 'Chaos Orb', 'Greater Chaos Orb', 'Orb of Annulment', 'Divine Orb', 'Vaal Orb', "Armourer's Scrap", "Blacksmith's Whetstone", "Artificer's Orb", 'Greater Regal Orb', 'Fracturing Orb'];
+function curPrices() { if (!prices.ok) return null; const o = {}; for (const n of CURLIST) { const d = prices.byName[n.toLowerCase()]; if (d != null) o[n] = d * prices.exalted; } return o; }
+let craftCur = null, craftCurAt = 0;
+function getCraftCur() { if (!prices.ok) return null; if (craftCurAt === prices.at && craftCur) return craftCur; const o = {}; for (const [k, v] of Object.entries(prices.byName)) if (/orb|essence|omen|scrap|whetstone|alloy/.test(k)) o[k] = v * prices.exalted; craftCur = o; craftCurAt = prices.at; return o; }
+function send() { const P = { ...state, craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null }; if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
+// Presse-papiers : on ne garde que les textes d'objet PoE (Ctrl+C sur un objet en jeu)
+const DBG = path.join(OV_ROOT, 'debug.txt');
+function dbg(m) { try { fs.appendFileSync(DBG, new Date().toISOString().slice(11, 19) + ' ' + m + '\n'); } catch (e) {} }
+function pollClip() {
+  let t = '';
+  try { t = clipboard.readText(); } catch (e) { return; }
+  if (t === lastClip) return;
+  lastClip = t;
+  { const np = PC.ninjaPage(t); if (np) { let c = np.char; try { c = decodeURIComponent(c); } catch (e) {} if (c === cfg.curChar) { (cfg.ninja = cfg.ninja || {})[c] = np.base; save(); state.sync = { kind: 'help', saved: true, at: Date.now() }; send(); } return; } }
+  if (PC.looksLikePlanner(t)) { state.sync = { kind: 'help', planner: true, at: Date.now() }; send(); return; }
+  if (PC.looksLikeCode(t)) { syncFrom(t, false); return; }   // jamais écrit dans le journal
+  if (/^Classe d.objet\s*:/m.test(t.slice(0, 200))) { state.badLang = true; send(); } else if (state.badLang && /^Item Class: /m.test(t.slice(0, 200))) { state.badLang = false; send(); }   // jeu en français : rien n'est lisible
+  if (numMode && numMode.kind === 'peek' && !(/^Item Class: /m.test(t) && /^Rarity: /m.test(t))) { numMode = null; if (clipBefore != null) { try { clipboard.writeText(clipBefore); lastClip = clipBefore; } catch (e) {} clipBefore = null; } return; }
+  // journal : uniquement les objets du jeu, jamais le reste du presse-papiers
+  if (/^Item Class: /m.test(t) && /^Rarity: /m.test(t) && t.length < 8000) dbg('COPIE (' + (numMode ? numMode.kind : 'ctrl+c') + ') :\n' + String(t).slice(0, 600) + '\n----');
+  if (/^Item Class: /m.test(t) && /^Rarity: /m.test(t) && t.length < 8000) { const po = Date.now() - priceOnly < 1500; priceOnly = 0;
+    const nm = numMode && Date.now() - numMode.at < 1500 ? numMode.kind : null; numMode = null;
+    lastItem = { text: t, at: Date.now(), price: priceOf(t), priceCheck: po || nm === 'price' };
+    if (nm === 'peek') { clipBefore = null; lastItem = { ...lastItem, peek: true }; const sl = slotOf(t); const worn = sl === 'anneau1' ? [cfg.items.anneau1, cfg.items.anneau2] : [cfg.items[sl]]; if (sl && !worn.includes(t)) pobCompare(); send(); if (altDown) peekShow(); return; }
+    if (/Uncut (?:Skill|Spirit|Support) Gem/.test(t) && !(po || nm === 'price')) { lastItem = { ...lastItem, uncut: true }; send(); if (win) { reveal(); win.webContents.send('show-tab', 'gemmes'); } return; }
+    if (po || nm === 'price') {
+      addLoot(t, lastItem.price); send();
+      if (lastItem.price && lastItem.price.kind === 'none' && lastItem.price.rar === 'Rare') {
+        tradeFor(lastItem);
+      }
+    }
+    else if (nm === 'craft') { lastItem = { ...lastItem, craft: true }; send(); if (win) { reveal(); win.webContents.send('show-tab', 'stuff'); }
+      // estimation de la valeur à chaque étape du craft (objets magiques et rares, via le trade)
+      if (/^Rarity: (Rare|Magic)/m.test(t)) { const it = lastItem; it.trade = { kind: 'wait' }; send(); priceRare(it).then(r => { it.trade = r; if (lastItem === it) send(); }).catch(e => { it.trade = { kind: 'err', err: e.message }; if (lastItem === it) send(); }); } }
+    else if (nm === 'equip') pin(false, true);
+    else if (nm === 'equip2') pin(true);
+    else if (nm === 'compare') { lastItem = { ...lastItem, compare: true }; send(); pobCompare(); cmpShow(); }
+    else autoPin(); }
+}
+const SLOT = { 'Bows': 'arme', 'Crossbows': 'arme', 'Quivers': 'carquois', 'Helmets': 'casque', 'Body Armours': 'torse', 'Gloves': 'gants', 'Boots': 'bottes', 'Rings': 'anneau1', 'Amulets': 'amulette', 'Belts': 'ceinture' };
+for (const c of ['Wands','Sceptres','Staves','Quarterstaves','Spears','Flails','Talismans','Daggers','Claws','One Hand Maces','Two Hand Maces','One Hand Swords','Two Hand Swords','One Hand Axes','Two Hand Axes']) SLOT[c] = 'arme';
+for (const c of ['Foci','Shields','Bucklers']) SLOT[c] = 'carquois';
+function slotOf(text) { return SLOT[(text.match(/^Item Class: (.+)$/m) || [])[1]?.trim() || '']; }
+function autoPin() {
+  const cls = (lastItem.text.match(/^Item Class: (.+)$/m) || [])[1]?.trim() || '';
+  const slot = slotOf(lastItem.text);
+  if (/Gems?$/.test(cls)) return pin(false, true);
+  if (!slot) { send(); return; }
+  const taken = slot === 'anneau1' ? [cfg.items.anneau1, cfg.items.anneau2] : [cfg.items[slot]];
+  if (taken.includes(lastItem.text)) { lastItem = { ...lastItem, pinned: true, same: true }; send(); return; }
+  if (taken.some(x => !x)) return pin(false, true);      // emplacement vide : on épingle
+  lastItem = { ...lastItem, compare: true }; send(); pobCompare(); cmpShow();       // sinon : comparaison, affichée tout de suite
+}
+let supFor = null;
+// sorts retirés à la main de la page Gemmes, par perso (avec leur lecture, pour pouvoir les remettre)
+const HID = () => { const H = cfg.hidSk = cfg.hidSk || {}; return H[cfg.curChar] = H[cfg.curChar] || {}; };
+function pin(second, auto) {
+  if (!lastItem) return;
+  const cls = (lastItem.text.match(/^Item Class: (.+)$/m) || [])[1]?.trim() || '';
+  if (/Gems?$/.test(cls)) {
+    const lines = lastItem.text.split(/\r?\n/);
+    const name = (lines.find(l => !/^(Item Class|Rarity):/.test(l) && l.trim()) || 'Gemme').trim();
+    cfg.gems[name] = lastItem.text; if (HID()[name]) delete HID()[name];  // relu en jeu : il revient dans la liste
+    // setup équipé : le jeu copie la compétence (pas ses supports), avec son nombre d'emplacements
+    cfg.setup = cfg.setup || {};
+    const old = cfg.setup[name], now = Date.now();
+    if (!/Support/i.test(cls) && !/Uncut/i.test(name)) { const sk = (lastItem.text.match(/^Sockets: (.+)$/m) || [])[1] || ''; cfg.setup[name] = { ...(old || {}), sockets: (sk.match(/[A-Z]/g) || []).length, at: now, lv: state.charLevel || 1 }; supFor = { n: name, at: now, first: true }; }
+    // supports : lus juste après leur sort, ils lui sont rattachés (le premier relu remplace l'ancienne liste)
+    else if (!/Uncut/i.test(name) && supFor && now - supFor.at < 90000 && cfg.setup[supFor.n]) {
+      const S = cfg.setup[supFor.n]; if (supFor.first) S.sup = []; supFor.first = false; supFor.at = now;
+      if (!S.sup.includes(name)) S.sup.push(name);
+    }
+  } else {
+    let slot = SLOT[cls];
+    if (!slot) return;
+    if (slot === 'anneau1') {
+      const nm = t => (t || '').split(/\r?\n/).filter(l => l && !/^(Item Class|Rarity):/.test(l)).slice(0, 2).join('|');
+      const cur = nm(lastItem.text);
+      if (second) slot = 'anneau2';
+      else if (auto) {
+        // même anneau déjà épinglé : on le met à jour ; sinon on remplit le vide, puis on alterne
+        if (nm(cfg.items.anneau1) === cur) slot = 'anneau1';
+        else if (nm(cfg.items.anneau2) === cur) slot = 'anneau2';
+        else if (!cfg.items.anneau1) slot = 'anneau1';
+        else if (!cfg.items.anneau2) slot = 'anneau2';
+        else slot = cfg.ringNext === 'anneau2' ? 'anneau2' : 'anneau1';
+        cfg.ringNext = slot === 'anneau1' ? 'anneau2' : 'anneau1';
+      }
+    }
+    cfg.items[slot] = lastItem.text;
+  }
+  lastItem = { ...lastItem, pinned: true, slot: (/Gems?$/.test(cls) ? 'gemme' : (cfg.items.anneau2 === lastItem.text ? 'anneau2' : SLOT[cls])) };
+  save(); send();
+}
+
+// ---- Lecture du Client.txt ----
+let pos = 0;
+function parse(text) {
+  for (const line of text.split(/\r?\n/)) {
+    let m;
+    const tm = line.match(/^(\d{4})\/(\d\d)\/(\d\d) (\d\d:\d\d:\d\d)/); const ts = tm ? Date.parse(`${tm[1]}-${tm[2]}-${tm[3]}T${tm[4]}`) : Date.now();
+    track(line, ts);
+    if ((m = line.match(/Generating level (\d+) area "([^"]+)"/))) { state.areaLevel = +m[1]; state.areaId = m[2]; }
+    else if ((m = line.match(/\] : You have entered (.+?)\.\s*$/))) state.zone = m[1].trim();
+    else if ((m = line.match(/\[SCENE\] Set Source \[(.+?)\]/)) && !/^\(null\)$|^\(unknown\)$|^Act \d+$/i.test(m[1])) state.zone = m[1].trim();
+
+
+
+  }
+}
+// Suivi : rythme des niveaux, morts, maps (durée + valeur du loot vérifié avec 3 / Ctrl+D)
+let curMap = null;
+function track(line, ts) {
+  let m;
+  cfg.maps = cfg.maps || {};
+
+  if ((m = line.match(/Generating level (\d+) area "([^"]+)" with seed (\d+)/))) {
+    if (/^Map/.test(m[2])) {
+      const k = m[2] + '|' + m[3];
+      if (!cfg.maps[k]) { cfg.maps[k] = { id: m[2], name: '', lvl: +m[1], who: state.charName || '', start: ts, last: ts, loot: 0, seen: [] }; dirty = true; }
+      curMap = k; state.inMap = true;
+    } else state.inMap = false;
+  }
+
+  if (state.inMap && curMap && cfg.maps[curMap]) { const r = cfg.maps[curMap]; r.last = Math.max(r.last, ts); if (!r.name && (m = line.match(/\[SCENE\] Set Source \[(.+?)\]/)) && !/^\(/.test(m[1])) r.name = m[1]; }
+}
+let dirty = false;
+setInterval(() => { if (dirty) { dirty = false; const ks = Object.keys(cfg.maps || {}); if (ks.length > 300) ks.sort((a, b) => cfg.maps[a].start - cfg.maps[b].start).slice(0, ks.length - 300).forEach(k => delete cfg.maps[k]); save(); } }, 5000);
+function addLoot(text, pr) {
+  // un objet vérifié (3 / Ctrl+D) pendant ou juste après une map compte dans son loot
+  const r = curMap && cfg.maps[curMap]; if (!r || !pr || pr.kind !== 'ok') return;
+  if (Date.now() - r.last > 15 * 60000) return;
+  const h = text.length + ':' + text.slice(0, 80); if (r.seen.includes(h)) return;
+  r.seen.push(h); r.loot += pr.ex * (pr.stack || 1); dirty = true;
+}
+// ---- Path of Building 2 sans fenêtre : vrai calcul des dégâts / défenses ----
+const POB_DIR = path.join(OV_ROOT, 'pob');
+let pobAll = true;   // sorts à comparer en plus du principal
+let pob = null, pobBuf = '', pobQ = {}, pobId = 0, pobReady = false, pobLastBuild = '', pobBuilt = false;
+function pobInstall() {
+  // les fichiers arrivent en morceaux pob.zip.part00, part01... : on les assemble puis on dézippe une fois
+  const root = path.join(OV_ROOT);
+  if (fs.existsSync(path.join(POB_DIR, 'luajit.exe'))) return true;
+  try {
+    const parts = fs.readdirSync(root).filter(f => /^pob\.zip\.part\d+$/.test(f)).sort();
+    if (!parts.length) return false;
+    const zip = path.join(root, 'pob.zip');
+    fs.writeFileSync(zip, Buffer.concat(parts.map(f => fs.readFileSync(path.join(root, f)))));
+    require('child_process').execFileSync('powershell.exe', ['-NoProfile', '-Command', `Expand-Archive -LiteralPath '${zip}' -DestinationPath '${POB_DIR}' -Force`], { windowsHide: true });
+    fs.unlinkSync(zip); parts.forEach(f => { try { fs.unlinkSync(path.join(root, f)); } catch (e) {} });
+    dbg('PoB installé'); return fs.existsSync(path.join(POB_DIR, 'luajit.exe'));
+  } catch (e) { dbg('PoB install erreur ' + e.message); return false; }
+}
+function pobStart() {
+  if (pob || !pobInstall()) return;
+  try {
+    pob = require('child_process').spawn(path.join(POB_DIR, 'luajit.exe'), ['pobserver.lua'], { cwd: path.join(POB_DIR, 'src'), windowsHide: true, env: { ...process.env, LUA_PATH: '../runtime/lua/?.lua;../runtime/lua/?/init.lua;./?.lua;;' } });
+    pob.stdout.on('data', d => { pobBuf += d.toString(); let i; while ((i = pobBuf.indexOf('\n')) >= 0) { const l = pobBuf.slice(0, i); pobBuf = pobBuf.slice(i + 1); let r; try { r = JSON.parse(l); } catch (e) { continue; } if (r.ready) { dbg('PoB prêt'); pobReady = true; state.pobOn = true; send(); pobLastBuild = ''; continue; } const cb = pobQ[r.id]; delete pobQ[r.id]; if (cb) cb(r); } });
+    pob.stderr.on('data', d => dbg('PoB: ' + String(d).slice(0, 300)));
+    pob.on('exit', c => { dbg('PoB arrêté ' + c); pob = null; pobReady = false; state.pobOn = false; pobBuilt = false; if (!closing) setTimeout(pobStart, 5000); });
+    pob.on('error', e => { dbg('PoB erreur ' + e.message); pob = null; pobReady = false; state.pobOn = false; });
+    pob.stdin.on('error', e => dbg('PoB écriture impossible ' + e.message));   // moteur arrêté pendant un calcul
+  } catch (e) { dbg('PoB lancement erreur ' + e.message); pob = null; }
+}
+function pobCall(req, cb) { if (!pob || !pobReady) return cb && cb({ ok: false, err: 'PoB pas prêt' }); req.id = ++pobId; pobQ[req.id] = cb || (() => {}); pob.stdin.write(JSON.stringify(req) + '\n'); }
+const POBSLOT = { 'Bows': ['Weapon 1'], 'Crossbows': ['Weapon 1'], 'Quivers': ['Weapon 2'], 'Helmets': ['Helmet'], 'Body Armours': ['Body Armour'], 'Gloves': ['Gloves'], 'Boots': ['Boots'], 'Rings': ['Ring 1', 'Ring 2'], 'Amulets': ['Amulet'], 'Belts': ['Belt'] };
+
+for (const c of ['Wands','Sceptres','Staves','Quarterstaves','Spears','Flails','Talismans','Daggers','Claws','One Hand Maces','Two Hand Maces','One Hand Swords','Two Hand Swords','One Hand Axes','Two Hand Axes']) POBSLOT[c] = ['Weapon 1'];
+for (const c of ['Foci','Shields','Bucklers']) POBSLOT[c] = ['Weapon 2'];
+// ---- Diagnostic dégâts : que gagnerais-tu avec un objet rare correct de ton niveau, pièce par pièce (calcul PoB) ----
+let craftDB = null;
+function loadCraftDB() { if (craftDB) return craftDB; try { const t = fs.readFileSync(path.join(BASE, 'app', 'craftdata.js'), 'utf8'); craftDB = JSON.parse(t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1)); } catch (e) { craftDB = { mods: {}, bases: [] }; } return craftDB; }
+// dégâts de référence par classe d'arme : meilleure base portable, bons préfixes physiques, vitesse d'attaque
+const WFILE = { Bow: 'bow', Crossbow: 'crossbow', Spear: 'spear', Quarterstaff: 'quarterstaff', Flail: 'flail', Talisman: 'talisman', Claw: 'claw', Dagger: 'dagger', 'One Hand Axe': 'axe', 'Two Hand Axe': 'axe', 'One Hand Mace': 'mace', 'Two Hand Mace': 'mace', 'One Hand Sword': 'sword', 'Two Hand Sword': 'sword' };
+const wrefC = {};
+// attributs demandés par une base (fichiers de Path of Building), et le perso les a-t-il ?
+const reqOf = b => { const r = (/req = \{([^}]*)\}/.exec(b) || [])[1] || '', g = k => +((new RegExp('\\b' + k + ' = (\\d+)').exec(r) || [])[1] || 0); return { S: g('str'), D: g('dex'), I: g('int') }; };
+const canWear = (r, a) => !a || ['S', 'D', 'I'].every(k => (r[k] || 0) <= (a[k] || 0));
+function weaponRef(cls, lvl) {
+  const lv = lvl || state.charLevel || 1, at = lvl ? null : attrFor('arme'), c0 = cls === 'Quarterstaves' ? 'Quarterstaff' : String(cls || '').replace(/s$/, ''), c = lv + '|' + (at ? at.S + ',' + at.D + ',' + at.I : '') + '|' + c0; if (!WFILE[c0]) return 0;
+  if (wrefC[c] != null) return wrefC[c]; wrefC[c] = 0;
+  try {
+    const t = fs.readFileSync(path.join(OV_ROOT, 'pob', 'src', 'Data', 'Bases', WFILE[c0] + '.lua'), 'utf8'), DB = loadCraftDB(); let best = null;
+    for (const b of t.split('itemBases[').slice(1)) { if (!b.includes(`type = "${c0}"`) || !canWear(reqOf(b), at)) continue; const g = re => +((b.match(re) || [])[1] || 0), n = (b.match(/name = "([^"]+)"/) || b.match(/^"([^"]+)"/) || [])[1]; if (!n || /Rune(forged|mastered)/.test(n) || !DB.bases.some(x => x.n === n) || g(/level = (\d+)/) > lv) continue; const d = (g(/PhysicalMin = (\d+)/) + g(/PhysicalMax = (\d+)/)) / 2 * (g(/AttackRateBase = ([\d.]+)/) || 1); if (d && (!best || d > best.d)) best = { n, d }; }
+    const B = best && DB.bases.find(x => x.n === best.n); if (!B) return 0;
+    const top = re => { let v = 0; for (const m of Object.values(DB.mods)) { if (m.l > lv + 1) continue; const q = re.exec(m.x); if (!q) continue; let w = 0; for (const [k, z] of m.w) if (B.tg.includes(k)) { w = z; break; } if (w) v = Math.max(v, +q[1]); } return v; };
+    wrefC[c] = best.d * (1 + top(/^\(\d+-(\d+)\)% increased Physical Damage$/) / 100) * (1 + top(/^\(\d+-(\d+)\)% increased Attack Speed$/) / 100) * 1.25;
+  } catch (e) {}
+  return wrefC[c];
+}
+const wrefs = () => { const o = {}; for (const t of [cfg.items && cfg.items.arme, lastItem && lastItem.text]) { const c = ((t || '').match(/^Item Class: (.+)$/m) || [])[1]; if (c) o[c.trim()] = weaponRef(c.trim()); } return o; };
+function bowBases() { try { const t = fs.readFileSync(path.join(OV_ROOT, 'pob', 'src', 'Data', 'Bases', 'bow.lua'), 'utf8'); const out = []; for (const b of t.split('itemBases[').slice(1)) { const n = (b.match(/name = "([^"]+)"/) || [])[1], mn = +((b.match(/PhysicalMin = (\d+)/) || [])[1] || 0), mx = +((b.match(/PhysicalMax = (\d+)/) || [])[1] || 0), r = +((b.match(/AttackRateBase = ([\d.]+)/) || [])[1] || 1), lv = +((b.match(/req = \{[^}]*level = (\d+)/) || [])[1] || 0); if (n && mx && !/Runeforged/.test(n) && canWear(reqOf(b), attrFor('arme'))) out.push({ n, dps: (mn + mx) / 2 * r, lv }); } return out; } catch (e) { return []; } }
+const DIAG = {
+  arme: { cls: 'Bows', c: 'Bow', P: [/increased Physical Damage$/i, /^Adds .* Physical Damage$/i, /^Adds .* Cold Damage$/i, /^Adds .* Lightning Damage$/i], S: [/increased Attack Speed/i, /level of all projectile/i, /Critical (Hit )?Chance/i] },
+  carquois: { cls: 'Quivers', c: 'Quiver', P: [/Physical Damage to Attacks/i, /Cold Damage to Attacks/i, /Lightning Damage to Attacks/i], S: [/level of all projectile/i, /increased Attack Speed/i, /Critical/i] },
+  gants: { cls: 'Gloves', c: 'Gloves', tag: 'dex_armour', P: [/Cold damage to Attacks/i, /Lightning damage to Attacks/i, /Physical Damage to Attacks/i], S: [/increased Attack Speed/i, /Critical/i, /Dexterity/i] },
+  anneau1: { cls: 'Rings', c: 'Ring', P: [/Cold damage to Attacks/i, /Lightning damage to Attacks/i, /increased Cold Damage/i], S: [/increased Attack Speed/i, /Critical/i, /Dexterity/i] },
+  amulette: { cls: 'Amulets', c: 'Amulet', P: [/increased (Elemental|Cold|Projectile) Damage/i, /Cold damage to Attacks/i], S: [/level of all projectile/i, /Critical/i, /Dexterity/i] },
+};
+const midVal = x => x.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, (m, a, b) => { const v = (+a + +b) / 2; return String(/\./.test(a + b) ? Math.round(v * 10) / 10 : Math.round(v)); });
+function diagItem(slot, lv) {
+  const D = DIAG[slot], DB = loadCraftDB();
+  let base;
+  if (slot === 'arme') { const st = lv < 55 ? 'camp' : cfg.stage || 'camp'; const all = bowBases(); const B = (st !== 'camp' && all.filter(b => /Obliterator|Warmonger/.test(b.n) && b.lv <= lv).sort((a, c) => c.dps - a.dps)[0]) || all.filter(b => b.lv <= lv).sort((a, c) => c.dps - a.dps)[0]; base = B && DB.bases.find(x => x.n === B.n); }
+  else base = DB.bases.filter(b => b.c === D.c && (b.r || 0) <= lv && (!D.tag || b.tg.includes(D.tag))).sort((a, c) => (c.r || 0) - (a.r || 0))[0];
+  if (!base) return null;
+  const wOf = m => { for (const [k, v] of m.w) if (base.tg.includes(k)) return v; return 0; };
+  const pick = (side, res, max) => { const out = [], seen = new Set(); for (const re of res) { const C = Object.values(DB.mods).filter(m => m.t === side && m.l <= lv && !seen.has(m.g) && re.test(m.x) && !/Minion|Spell|Allies|Totem/i.test(m.x) && wOf(m)).sort((a, c) => c.l - a.l); if (!C.length) continue; const grp = C[0].g, T = C.filter(m => m.g === grp); const m = T[2] || T[1] || T[0]; seen.add(grp); out.push(midVal(m.x)); if (out.length >= max) break; } return out; };
+  const mods = [...pick('P', D.P, 2), ...pick('S', D.S, 1)];   // un bon rare trouvable, pas un objet parfait
+  const text = `Item Class: ${D.cls}\nRarity: Rare\nDiagnostic\n${base.n}\n--------\nItem Level: ${lv}\n--------\n${mods.join('\n')}\n`;
+  return { slot, base: base.n, mods, text };
+}
+ipcMain.on('set-stage', (e, st) => { cfg.stage = ['camp', 'maps', 'end'].includes(st) ? st : 'camp'; save(); state.diag = null; dbg('étape du build : ' + cfg.stage); send(); });
+ipcMain.on('diag', () => {
+  const lv = state.charLevel || 1;
+  if (!pobBuilt) { state.diag = { err: 'PoB pas encore prêt, réessaie dans quelques secondes.' }; send(); return; }
+  const list = Object.keys(DIAG).map(sl => diagItem(sl, lv)).filter(Boolean);
+  state.diag = { busy: true, lv }; send();
+  const out = []; let n = list.length;
+  for (const d of list) pobCall({ cmd: 'compare', slot: TPOB[d.slot], text: d.text }, r => {
+    if (r.ok) { const b = r.base || {}, nw = r.new || {}; out.push({ ...d, text: undefined, dps: b.CombinedDPS ? (nw.CombinedDPS / b.CombinedDPS - 1) * 100 : 0, ehp: b.TotalEHP ? (nw.TotalEHP / b.TotalEHP - 1) * 100 : 0, cur: !!cfg.items[d.slot] }); }
+    else dbg('diag erreur ' + d.slot + ' ' + r.err);
+    if (--n === 0) { out.sort((a, c) => c.dps - a.dps); state.diag = { lv, at: Date.now(), list: out, dps: (state.pob && state.pob.base && state.pob.base.CombinedDPS) || 0 }; dbg('diag ' + out.map(x => x.slot + ' ' + x.dps.toFixed(0) + '%').join(', ')); send(); }
+  });
+});
+setInterval(() => { const f = path.join(OV_ROOT, 'test-diag.txt'); if (fs.existsSync(f)) { try { fs.unlinkSync(f); } catch (e) {} dbg('TEST diag'); ipcMain.emit('diag', {}); } }, 2000);
+let pobGuide = [], pobSupReq = '';
+ipcMain.on('pob-guide', (e, g) => { pobGuide = g || []; });
+ipcMain.on('pob-supports', (e, req) => {
+  const k = JSON.stringify(req); if (k === pobSupReq || !pobBuilt) return; pobSupReq = k;
+  req.cmd = 'supports'; req.build.cmd = 'build'; req.build.level = state.charLevel || 1; req.build.passives = state.passives || [];
+  req.build.class = state.charClass && state.charClass !== 'Ranger' ? state.charClass : ((state.passives || []).some(p => /^Ascendancy/i.test(p)) ? 'Deadeye' : 'Ranger');
+  pobCall(req, r => { state.pobSup = r.ok ? { list: r.list, skill: req.skill, at: Date.now() } : null; if (!r.ok) dbg('PoB supports erreur ' + r.err); send(); });
+});
+ipcMain.on('pob-build', (e, req) => {
+  req.cmd = 'build'; req.level = state.charLevel || 1; req.passives = state.passives || [];
+  req.class = state.charClass && state.charClass !== 'Ranger' ? state.charClass : ((state.passives || []).some(p => /^Ascendancy/i.test(p)) ? 'Deadeye' : 'Ranger');
+  const key = JSON.stringify(req); if (key === pobLastBuild && pobBuilt) return;
+  pobLastBuild = key; pobAll = Array.isArray(req.cmp) ? req.cmp : true; const who = cfg.curChar;
+  dbg('calcul demandé · préférés : ' + (req.prefs || []).join(', ') + ' · pièces : ' + Object.keys(req.items || {}).join(', ') + ' · sorts : ' + (req.skills || []).map(g => g.replace(/\s+1(?=\n|$)/g, '').replace(/\n/g, ' + ')).join(' | ') + ' · lus : ' + Object.entries(cfg.gems || {}).map(([n, t]) => n + ' [' + ((String(t).match(/^Level: .*$/m) || [])[0] || '?') + ']').join(', '));
+  pobCall(req, r => { dbg('PoB build ' + (r.ok ? 'ok ' + (r.main || 'sans sort') + ' DPS=' + Math.round((r.base || {}).CombinedDPS || 0) + ' vie=' + (r.base || {}).Life + ' nœuds manquants=' + (r.missing || []).length : 'ERREUR ' + r.err)); pobBuilt = !!r.ok; if (r.ok && who === cfg.curChar) snapPob(r.base, r.main && (req.sk || []).some(x => x.n === r.main && x.est) ? r.main + ' (supposé)' : r.main); if (who !== cfg.curChar) return; state.pob = { ok: r.ok, base: r.base, err: r.err, main: r.main, boss: req.boss || '', all: r.all || [], sk: req.sk || [], at: Date.now(), missing: (r.missing || []).length }; send(); if (lastItem && lastItem.compare) pobCompare(); if (r.ok) pobCall({ cmd: 'nodes', guide: pobGuide }, n => { state.pobNodes = n.ok ? n : null; send(); }); });
+});
+
+// ---- un jeu de données par personnage (stuff, gemmes, quêtes cochées, étape) ----
+const CHAR_KEYS = ['items', 'gems', 'setup', 'done', 'stage', 'baseAttr'];
+// perso dont le nom finit par « iceshot » = Ice Shot Deadeye
+function guessBuild(name) { cfg.charBuild = cfg.charBuild || {}; if (cfg.charBuild[name] === undefined && /iceshot$/i.test(name || '')) { cfg.charBuild[name] = 'iceshot'; save(); dbg('build reconnu : ' + name + ' = iceshot'); } return cfg.charBuild[name]; }
+function charSwitch(name, cls) {
+  cfg.chars = cfg.chars || {}; cfg.charBuild = cfg.charBuild || {};
+  if (!cfg.curChar) { cfg.curChar = name; guessBuild(name); }
+  else if (cfg.curChar === NEWC && !cfg.chars[name]) { // le perso neuf a enfin un nom : il garde ce qui a été noté
+    cfg.curChar = name; if (cfg.charBuild[NEWC] !== undefined) cfg.charBuild[name] = cfg.charBuild[NEWC]; delete cfg.charBuild[NEWC]; delete cfg.chars[NEWC]; guessBuild(name);
+  }
+  else {
+    const old = {}; CHAR_KEYS.forEach(k => { old[k] = cfg[k]; }); cfg.chars[cfg.curChar] = old;
+    if (cfg.curChar === NEWC) { delete cfg.chars[NEWC]; delete cfg.charBuild[NEWC]; }
+    const c = cfg.chars[name] || {};
+    cfg.items = c.items || {}; cfg.gems = c.gems || {}; cfg.setup = c.setup || {}; cfg.done = c.done || {}; cfg.stage = c.stage || 'camp'; cfg.baseAttr = c.baseAttr;
+    cfg.curChar = name; lastItem = null; state.sync = null; syncWait = null; state.diag = null; state.mk = null; state.pob = null; state.pobNodes = null; state.pobSup = null; pobLastBuild = ''; pobBuilt = false;
+  }
+  if (cfg.charBuild[name] === undefined) state.newChar = { name, cls }; else state.newChar = null;
+  save(); dbg('perso actif : ' + name + ' (' + cls + ') build=' + (cfg.charBuild[name] ?? '?'));
+}
+ipcMain.on('set-build', (e, name, id) => { cfg.charBuild = cfg.charBuild || {}; cfg.charBuild[name || cfg.curChar] = id; state.newChar = null; save(); dbg('build choisi : ' + id); send(); });
+// ---- builds ajoutés par la personne : elle télécharge le fichier du guide, l'overlay le lit et le range dans %APPDATA% ----
+const BST = new BF.Store(path.join(app.getPath('userData'), 'builds'));
+const bsend = m => { const P = { list: BST.list(), ...m }; for (const w of [gameWin, appWin, peek]) if (w && !w.isDestroyed()) w.webContents.send('builds', w === win ? P : { list: P.list }); };
+let bWait = null;
+const bDirs = () => [app.getPath('downloads'), path.join(app.getPath('documents'), 'My Games', 'Path of Exile 2', 'BuildPlanner')];
+function bStop() { if (bWait) { clearInterval(bWait.t); bWait = null; } }
+function bAdd(file, loud) {
+  let E = null; try { E = BF.read(file); } catch (e) { dbg('build illisible : ' + e.message); }
+  if (!E) { if (loud) bsend({ st: 'bad' }); return false; }
+  try { BST.add(E); } catch (e) { dbg('build non enregistré : ' + e.message); bsend({ st: 'bad' }); return true; }
+  bStop(); dbg('build ajouté : ' + E.id + ' (' + E.files.length + ' variante(s))'); bsend({ st: 'ok', id: E.id }); return true;
+}
+ipcMain.on('builds', async (e, a, v) => {
+  if (a === 'list') return bsend({});
+  if (a === 'open') {
+    const u = BF.mobaLink(v); if (!u) return bsend({ st: 'badlink' });
+    bStop(); const seen = {}, since = Date.now() - 2000, W = bWait = { t: setInterval(() => { if (Date.now() - since > 20 * 60000) { bStop(); return bsend({ st: 'late' }); } for (const f of BF.fresh(bDirs(), since, seen)) if (bWait === W && bAdd(f)) return; }, 1500) };
+    shell.openExternal(u); return bsend({ st: 'wait' });
+  }
+  if (a === 'pick') { const r = await dialog.showOpenDialog(win, { title: 'Fichier du build', defaultPath: app.getPath('downloads'), filters: [{ name: 'Build Path of Exile 2', extensions: ['build', 'zip'] }], properties: ['openFile'] }); if (!r.canceled && r.filePaths[0]) bAdd(r.filePaths[0], true); return; }
+  if (a === 'stop') { bStop(); return bsend({ st: '' }); }
+  if (a === 'del') { const id = String(v || ''); BST.del(id); for (const o of [cfg.charBuild || {}]) for (const n in o) if (o[n] === id || String(o[n]).startsWith(id + '.')) o[n] = 'none'; save(); bsend({ st: '' }); send(); }
+});
+// ---- fiche instantanée : Alt en jeu → copie de l'objet survolé → bulle à côté de la souris ----
+let peek = null, peekTimer = null, altOther = false, clipBefore = null, peekHover = false, peekHideT = null;
+function peekShow() {
+  if (!peek || peek.isDestroyed()) return;
+  const p = screen.getCursorScreenPoint(), d = screen.getDisplayNearestPoint(p).workArea, W = 380, H = 560;
+  let x = p.x + 28, y = p.y - 60; if (x + W > d.x + d.width) x = p.x - W - 28; y = Math.max(d.y, Math.min(y, d.y + d.height - H));
+  peek.setBounds({ x: Math.round(x), y: Math.round(y), width: W, height: H });
+  peekMode = 'peek'; peek.setIgnoreMouseEvents(true, { forward: true }); peekHover = false; peek.showInactive(); peek.setAlwaysOnTop(true, 'screen-saver');
+}
+let peekMode = 'peek';
+function cmpShow() {
+  if (!peek || peek.isDestroyed()) return;
+  peekMode = 'cmp'; if (lastItem) lastItem = { ...lastItem, cmpPop: true };
+  const d = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea, W = 620, H = 640;
+  peek.setBounds({ x: Math.round(d.x + (d.width - W) / 2), y: Math.round(d.y + d.height * 0.12), width: W, height: H });
+  peek.setIgnoreMouseEvents(true, { forward: true }); peekHover = false; peek.showInactive(); peek.setAlwaysOnTop(true, 'screen-saver'); send();
+}
+function peekHide(force) { clearTimeout(peekHideT); if (!peek || peek.isDestroyed()) return; if (!force && peekHover) return; peek.hide(); }
+ipcMain.on('peek-size', (e, h) => { if (peek && !peek.isDestroyed()) { const b = peek.getBounds(); peek.setBounds({ ...b, height: Math.max(80, Math.min(700, Math.round(h) + 16)) }); } });
+ipcMain.on('peek-hover', (e, on) => { peekHover = !!on; if (peek && !peek.isDestroyed()) peek.setIgnoreMouseEvents(!on, { forward: true }); });
+ipcMain.on('peek-act', (e, a, arg) => {
+  if (!lastItem) return;
+  if (a === 'equip' || a === 'equip2') { if (a === 'equip') pin(false, true); else pin(true); if (peekMode === 'cmp') setTimeout(() => peekHide(true), 1200); }
+  else if (a === 'compare') { lastItem = { ...lastItem, compare: true }; send(); pobCompare(); cmpShow(); }
+  else if (a === 'price') tradeFor(lastItem);
+  else if (a === 'market') openMarket(lastItem);
+  else if (a === 'url' && /^https:\/\/(poe2db\.tw|www\.poe2wiki\.net|poe2wiki\.net|www\.pathofexile\.com)\//.test(String(arg))) shell.openExternal(String(arg));
+  else if (a === 'close') peekHide(true);
+});
+function pobCompare() {
+  if (!lastItem || !pobBuilt) return;
+  const cls = (lastItem.text.match(/^Item Class: (.+)$/m) || [])[1]?.trim() || '', slots = POBSLOT[cls]; if (!slots) return;
+  const it = lastItem, out = [];
+  let n = slots.length;
+  slots.forEach(sl => pobCall({ cmd: 'compare', slot: sl, text: it.text, all: pobAll }, r => { if (r.ok) out.push({ slot: sl, base: r.base, new: r.new, skills: r.skills || [] }); else dbg('PoB compare erreur ' + r.err); if (--n === 0 && lastItem && lastItem.at === it.at) { lastItem = { ...lastItem, pob: out }; send(); out.forEach(o => fairCompare(it, o)); } }));
+}
+// socket remplie d'un côté seulement : on refait le calcul sans ce que les sockets donnent, des deux côtés
+const PSL = Object.fromEntries(Object.entries(TPOB).map(([a, b]) => [b, a]));
+function fairCompare(it, o) {
+  const worn = (cfg.items || {})[PSL[o.slot]] || '', a = TC.extras(it.text), b = TC.extras(worn);
+  const done = fair => { if (lastItem && lastItem.at === it.at) { o.ex = { nw: a, cur: b, worn: !!worn, fair }; lastItem = { ...lastItem, pob: [...lastItem.pob] }; send(); } };
+  if (!worn || a.runes.join('|') === b.runes.join('|')) return done(null);
+  const ask = (t, f) => pobCall({ cmd: 'compare', slot: o.slot, text: TC.bare(t), all: pobAll }, r => f(r.ok ? r : null));
+  ask(it.text, x => b.runes.length ? ask(worn, y => done(x && y ? { a: x, b: y } : null)) : done(x ? { a: x, b: { new: x.base, skills: (x.skills || []).map(k => ({ n: k.n, new: k.base })) } } : null));
+}
+// ---- mise à jour du perso depuis un code Path of Building copié ----
+let syncWait = null;
+const passOf = (name, log) => { const F = (cfg.passFix || {})[name]; if (!F) return log; const L = new Set(log), b = new Set(F.base); return [...F.list.filter(p => L.has(p) || !b.has(p)), ...log.filter(p => !b.has(p) && !F.list.includes(p))]; };
+function syncFrom(text, manual) {
+  const say = o => { state.sync = { at: Date.now(), ...o }; send(); };
+  const xml = PC.decode(text), h = xml ? require('crypto').createHash('sha1').update(xml).digest('hex').slice(0, 12) : '';
+  if (!manual && (!xml || h === cfg.lastCode)) return;      // code déjà pris (redémarrage) : on ne réécrit pas le perso
+  if (!manual && !pobReady) { lastClip = ''; return; }       // moteur pas encore prêt : on réessaie tout seul
+  if (!xml) { if (manual) say({ kind: 'help', link: PC.looksLikeLink(text), planner: PC.looksLikePlanner(text) }); return; }
+  if (!pobReady) return say({ kind: 'err', err: 'Le calcul démarre à peine : réessaie dans quelques secondes.' });
+  if (!cfg.curChar) return say({ kind: 'err', err: 'L\'overlay ne sait pas encore quel perso tu joues.' });
+  const who = cfg.curChar; syncWait = null; cfg.lastCode = h; save(); say({ kind: 'busy' });
+  pobBuilt = false; pobLastBuild = '';
+  pobCall({ cmd: 'import', xml }, r => {
+    pobBuilt = false; pobLastBuild = ''; setTimeout(send, 1700);      // le moteur reprend ton perso
+    if (who !== cfg.curChar) return say({ kind: 'err', err: 'Tu as changé de perso pendant la lecture : recommence.' });
+    if (!r.ok) { dbg('code PoB illisible'); return say({ kind: 'err', err: 'Ce code n\'est pas lisible.' }); }
+    if (!Object.keys(r.items || {}).length && !(r.skills || []).length) return say({ kind: 'err', err: 'Ce code ne contient ni stuff ni sorts.' });
+    const M = PC.matches(r, { cls: state.charClass, lv: state.charLevel, passives: state.passives });
+    dbg('code PoB lu : ' + (r.asc || r.class) + ' niv ' + r.level + ', ' + Object.keys(r.items || {}).length + ' pièces, ' + (r.skills || []).length + ' sorts, ' + (r.passives || []).length + ' passifs' + (M.ok ? '' : ' · différent : ' + M.why.join(', ')));
+    if (M.ok) return syncApply(r, who);
+    syncWait = { r, who }; say({ kind: 'ask', at: Date.now(), cls: r.asc && r.asc !== 'None' ? r.asc : r.class, lv: r.level, me: { cls: state.charClass, lv: state.charLevel }, why: M.why });
+  });
+}
+function syncApply(r, who) {
+  const N = PC.convert(r, loadCraftDB(), Date.now(), r.level || state.charLevel || 1), old = cfg.setup || {};
+  cfg.passFix = cfg.passFix || {}; const log = (LC.chars[who] && LC.view(who) || {}).passives || [];
+  cfg.syncOld = { who, at: Date.now(), items: cfg.items, gems: cfg.gems, setup: cfg.setup, fix: cfg.passFix[who] || null };
+  if (Object.keys(N.items).length) cfg.items = N.items;
+  if (Object.keys(N.setup).length) { cfg.gems = { ...cfg.gems, ...N.gems }; cfg.setup = N.setup; for (const n in N.setup) delete HID()[n]; for (const n in old) for (const r of ['main', 'boss']) if (old[n][r] && cfg.setup[n]) cfg.setup[n][r] = true; }
+  const P = r.passives || [], same = P.length === log.length && P.every(p => log.includes(p));
+  if (P.length && !same) cfg.passFix[who] = { list: P, base: log }; else delete cfg.passFix[who];
+  (cfg.syncLv = cfg.syncLv || {})[who] = state.charLevel || r.level;
+  state.diag = null; syncChar(); save();
+  state.sync = { kind: 'ok', at: Date.now(), lv: r.level, me: state.charLevel, items: Object.keys(N.items).length, skills: Object.keys(N.setup).length, sup: Object.values(N.setup).reduce((a, x) => a + x.sup.length, 0), pass: P.length };
+  send();
+}
+ipcMain.on('sync-char', (e, a) => {
+  if (a === 'yes') { if (syncWait && syncWait.who === cfg.curChar) { const w = syncWait; syncWait = null; syncApply(w.r, w.who); } else { state.sync = null; send(); } }
+  else if (a === 'close') { syncWait = null; state.sync = null; send(); }
+  else if (a === 'undo') { const O = cfg.syncOld; if (O && O.who === cfg.curChar) { cfg.items = O.items; cfg.gems = O.gems; cfg.setup = O.setup; if (O.fix) cfg.passFix[O.who] = O.fix; else if (cfg.passFix) delete cfg.passFix[O.who]; delete cfg.syncOld; state.diag = null; syncChar(); save(); state.sync = { kind: 'undone', at: Date.now() }; } else state.sync = null; send(); }
+  else if (a === 'again') { let t = ''; try { t = clipboard.readText(); } catch (x) {} syncFrom(t, true); }
+  else {  // code tout juste copié : on le lit ; sinon on ouvre la page du perso, la personne y copie son code elle-même
+    let t = ''; try { t = clipboard.readText(); } catch (x) {}
+    const xml = PC.decode(t); if (xml && require('crypto').createHash('sha1').update(xml).digest('hex').slice(0, 12) !== cfg.lastCode) return syncFrom(t, true);
+    const ok = (cfg.ninja || {})[cfg.curChar]; shell.openExternal(PC.ninjaUrl(ok, cfg.curChar));
+    state.sync = { kind: 'help', opened: true, known: !!ok, used: !!xml, at: Date.now() }; send();
+  }
+});
+// potentiel d'un objet : on fait calculer par PoB plusieurs versions complétées au hasard
+ipcMain.on('craft-sim', (e, q) => {
+  if (!q || !lastItem || lastItem.at !== q.at || !pobBuilt || !(q.texts || []).length || lastItem.simK === q.k) return;
+  lastItem = { ...lastItem, simK: q.k, sim: null }; const R = [], t0 = Date.now(); let n = q.texts.length;
+  const pct = (a, b) => b ? (a / b - 1) * 100 : 0, mid = a => a.sort((x, y) => x - y)[a.length >> 1];
+  for (const text of q.texts) pobCall({ cmd: 'compare', slot: q.slot, text }, r => {
+    if (r.ok) R.push([pct(r.new.CombinedDPS || 0, r.base.CombinedDPS || 0), pct(r.new.TotalEHP || 0, r.base.TotalEHP || 0)]);
+    if (--n || !lastItem || lastItem.at !== q.at || lastItem.simK !== q.k) return;
+    lastItem = { ...lastItem, sim: R.length ? { p: R.filter(x => x[0] + x[1] > 1).length / R.length, dps: mid(R.map(x => x[0])), ehp: mid(R.map(x => x[1])), n: R.length } : { err: 1 } };
+    dbg('potentiel ' + R.length + ' essais en ' + (Date.now() - t0) + ' ms'); send();
+  });
+});
+// ---- perso en jeu : d'après logchars.js ----
+let LC = new LogChars(), logRest = Buffer.alloc(0), lastLv = 0;
+const NEWC = '~nouveau';   // perso tout neuf : le jeu ne donne son nom qu'au niveau 2
+function syncChar() {
+  const u = LC.cur, name = u.fresh ? NEWC : u.name || (state.charName ? null : LC.chars[cfg.curChar] ? cfg.curChar : null);
+  state.charSure = u.sure; state.charFresh = u.fresh; state.charAsk = !u.fresh && !u.name && u.cand.length ? u.cand.slice(0, 6) : null;
+  if (!name) return;      // on ne sait pas encore : on garde l'affichage, l'overlay demande qui joue
+  const c = u.fresh ? { name: '', cls: '', lv: 1, lvT: [], deaths: [], passives: [], sp: {} } : LC.view(name);
+  if (!c) return;
+  if (name !== cfg.curChar) charSwitch(name, c.cls);
+  else if (guessBuild(name) === undefined && !state.newChar) state.newChar = { name, cls: c.cls };
+  state.charName = u.fresh ? 'Nouveau perso' : name; state.charClass = c.cls; state.charLevel = c.lv;
+  const ps = passOf(name, c.passives); state.passives = ps; state.alloc = ps.filter(p => !/^Ascendancy/i.test(p)).length;
+  state.lvT = c.lvT.slice(-30); state.speakers = c.sp; state.pts = c.pts || []; state.born = !!c.lvT.length && c.lvT[0][0] === 2;
+  cfg.deaths = Object.fromEntries(c.deaths.slice(-200).map(d => [d.t + '|' + name, { t: d.t, who: state.charName, zone: d.zone, lvl: d.lvl, by: d.by }]));
+  if (c.lv !== lastLv) { lastLv = c.lv; dbg('niveau ' + c.lv); }
+}
+ipcMain.on('set-char', (e, name) => { if (!LC.chars[name]) return; LC.setManual(name); cfg.manual = LC.manual; save(); dbg('perso choisi à la main : ' + name); syncChar(); send(); });
+// résumé de chaque perso pour le tableau de bord (ce que le journal et l'overlay savent vraiment)
+function charList() {
+  const out = [];
+  for (const n of Object.keys(LC.chars)) {
+    const c = LC.view(n) || LC.chars[n], act = n === cfg.curChar, d = act ? cfg : (cfg.chars || {})[n] || {};
+    out.push({ name: n, cls: c.cls, lv: c.lv, lvT: c.lvT, first: c.first, last: c.last, ms: c.ms, actMs: c.actMs, maps: c.maps, pts: c.pts || [], born: !!c.lvT.length && c.lvT[0][0] === 2, zone: c.zone, areaLevel: c.areaLevel, deaths: c.deaths, passives: passOf(n, c.passives), sp: c.sp, active: act, build: (cfg.charBuild || {})[n] ?? null,
+      wref: (k => k && !act ? { [k]: weaponRef(k, c.lv) } : null)(((/^Item Class: (.+)$/m.exec((d.items || {}).arme || '') || [])[1] || '').trim()), items: d.items || {}, gems: d.gems || {}, setup: d.setup || {}, done: d.done || {}, stage: d.stage || 'camp', pob: (cfg.charPob || {})[n] || null, hist: (cfg.hist || {})[n] || {} });
+  }
+  if (cfg.curChar === NEWC) out.push({ name: 'Nouveau perso', cls: '', lv: 1, lvT: [], first: Date.now(), last: Date.now(), ms: 0, actMs: {}, maps: 0, zone: state.zone || '', deaths: [], passives: [], sp: {}, active: true, fresh: true, build: (cfg.charBuild || {})[NEWC] ?? null, items: cfg.items || {}, gems: {}, setup: {}, done: cfg.done || {}, stage: 'camp', pob: null, hist: {} });
+  return out.sort((a, b) => b.active - a.active || b.last - a.last);
+}
+// une photo des chiffres PoB par niveau, pour les courbes
+function snapPob(b, main) {
+  const n = cfg.curChar; if (!n || n === NEWC || !b || !Object.keys(cfg.items || {}).length) return;
+  const keep = {}; for (const k of ['CombinedDPS', 'Life', 'EnergyShield', 'Evasion', 'Armour', 'TotalEHP', 'FireResist', 'ColdResist', 'LightningResist', 'ChaosResist', 'Str', 'Dex', 'Int', 'Spirit', 'Mana']) keep[k] = b[k];
+  cfg.charPob = cfg.charPob || {}; cfg.charPob[n] = { base: keep, main, lv: state.charLevel, at: Date.now() };
+  cfg.hist = cfg.hist || {}; const H = cfg.hist[n] = cfg.hist[n] || {}; H[state.charLevel || 1] = [Math.round(b.CombinedDPS || 0), Math.round(b.Life || 0), Math.round(b.TotalEHP || 0)];
+  dirty = true;
+}
+function readLog(initial) {
+  try {
+    const st = fs.statSync(cfg.logPath);
+    state.logOk = true;
+    if (st.size < pos) initial = true;
+    if (initial) pos = Math.max(0, st.size - 40 * 1024 * 1024);
+    if (st.size > pos) {
+      const fd = fs.openSync(cfg.logPath, 'r');
+      const buf = Buffer.alloc(st.size - pos);
+      fs.readSync(fd, buf, 0, buf.length, pos);
+      fs.closeSync(fd);
+      pos = st.size;
+      if (initial) { LC = new LogChars(cfg.manual); logRest = Buffer.alloc(0); }
+      // on ne traite que des lignes complètes : la fin coupée attend la lecture suivante
+      const all = Buffer.concat([logRest, buf]), cut = all.lastIndexOf(10) + 1; logRest = all.subarray(cut);
+      const text = all.subarray(0, cut).toString('utf8');
+      parse(text); if (initial) LC.load(text); else for (const l of text.split(/\r?\n/)) LC.line(l);
+      syncChar();
+      if (initial) dbg('journal relu : ' + (state.charName || '?') + ' niv ' + state.charLevel + ', ' + state.alloc + ' points, derniers : ' + (state.passives || []).slice(-4).join(', '));
+      send();
+    }
+  } catch (e) { if (state.logOk) { state.logOk = false; send(); } state.logOk = false; }
+}
+
+let altDown = false, ctrlDown = false, priceOnly = 0, numMode = null;
+function interactive() { return moveMode || altDown || appMode; }
+function applyMouse() { if (!gameWin || appMode) return; gameWin.setIgnoreMouseEvents(!interactive(), { forward: true }); }
+function setupAlt() {
+  try {
+    const { uIOhook, UiohookKey } = (global.OV_REQUIRE || require)('uiohook-napi');
+    const isAlt = e => e.keycode === UiohookKey.Alt || e.keycode === UiohookKey.AltRight;
+    const isCtrl = e => e.keycode === UiohookKey.Ctrl || e.keycode === UiohookKey.CtrlRight;
+    uIOhook.on('keydown', e => {
+      if (isAlt(e) && !altDown) { altDown = true; applyMouse(); send(); altOther = false; clearTimeout(peekTimer);
+        peekTimer = setTimeout(() => { if (!altDown || altOther || !poeFront() || fgName == null && appMode && win && win.isFocused()) return; try { clipBefore = clipboard.readText(); } catch (err) { clipBefore = null; } numMode = { kind: 'peek', at: Date.now() }; lastClip = ''; try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} setTimeout(pollClip, 90); setTimeout(pollClip, 220); setTimeout(() => { if (numMode && numMode.kind === 'peek') { numMode = null; clipBefore = null; } }, 700); }, 160); }
+      else if (altDown && !isAlt(e)) altOther = true;
+      if (isCtrl(e)) ctrlDown = true;
+      // Pavé numérique (Verr. Num activé) : 1 équiper · 2 comparer · 3 prix · 4 équiper anneau 2 · 5 onglet · 6 masquer · 7 récompense de la zone faite · 8 onglet Stuff · 9 réglages
+      { const fk = Object.keys(UiohookKey).find(n => /^F\d+$/.test(n) && UiohookKey[n] === e.keycode); if (fk) { const acc = (e.shiftKey ? 'Shift+' : '') + fk; if (fkeyFallback[acc] && (acc === cfg.keys.toggle || hotOk())) { fkeyFallback[acc](); return; } } }
+      if (!hotOk()) return;   // pas dans Path of Exile : seul F6 marche
+      if (appMode && win && win.isFocused()) return;
+      const NUM = { [UiohookKey.Numpad1]: 'equip', [UiohookKey.Numpad2]: 'compare', [UiohookKey.Numpad3]: 'price', [UiohookKey.Numpad4]: 'equip2' };
+      // bulle Alt affichée : 3 = prix chez les vendeurs, 4 = le marché s'ouvre quand Alt est relâché
+      if (altDown && peekMode === 'peek' && peek && peek.isVisible() && lastItem && lastItem.peek && (e.keycode === UiohookKey.Numpad3 || e.keycode === UiohookKey.Numpad4)) {
+        if (e.keycode === UiohookKey.Numpad3) { if (!lastItem.trade || !/^(wait|trade)$/.test(lastItem.trade.kind)) { dbg('touche bulle : prix'); tradeFor(lastItem); } }
+        else if (!openOnUp) { dbg('touche bulle : marché'); openOnUp = true; lastItem = { ...lastItem, mkt: true }; send(); }
+        return;
+      }
+      if (NUM[e.keycode]) { dbg('touche ' + NUM[e.keycode]); numMode = { kind: NUM[e.keycode], at: Date.now() }; lastClip = ''; setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} }, 30); }
+      else if (e.keycode === UiohookKey.NumpadMultiply) { dbg('touche craft'); numMode = { kind: 'craft', at: Date.now() }; lastClip = ''; setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl, UiohookKey.Alt]); } catch (err) {} }, 30); }
+      else if (e.keycode === UiohookKey.Numpad5) { if (win) win.webContents.send('tab'); }
+      else if (e.keycode === UiohookKey.Numpad6) toggleWin();
+      else if (e.keycode === UiohookKey.Numpad7) { if (win) win.webContents.send('show-tab', '#markzone'); }
+      else if (e.keycode === UiohookKey.Numpad8) { if (win) { reveal(); win.webContents.send('show-tab', 'stuff'); } }
+      else if (e.keycode === UiohookKey.Numpad9) setMove(!moveMode);
+      else if (e.keycode === UiohookKey.Numpad0) setAppMode(!appMode);
+      if (e.keycode === UiohookKey.D && (ctrlDown || e.ctrlKey)) {
+        // Ctrl+D : on demande au jeu de copier l'objet survolé (Ctrl+C), puis on affiche son prix
+        priceOnly = Date.now(); lastClip = '';
+        setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} }, 30);
+      }
+    });
+    uIOhook.on('keyup', e => {
+      if (isAlt(e) && altDown) { altDown = false; applyMouse(); send(); clearTimeout(peekTimer); if (openOnUp) { openOnUp = false; const it = lastItem; lastItem = { ...lastItem, mkt: false }; if (it) setTimeout(() => openMarket(it), 80); }
+        // un prix demandé reste affiché quelques secondes après avoir relâché Alt
+        if (peekMode === 'peek') { const T = lastItem && lastItem.peek && lastItem.trade; if (T) { const t0 = Date.now(), chk = () => { if (altDown || peekMode !== 'peek') return; const k = lastItem && lastItem.trade && lastItem.trade.kind; if (k === 'wait' && Date.now() - t0 < 15000) return setTimeout(chk, 400); peekHideT = setTimeout(() => { if (!altDown && peekMode === 'peek') peekHide(); }, 5000); }; chk(); } else peekHide(true); } }
+      if (isCtrl(e)) ctrlDown = false;
+    });
+    uIOhook.start();
+  } catch (e) { console.error('Alt hook indisponible', e); }
+}
+// réglages + déplacement (F8) : marche aussi depuis l'appli, qui revient quand on a fini
+let moveFromApp = false;
+function setMove(on) {
+  if (!win) return;
+  dbg('réglages ' + (on ? 'ouverts' : 'fermés'));
+  if (on && appMode) { moveFromApp = true; setAppMode(false); }
+  moveMode = on;
+  if (on) {
+    const b = win.getBounds(), wa = screen.getDisplayMatching(b).workArea;
+    if (b.width > wa.width * 0.7 && b.height > wa.height * 0.7) { win.setBounds({ x: wa.x + wa.width - 360, y: wa.y + 80, width: 340, height: 380 }); keepB(); } // taille de l'appli gardée par erreur
+  }
+  win.setFocusable(on || appMode);
+  if (on) { win.showInactive(); win.focus(); }
+  applyMouse(); send();
+  if (!on && moveFromApp) { moveFromApp = false; setAppMode(true); }
+}
+const keepB = () => { if (wide || appMode || !gameWin || gameWin.isMinimized()) return; const b = gameWin.getBounds(); cfg.x = b.x; cfg.y = b.y; cfg.w = b.width; cfg.h = b.height; save(); };
+ipcMain.on('move-on', () => setMove(true));
+ipcMain.on('set-zoom', (e, z) => { cfg.zoom = Math.max(0.8, Math.min(1.6, +z || 1)); save(); send(); });
+// coin de l'écran où se trouve l'overlay, ou taille et place d'origine
+ipcMain.on('place', (e, c) => {
+  if (!win || appMode || wide) return; const wa = screen.getDisplayMatching(win.getBounds()).workArea, b = win.getBounds(), m = 12;
+  if (c === 'reset') { cfg.zoom = 1; win.setBounds({ x: wa.x + wa.width - 360, y: wa.y + 80, width: 340, height: 380 }); }
+  else win.setBounds({ x: /l/.test(c) ? wa.x + m : wa.x + wa.width - b.width - m, y: /t/.test(c) ? wa.y + m : wa.y + wa.height - b.height - m, width: b.width, height: b.height });
+  keepB(); send();
+});
+
+const fkeyFallback = {};
+
+// ---- fenêtre active : les raccourcis ne marchent que dans Path of Exile (ou dans l'overlay) ----
+let fgName = null, fgProc = null;
+function fgWatch() {
+  if (closing || process.platform !== 'win32') return;
+  const ps = 'Add-Type -TypeDefinition \'using System;using System.Runtime.InteropServices;public class FG{[DllImport("user32.dll")]public static extern IntPtr GetForegroundWindow();[DllImport("user32.dll")]public static extern uint GetWindowThreadProcessId(IntPtr h,out uint p);}\';$last="";while($true){$p=0;[void][FG]::GetWindowThreadProcessId([FG]::GetForegroundWindow(),[ref]$p);$n="";try{$n=(Get-Process -Id $p -ErrorAction Stop).ProcessName}catch{};if($n -ne $last){[Console]::Out.WriteLine($n);[Console]::Out.Flush();$last=$n};Start-Sleep -Milliseconds 400}';
+  try {
+    const cp = fgProc = require('child_process').spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
+    cp.on('error', e => { fgName = null; dbg('fenêtre active indisponible : ' + e.message); });
+    let buf = '';
+    cp.stdout.on('data', d => { buf += d.toString(); let i; while ((i = buf.indexOf('\n')) >= 0) { const n = buf.slice(0, i).trim(); buf = buf.slice(i + 1); const lvl = () => poeFront() ? 2 : hotOk() ? 1 : 0, was = lvl(); fgName = n; const now = lvl(); if (was !== now) registerKeys(now < 2); } });
+    cp.on('exit', () => { fgName = null; if (!closing) setTimeout(fgWatch, 5000); });
+    dbg('surveillance de la fenêtre active lancée');
+  } catch (e) { dbg('fenêtre active indisponible : ' + e.message); }
+}
+const poeFront = () => fgName == null || /pathofexile/i.test(fgName);       // inconnu = on laisse marcher
+const hotOk = () => poeFront() || /overlay deadeye|electron/i.test(fgName || '');
+function registerKeys(onlyToggle) {
+  globalShortcut.unregisterAll();
+  const k = cfg.keys;
+  // après un redémarrage auto, l'ancienne instance peut encore tenir la touche : on réessaie
+  // si Windows refuse la touche (déjà prise), on l'écoute quand même via le hook clavier
+  const reg = (acc, fn) => { let ok = false; try { ok = globalShortcut.register(acc, fn); } catch (e) {} if (!ok) fkeyFallback[acc] = fn; else delete fkeyFallback[acc]; dbg('raccourci ' + acc + (ok ? ' ok' : ' → hook clavier')); };
+  reg(k.toggle, toggleWin);
+  if (hotOk()) reg(k.move, () => setMove(!moveMode));   // dans le jeu et dans l'overlay
+  if (onlyToggle) return;   // ailleurs : seul F6 (masquer / afficher) reste actif
+  reg(k.tab, () => { if (win) win.webContents.send('tab'); });
+  reg(k.pin, () => pin(false, lastItem && /^Item Class: Rings/m.test(lastItem.text) ? false : true));
+  reg(k.pin2, () => pin(true));
+}
+
+app.whenReady().then(() => {
+  if (cfg.iconsV !== 2) { cfg.icons = {}; cfg.iconsV = 2; save(); }
+  setTimeout(pobStart, 1500);
+  const wa = screen.getPrimaryDisplay().workArea;
+  win = gameWin = new BrowserWindow({
+    width: cfg.w, height: cfg.h,
+    x: cfg.x ?? wa.x + wa.width - cfg.w - 20, y: cfg.y ?? wa.y + 80,
+    frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: false,
+    resizable: true, focusable: false, hasShadow: false,
+    title: 'Overlay Deadeye',
+    webPreferences: { preload: path.join(BASE, 'preload.js'), contextIsolation: true },
+  });
+  // croix, Alt+F4 ou barre des tâches : la fiche objet cachée gardait l'appli ouverte, avec des erreurs à la chaîne
+  win.on('closed', () => { win = gameWin = null; setImmediate(quit, 'fenêtre fermée'); });
+  win.on('session-end', () => shutdown('arrêt de Windows'));
+  makeAppWin();
+  win.setAlwaysOnTop(true, 'screen-saver');
+  win.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  win.setOpacity(cfg.alpha ? 1 : cfg.opacity);
+  win.loadFile(path.join(BASE, 'app', 'index.html'));
+  // mise à jour automatique : vérifie les dates des fichiers toutes les 2 s
+  const stamp = f => { try { return fs.statSync(path.join(BASE, f)).mtimeMs; } catch (e) { return 0; } };
+  const uiFiles = () => { try { return fs.readdirSync(path.join(BASE, 'app')).map(f => 'app/' + f); } catch (e) { return []; } };
+  let pendingSig = 0, coreSig = stamp('core.js') + stamp('preload.js'), uiSig = uiFiles().map(stamp).join(',');
+  setInterval(() => {
+    const c = stamp('core.js') + stamp('preload.js');
+    // on attend que le fichier ne bouge plus (copie terminée) avant de redémarrer, et on libère les touches
+    if (c !== coreSig) { if (c !== pendingSig) { pendingSig = c; return; } app.relaunch({ args: process.argv.slice(1).filter(a => !/^--reprise=/.test(a)).concat('--reprise=' + (!appMode ? 'jeu' : win && win.isFocused() ? 'devant' : 'calme')) }); quit('redémarrage après mise à jour'); return; }
+    pendingSig = 0;
+    const u = uiFiles().map(stamp).join(',');
+    if (u !== uiSig) { uiSig = u; for (const w of [gameWin, appWin]) if (w && !w.isDestroyed()) w.webContents.reloadIgnoringCache(); if (peek && !peek.isDestroyed()) peek.webContents.reloadIgnoringCache(); }
+  }, 2000);
+  win.setIgnoreMouseEvents(true, { forward: true });
+  win.on('moved', keepB); win.on('resized', keepB);
+  let firstLoad = true;
+  win.webContents.on('did-finish-load', () => { bsend({}); readLog(true); send(); if (firstLoad) { firstLoad = false; const rp = (process.argv.find(a => /^--reprise=/.test(a)) || '').slice(10); if (rp ? rp !== 'jeu' : cfg.startMode !== 'game') setTimeout(() => setAppMode(true, rp === 'calme'), 300); } });
+  peek = new BrowserWindow({ width: 380, height: 560, show: false, frame: false, transparent: true, alwaysOnTop: true, skipTaskbar: true, resizable: false, focusable: false, hasShadow: false, title: 'Fiche objet', webPreferences: { preload: path.join(BASE, 'preload.js'), contextIsolation: true } });
+  peek.on('closed', () => { peek = null; });
+  peek.setAlwaysOnTop(true, 'screen-saver'); peek.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true });
+  peek.loadFile(path.join(BASE, 'app', 'index.html'), { search: 'peek=1' });
+  peek.webContents.on('did-finish-load', () => { bsend({}); send(); });
+  registerKeys();
+  setupAlt();
+  fgWatch();
+  setInterval(() => readLog(false), 700);
+  setInterval(pollClip, 500);
+  refreshPrices(); setInterval(refreshPrices, 30 * 60 * 1000);
+  // remet l'overlay au-dessus du jeu régulièrement
+  setInterval(() => { if (win && !appMode && win.isVisible()) win.setAlwaysOnTop(true, 'screen-saver'); }, 3000);
+});
+
+ipcMain.on('set-step', (e, s) => { cfg.step = Math.max(0, Math.min(99, s | 0)); save(); send(); });
+setInterval(() => { if (!state.logOk) { const f = findLog(); if (f && f !== cfg.logPath) { cfg.logPath = f; save(); pos = 0; readLog(true); send(); } } }, 20000);
+ipcMain.on('set-league', (e, n) => { cfg.league = String(n || '').trim().slice(0, 60); save(); priceTry = 0; refreshPrices(); send(); });
+ipcMain.on('set-log', (e, p) => { cfg.logPath = String(p || '').trim().replace(/^"|"$/g, ''); save(); pos = 0; readLog(true); send(); });
+ipcMain.on('copy-text', (e, t) => { try { lastClip = String(t); clipboard.writeText(String(t)); } catch (err) {} });
+ipcMain.on('set-alpha', (e, a) => { cfg.alpha = { bg: Math.max(0, Math.min(1, +a.bg)), tx: Math.max(0.3, Math.min(1, +a.tx)) }; cfg.opacity = 1; if (win) win.setOpacity(1); save(); send(); });
+ipcMain.on('set-opacity', (e, o) => { cfg.opacity = Math.max(0.3, Math.min(1, +o || 0.9)); if (!wide) win.setOpacity(cfg.opacity); save(); });
+ipcMain.on('move-off', () => setMove(false));
+// Mode appli : souris et clavier actifs (planifier stuff, gemmes, arbre)
+// en mode appli c'est une fenêtre normale : les autres passent devant, elle est dans la barre des tâches
+// Mode appli : une vraie fenêtre Windows à part (se tire par le haut, s'agrandit, s'ancre avec Win + flèches).
+// La fenêtre du jeu est transparente, et Windows ne sait pas ancrer une fenêtre transparente : d'où les deux.
+const APP_MIN = { w: 720, h: 480 };
+let appPlaced = false, appMaxLater = false, appTab = null, appSaveT = null, appFitT = null;
+const appLive = () => !!appWin && !appWin.isDestroyed();
+// assez du haut de la fenêtre est-il visible pour pouvoir l'attraper ?
+function grabbable(b) { return screen.getAllDisplays().some(({ workArea: a }) => Math.min(b.x + b.width, a.x + a.width) - Math.max(b.x, a.x) >= 160 && b.y >= a.y - 12 && b.y + 40 <= a.y + a.height); }
+function fitIn(b, a) { const width = Math.min(b.width, a.width), height = Math.min(b.height, a.height); return { x: Math.round(Math.max(a.x, Math.min(b.x, a.x + a.width - width))), y: Math.round(Math.max(a.y, Math.min(b.y, a.y + a.height - height))), width: Math.round(width), height: Math.round(height) }; }
+function centered(a, b) { const width = Math.min(b ? b.width : 1280, a.width - 40), height = Math.min(b ? b.height : 800, a.height - 40); return { x: Math.round(a.x + (a.width - width) / 2), y: Math.round(a.y + (a.height - height) / 2), width, height }; }
+function setAppB(b) { appWin.setBounds(b); const g = appWin.getBounds(); if (Math.abs(g.width - b.width) > 2 || Math.abs(g.height - b.height) > 2) appWin.setBounds(b); }   // écrans à zoom différent : la 2e fois est la bonne
+function placeApp(calm) {   // première ouverture : là où elle était, sinon agrandie sur son écran comme avant
+  if (appPlaced) return fitApp(); appPlaced = true;
+  const ds = screen.getAllDisplays(), s = cfg.appB, ok = s && [s.x, s.y, s.width, s.height].every(Number.isFinite), max = ok ? !!cfg.appMax : true;
+  let d = ds.find(x => x.id === cfg.appDisp);
+  let b = ok ? { x: s.x, y: s.y, width: Math.max(APP_MIN.w, s.width), height: Math.max(APP_MIN.h, s.height) } : null;
+  if (!b) b = centered((d || screen.getDisplayMatching(gameWin.getBounds())).workArea);
+  else if (max && d && screen.getDisplayMatching(b).id !== d.id) b = centered(d.workArea, b);
+  else if (!grabbable(b)) b = fitIn(b, screen.getDisplayMatching(b).workArea);
+  setAppB(b);
+  if (max) { if (calm) appMaxLater = true; else appWin.maximize(); }
+}
+function fitApp() {   // écran débranché ou changé : la fenêtre revient à un endroit visible
+  if (!appLive() || !appPlaced || appWin.isMinimized() || appWin.isMaximized()) return;
+  const b = appWin.getBounds(); if (!grabbable(b)) { setAppB(fitIn(b, screen.getDisplayMatching(b).workArea)); dbg('appli ramenée sur un écran visible'); keepApp(); }
+}
+function keepApp(now) {
+  clearTimeout(appSaveT); if (!now) { appSaveT = setTimeout(keepApp, 400, true); return; }
+  if (closing || !appLive() || !appMode || !appPlaced || appMaxLater || !appWin.isVisible() || appWin.isMinimized()) return;
+  const b = appWin.getNormalBounds(), d = screen.getDisplayMatching(appWin.getBounds()).id, max = appWin.isMaximized(), o = cfg.appB;
+  if (o && o.x === b.x && o.y === b.y && o.width === b.width && o.height === b.height && cfg.appMax === max && cfg.appDisp === d) return;
+  cfg.appB = { x: b.x, y: b.y, width: b.width, height: b.height }; cfg.appMax = max; cfg.appDisp = d; save();
+}
+function makeAppWin() {
+  appWin = new BrowserWindow({ width: 1280, height: 800, minWidth: APP_MIN.w, minHeight: APP_MIN.h, show: false, frame: false, backgroundColor: '#0b0b0d', title: 'Overlay Deadeye', webPreferences: { preload: path.join(BASE, 'preload.js'), contextIsolation: true } });
+  appWin.on('closed', () => { appWin = null; if (appMode) win = null; setImmediate(quit, 'fenêtre fermée'); });
+  appWin.on('session-end', () => shutdown('arrêt de Windows'));
+  appWin.on('move', () => keepApp()); appWin.on('resize', () => keepApp());
+  for (const ev of ['maximize', 'unmaximize']) appWin.on(ev, () => { keepApp(); if (appMode && !closing) send(); });
+  appWin.on('restore', () => { if (appMaxLater) { setTimeout(() => { appMaxLater = false; if (appLive() && !appWin.isMinimized()) appWin.maximize(); }, 60); } else fitApp(); });
+  for (const ev of ['display-removed', 'display-added', 'display-metrics-changed']) screen.on(ev, () => { clearTimeout(appFitT); appFitT = setTimeout(() => { if (!closing) fitApp(); }, 800); });   // après que Windows a fini de ranger
+  appWin.loadFile(path.join(BASE, 'app', 'index.html'));
+  appWin.webContents.on('did-finish-load', () => { bsend({}); if (appMode) { send(); appGoTab(); } });
+}
+function appGoTab() { if (!appTab || !appLive() || appWin.webContents.isLoading()) return; appWin.webContents.send('show-tab', appTab); appTab = null; }
+ipcMain.on('app-max', () => { if (appMode && appLive()) { if (appWin.isMaximized()) appWin.unmaximize(); else appWin.maximize(); } });
+function front() {   // la ramener devant, seulement quand on le demande (touche ou bouton)
+  if (!win) return; if (win.isMinimized()) win.restore();
+  win.setAlwaysOnTop(true, 'screen-saver'); win.show(); win.focus();   // Windows refuse parfois de passer devant le jeu : on force, puis on relâche
+  setTimeout(() => { if (win && !win.isDestroyed() && appMode) { win.setAlwaysOnTop(false); dbg('mode appli, toujours devant : ' + win.isAlwaysOnTop()); } }, 200);
+}
+function reveal() { if (win && !appMode) win.showInactive(); }   // une mise à jour ne fait jamais remonter l'appli
+function toggleWin() {
+  if (!win) return;
+  if (appMode) { if (win.isFocused() && !win.isMinimized()) win.minimize(); else front(); return; }
+  if (win.isVisible()) win.hide(); else win.showInactive();
+}
+function setAppMode(on, calm) {
+  if (!win || on === appMode) return;
+  if (on) {
+    if (!appLive()) return;
+    appPrevB = wide && normalB ? normalB : gameWin.getBounds();
+    appMode = true; wide = false; win = appWin;
+    placeApp(calm);
+    if (calm) win.minimize(); else front();
+    gameWin.hide();
+  } else {
+    keepApp(true); appMode = false; appWin.setAlwaysOnTop(false); appWin.hide(); win = gameWin; if (win.isMinimized()) win.restore();
+    if (appPrevB) win.setBounds(appPrevB);
+    win.setFocusable(moveMode); win.setOpacity(cfg.alpha ? 1 : cfg.opacity); wide = false;
+    win.setAlwaysOnTop(true, 'screen-saver'); win.showInactive();
+  }
+  applyMouse(); send(); if (!appMode) win.webContents.send('show-tab', '#retour'); else appGoTab();
+}
+ipcMain.on('app-mode', (e, on, t) => { if (t) appTab = String(t); setAppMode(on === undefined ? !appMode : !!on); if (appMode) appGoTab(); });
+ipcMain.on('wide', (e, on) => {
+  if (appMode || appWin && e.sender === appWin.webContents) return;
+  // on : false = taille normale · 'left' = grand à gauche (Stuff) · 'center' = grand au centre (Gemmes)
+  if (on === true) on = 'left';
+  if (on && win) win.setOpacity(1);
+  if (!win || on === wide) return;
+  if (on) {
+    if (!wide) normalB = win.getBounds();
+    const wa = screen.getDisplayMatching(normalB || win.getBounds()).workArea;
+    // 'side' = colonne étroite collée à gauche (Gemmes : ne cache pas la fenêtre de taille du jeu)
+    const W = on === 'center' ? Math.min(Math.round(wa.width * 0.4), 780) : on === 'side' ? Math.min(Math.round(wa.width * 0.25), 480) : Math.min(Math.round(wa.width * 0.32), 600);
+    const H = Math.min(wa.height - 40, Math.max(680, (normalB || {}).height || 680));
+    const x = on === 'center' ? Math.round(wa.x + (wa.width - W) / 2) : on === 'side' ? wa.x + wa.width - W - 10 : wa.x + 10;
+    win.setBounds({ x, y: Math.round(wa.y + (wa.height - H) / 2), width: W, height: H }); win.setOpacity(1);
+  } else { if (normalB) win.setBounds(normalB); win.setOpacity(cfg.alpha ? 1 : cfg.opacity); }
+  wide = on;
+  send();
+});
+ipcMain.on('hide', () => { if (!win) return; if (appMode) win.minimize(); else win.hide(); });
+ipcMain.on('toggle-done', (e, k, v) => { cfg.done = cfg.done || {}; if (v !== undefined) cfg.done[k] = v; else if (cfg.done[k]) delete cfg.done[k]; else cfg.done[k] = Date.now(); save(); send(); });
+ipcMain.on('pin-now', (e, second) => pin(!!second));
+ipcMain.on('unpin', (e, slot) => { delete cfg.items[slot]; save(); send(); });
+ipcMain.on('clear-gems', () => { cfg.gems = {}; cfg.setup = {}; save(); send(); });
+ipcMain.on('main-skill', (e, n, role) => { const S = cfg.setup || {}, r = role === 'boss' ? 'boss' : 'main'; if (!S[n]) return; const on = !S[n][r]; for (const k in S) delete S[k][r]; if (on) S[n][r] = true; save(); send(); });
+ipcMain.on('hide-skill', (e, n, on) => { const H = HID(), S = cfg.setup = cfg.setup || {}; if (on) { H[n] = S[n] || {}; delete S[n]; } else { if (!S[n] && H[n] && H[n].at) { const k = H[n]; for (const r of ['main', 'boss']) if (Object.values(S).some(x => x[r])) delete k[r]; S[n] = k; } delete H[n]; } save(); send(); });
+ipcMain.on('drop-skill', (e, n) => { if (cfg.setup) delete cfg.setup[n]; save(); send(); });
+ipcMain.on('set-base', (e, b) => { cfg.baseAttr = b; save(); send(); });
+// ---- fermeture : même sortie pour les boutons, Alt+F4 et le redémarrage après une mise à jour ----
+let closing = false;
+function shutdown(why) {
+  if (closing) return; keepApp(true); closing = true;
+  save(); dbg('fermeture : ' + why);
+  win = gameWin = appWin = peek = null;   // plus rien n'écrit dans une fenêtre fermée
+  const safe = f => { try { f(); } catch (e) { dbg('fermeture, erreur : ' + e.message); } };
+  bStop();
+  safe(() => session.defaultSession.flushStorageData());
+  safe(() => globalShortcut.unregisterAll());
+  safe(() => (global.OV_REQUIRE || require)('uiohook-napi').uIOhook.stop());
+  for (const p of [pob, fgProc]) if (p) safe(() => p.kill());
+}
+function quit(why) { shutdown(why); app.exit(0); }   // exit : aucune minuterie ni recherche en cours ne continue
+process.on('uncaughtExceptionMonitor', e => dbg('ERREUR ' + (e && e.stack || e)));   // garde la trace dans debug.txt
+ipcMain.on('quit', () => quit('bouton'));
+app.on('will-quit', () => shutdown('système'));
+app.on('window-all-closed', () => quit('fenêtres fermées'));
