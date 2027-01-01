@@ -3,7 +3,7 @@ const { app, BrowserWindow, globalShortcut, ipcMain, screen, clipboard, net, she
 const fs = require('fs');
 const path = require('path');
 const BASE = global.OV_BASE || __dirname;
-const { LogChars } = require(path.join(BASE, 'logchars.js'));
+const { LogChars, taken, codeAt } = require(path.join(BASE, 'logchars.js'));
 const PC = require(path.join(BASE, 'pobcode.js'));
 const TC = require(path.join(BASE, 'tradecheck.js'));
 const MR = require(path.join(BASE, 'marche.js'));
@@ -986,7 +986,7 @@ function pobCompare() {
 }
 // ---- mise à jour du perso depuis un code Path of Building copié ----
 let syncWait = null;
-const passOf = (name, log) => { const F = (cfg.passFix || {})[name]; if (!F) return log; const L = new Set(log), b = new Set(F.base); return [...F.list.filter(p => L.has(p) || !b.has(p)), ...log.filter(p => !b.has(p) && !F.list.includes(p))]; };
+const passOf = (name, c) => taken((cfg.passFix || {})[name], c.passives, c.pAt);
 function syncFrom(text, manual) {
   const say = o => { state.sync = { at: Date.now(), ...o }; send(); };
   const xml = PC.decode(text), h = xml ? require('crypto').createHash('sha1').update(xml).digest('hex').slice(0, 12) : '';
@@ -1010,12 +1010,12 @@ function syncFrom(text, manual) {
 }
 function syncApply(r, who) {
   const N = PC.convert(r, loadCraftDB(), Date.now(), r.level || state.charLevel || 1), old = cfg.setup || {};
-  cfg.passFix = cfg.passFix || {}; const log = (LC.chars[who] && LC.view(who) || {}).passives || [];
+  cfg.passFix = cfg.passFix || {}; const C = LC.chars[who] && LC.view(who) || {}, log = C.passives || [];
   cfg.syncOld = { who, at: Date.now(), items: cfg.items, gems: cfg.gems, setup: cfg.setup, fix: cfg.passFix[who] || null };
   if (Object.keys(N.items).length) cfg.items = N.items;
   if (Object.keys(N.setup).length) { cfg.gems = { ...cfg.gems, ...N.gems }; cfg.setup = N.setup; for (const n in N.setup) delete HID()[n]; for (const n in old) for (const r of ['main', 'boss']) if (old[n][r] && cfg.setup[n]) cfg.setup[n][r] = true; }
   const P = r.passives || [], same = P.length === log.length && P.every(p => log.includes(p));
-  if (P.length && !same) cfg.passFix[who] = { list: P, base: log }; else delete cfg.passFix[who];
+  if (P.length && !same) cfg.passFix[who] = { list: P, base: log, at: codeAt(C.lvT, r.level, Date.now()) }; else delete cfg.passFix[who];
   (cfg.syncLv = cfg.syncLv || {})[who] = state.charLevel || r.level;
   state.diag = null; syncChar(); save();
   state.sync = { kind: 'ok', at: Date.now(), lv: r.level, me: state.charLevel, items: Object.keys(N.items).length, skills: Object.keys(N.setup).length, sup: Object.values(N.setup).reduce((a, x) => a + x.sup.length, 0), pass: P.length };
@@ -1058,7 +1058,7 @@ function syncChar() {
   if (name !== cfg.curChar) charSwitch(name, c.cls);
   else if (guessBuild(name) === undefined && !state.newChar) state.newChar = { name, cls: c.cls };
   state.charName = u.fresh ? 'Nouveau perso' : name; state.charClass = c.cls; state.charLevel = c.lv;
-  const ps = passOf(name, c.passives); state.passives = ps; state.alloc = ps.filter(p => !/^Ascendancy/i.test(p)).length;
+  const ps = passOf(name, c); state.passives = ps; state.alloc = ps.filter(p => !/^Ascendancy/i.test(p)).length;
   state.lvT = c.lvT.slice(-30); state.speakers = c.sp; state.pts = c.pts || []; state.born = !!c.lvT.length && c.lvT[0][0] === 2;
   cfg.deaths = Object.fromEntries(c.deaths.slice(-200).map(d => [d.t + '|' + name, { t: d.t, who: state.charName, zone: d.zone, lvl: d.lvl, by: d.by }]));
   if (c.lv !== lastLv) { lastLv = c.lv; dbg('niveau ' + c.lv); }
@@ -1069,7 +1069,7 @@ function charList() {
   const out = [];
   for (const n of Object.keys(LC.chars)) {
     const c = LC.view(n) || LC.chars[n], act = n === cfg.curChar, d = act ? cfg : (cfg.chars || {})[n] || {};
-    out.push({ name: n, cls: c.cls, lv: c.lv, lvT: c.lvT, first: c.first, last: c.last, ms: c.ms, actMs: c.actMs, maps: c.maps, pts: c.pts || [], born: !!c.lvT.length && c.lvT[0][0] === 2, zone: c.zone, areaLevel: c.areaLevel, deaths: c.deaths, passives: passOf(n, c.passives), sp: c.sp, active: act, build: (cfg.charBuild || {})[n] ?? null,
+    out.push({ name: n, cls: c.cls, lv: c.lv, lvT: c.lvT, first: c.first, last: c.last, ms: c.ms, actMs: c.actMs, maps: c.maps, pts: c.pts || [], born: !!c.lvT.length && c.lvT[0][0] === 2, zone: c.zone, areaLevel: c.areaLevel, deaths: c.deaths, passives: passOf(n, c), sp: c.sp, active: act, build: (cfg.charBuild || {})[n] ?? null,
       wref: (k => k && !act ? { [k]: weaponRef(k, c.lv) } : null)(((/^Item Class: (.+)$/m.exec((d.items || {}).arme || '') || [])[1] || '').trim()), items: d.items || {}, gems: d.gems || {}, setup: d.setup || {}, weap: weapOf(n), done: d.done || {}, stage: d.stage || 'camp', squire: d.squire || {}, pob: (cfg.charPob || {})[n] || null, hist: (cfg.hist || {})[n] || {} });
   }
   if (cfg.curChar === NEWC) out.push({ name: 'Nouveau perso', cls: '', lv: 1, lvT: [], first: Date.now(), last: Date.now(), ms: 0, actMs: {}, maps: 0, zone: state.zone || '', deaths: [], passives: [], sp: {}, active: true, fresh: true, build: (cfg.charBuild || {})[NEWC] ?? null, items: cfg.items || {}, gems: {}, setup: {}, done: cfg.done || {}, stage: 'camp', pob: null, hist: {} });
