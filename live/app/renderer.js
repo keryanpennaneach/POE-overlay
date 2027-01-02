@@ -720,7 +720,7 @@ const planAt = { k: '', v: undefined };   // le plan de craft se calcule juste a
 function bubblePlan(s, li, slot, worn) {
   const k = [li.at, s.charLevel, s.build, (s.priceInfo || {}).at, worn || ''].join('|'); if (planAt.k === k) return planAt.v;
   planAt.k = k; planAt.v = undefined;
-  setTimeout(() => { if (planAt.k !== k) return; let r = null; try { r = window.CRAFTP ? window.CRAFTP.plan(li.text, cpOpt(s, slot, worn)) : null; } catch (e) { console.error('conseil craft', e); } planAt.v = r; if (S0 && S0.lastItem && S0.lastItem.at === li.at) renderPeek(S0); }, 40);
+  setTimeout(async () => { if (planAt.k !== k) return; let r = null; try { r = window.CRAFTP ? await window.CRAFTP.planAsync(li.text, cpOpt(s, slot, worn), () => planAt.k === k) : null; } catch (e) { console.error('conseil craft', e); } if (planAt.k !== k) return; planAt.v = r; if (S0 && S0.lastItem && S0.lastItem.at === li.at) renderPeek(S0); }, 40);
   return undefined;
 }
 // niveau où le build demande cet objet par son nom (0 = jamais)
