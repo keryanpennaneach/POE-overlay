@@ -554,7 +554,14 @@ function send(quiet) { if (!logDone) return; const P = { ...state, peekFix: !!cf
   if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
 // Presse-papiers : on ne garde que les textes d'objet PoE (Ctrl+C sur un objet en jeu)
 const DBG = path.join(OV_ROOT, 'debug.txt');
-function dbg(m) { try { fs.appendFileSync(DBG, new Date().toISOString().slice(11, 19) + ' ' + m + '\n'); } catch (e) {} }
+let dbgN = -1;   // taille de debug.txt ; au-delà de 2 Mo, on ne garde que les 500 derniers Ko
+function dbg(m) {
+  try {
+    const l = new Date().toISOString().slice(11, 19) + ' ' + m + '\n'; if (dbgN < 0) dbgN = fs.existsSync(DBG) ? fs.statSync(DBG).size : 0;
+    fs.appendFileSync(DBG, l); dbgN += Buffer.byteLength(l); if (dbgN < 2e6) return;
+    const b = fs.readFileSync(DBG).subarray(-5e5), fin = b.subarray(b.indexOf(10) + 1); fs.writeFileSync(DBG, fin); dbgN = fin.length;
+  } catch (e) {}
+}
 // craft en cours sur l'objet affiché, puis estimation de sa valeur (magiques et rares, via le trade)
 function craftGo() {
   if (!lastItem || lastItem.craft) return; dbg('craft en cours');
