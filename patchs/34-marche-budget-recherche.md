@@ -19,9 +19,9 @@ Nouveaux : `live/recherche.js`, `outils/essai-marche.js`. Modifiés : `live/core
 ## Risques
 - Une recherche avec peu de résultats coûte jusqu'à 3 recherches de plus sur la limite du site (300 par 6 heures). `limite.js` les compte et attend si besoin.
 - Le site convertit avec ses propres taux. On lui demande 25 % de marge, puis on trie au taux de poe.ninja : si son taux est encore plus éloigné, une annonce peut manquer.
-- Sans taux poe.ninja, on ne peut pas convertir : seules les annonces dans la currency demandée sortent, et c'est écrit.
+- Sans taux poe.ninja, l'overlay ne convertit plus et l'écrit : avec un budget en exalted, le site de trade compare les prix lui-même ; dans une autre currency, seules les annonces de cette currency sortent.
 - Les jewels n'ont pas de mod principal reconnu : toutes leurs lignes sont demandées, puis une de moins.
-- Nouvelles adresses du site de trade utilisées : `/exchange` et `/data/static`. Aucun nouveau site.
+- Nouvelles adresses du site de trade utilisées : `/exchange` et `/data/static`. Aucun nouveau site. Leur réponse est gardée 3 jours dans `trade-ids.json`, avec les réglages de l'overlay.
 
 ## Pas testé en jeu
 Essayé dans l'overlay avec un faux site de trade : budget, élargissement, mods obligatoires et comparaison s'affichent. Reste à essayer en jeu : touche 3 sur une vraie currency, le bouton Hideout d'une annonce élargie, « À améliorer » sur des bottes.

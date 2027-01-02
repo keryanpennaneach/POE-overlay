@@ -12,15 +12,17 @@ function enEx(p, P) { if (!p || !(p.amount >= 0) || p.amount == null) return nul
 // Le site convertit avec ses propres taux, pas toujours ceux du jour : on lui demande un peu plus large,
 // puis on ne garde que les annonces dont le prix, converti au taux de poe.ninja, tient dans le budget.
 const MARGE = 1.25, r2 = v => Math.round(v * 100) / 100;
-const dans = (ex, lim) => !lim || ex != null && (lim.max == null || ex <= lim.max * 1.005) && (lim.min == null || ex >= lim.min * 0.995);
+// taux absents (poe.ninja injoignable) : rien à convertir, le tri du site reste le seul
+const sansTaux = P => !(P && P.exalted > 0 && P.byName['divine orb'] != null && P.byName['chaos orb'] != null);
+const dans = (ex, lim, P) => !lim || ex == null && sansTaux(P) || ex != null && (lim.max == null || ex <= lim.max * 1.005) && (lim.min == null || ex >= lim.min * 0.995);
 // prix tapé dans une seule monnaie (« 30 chaos ») : limite convertie en exalts, et filtre du site ouvert à toutes les monnaies
 // → { q, lim: {min,max} en exalts ou null, sans: nom de la monnaie sans taux connu }
 function prixOuvert(q0, P) {
   const q = cp(q0), T = ((q.query.filters || {}).trade_filters || {}).filters, p = T && T.price; if (!p || p.min == null && p.max == null) return { q, lim: null };
   const one = p.option && !/_/.test(p.option), k = one ? enEx({ amount: 1, currency: p.option }, P) : 1; if (k == null) return { q, lim: null, sans: nom(p.option) };
-  const lim = {}; if (p.min != null) lim.min = p.min * k; if (p.max != null) lim.max = p.max * k;
-  T.price = { ...(one || !p.option ? {} : { option: p.option }), ...(lim.min != null ? { min: r2(lim.min / MARGE) } : {}), ...(lim.max != null ? { max: r2(lim.max * MARGE) } : {}) };
-  return { q, lim };
+  const lim = {}, M = sansTaux(P) ? 1 : MARGE, sans = sansTaux(P) ? '*' : undefined; if (p.min != null) lim.min = p.min * k; if (p.max != null) lim.max = p.max * k;
+  T.price = { ...(one || !p.option ? {} : { option: p.option }), ...(lim.min != null ? { min: r2(lim.min / M) } : {}), ...(lim.max != null ? { max: r2(lim.max * M) } : {}) };
+  return { q, lim, sans };
 }
 
 // ---- Élargir ----
@@ -61,4 +63,4 @@ function verdict(ce, trade) {
   if (!(ce > 0) || !(trade > 0)) return null; const d = (trade / ce - 1) * 100;
   return { pct: Math.round(Math.abs(d)), side: Math.abs(d) < 5 ? 'egal' : d > 0 ? 'ce' : 'trade' };   // side : là où c'est le moins cher
 }
-module.exports = { PAYE, nom, enEx, MARGE, dans, prixOuvert, etapes, demande, offres, piles, verdict };
+module.exports = { PAYE, nom, enEx, MARGE, sansTaux, dans, prixOuvert, etapes, demande, offres, piles, verdict };

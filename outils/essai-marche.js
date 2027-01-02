@@ -10,10 +10,14 @@ const st = (id, min) => ({ id, value: { min } });
 // 8. 30 chaos = 540 ex : les annonces en exalted, divine et regal passent aussi
 let r = RE.prixOuvert(q({ option: 'chaos', max: 30 }), P), T = r.q.query.filters.trade_filters.filters.price;
 near(r.lim.max, 540); A(!T.option && T.max >= 540, 'le filtre du site reste bloqué sur une monnaie');
-const ok = (amount, currency) => RE.dans(RE.enEx({ amount, currency }, P), r.lim);
+const ok = (amount, currency) => RE.dans(RE.enEx({ amount, currency }, P), r.lim, P);
 A(ok(540, 'exalted') && ok(30, 'chaos') && ok(1, 'divine') && ok(100, 'regal'));
 A(!ok(600, 'exalted') && !ok(31, 'chaos') && !ok(2, 'divine') && !ok(1, 'inconnue'));
 r = RE.prixOuvert(q({ option: 'mirror', max: 1 }), P); A(r.sans && !r.lim && r.q.query.filters.trade_filters.filters.price.option === 'mirror', 'sans taux, la recherche reste telle quelle');
+
+// poe.ninja injoignable : budget en exalted, les autres monnaies ne sont pas jetées, et c'est dit
+const P0 = { byName: {}, exalted: 0 }; r = RE.prixOuvert(q({ max: 50 }), P0); A(r.sans === '*' && r.q.query.filters.trade_filters.filters.price.max === 50);
+A(RE.dans(null, r.lim, P0) && !RE.dans(null, r.lim, P) && !RE.dans(60, r.lim, P0));
 
 // 9. élargir : jamais le prix, jamais les « +niveaux » ; une stat en moins à la deuxième étape
 const E = RE.etapes(q({ max: 10 }, [st('ms', 30), st('res', 33), st('life', 100), st('niv', 3)])), g = E.map(e => e.q.query.stats[0]);

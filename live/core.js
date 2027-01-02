@@ -244,8 +244,8 @@ async function upgradeFor(slot, slim, prof, txt) {
 const BUD = require(path.join(BASE, 'app', 'budget.js')), MX = require(path.join(BASE, 'meilleur.js'));
 const budOf = b => b && b.n > 0 && BUD.SITE[b.c] ? { n: +b.n, c: b.c } : null;
 // wide : un peu plus large que le budget, car le site a ses propres taux ; les annonces lues sont ensuite triées avec budLim
-function budFilter(b, wide) { if (!(b = budOf(b))) return null; const ex = BUD.toEx(b, getCraftCur()); return ex ? { max: Math.round(ex * (wide ? RE.MARGE : 1) * 100) / 100 } : { max: b.n, option: BUD.SITE[b.c] }; }
-const budLim = b => { const ex = budOf(b) && BUD.toEx(budOf(b), getCraftCur()); return ex ? { max: ex } : null; }, noRate = b => budOf(b) && !budLim(b) ? budOf(b).c : undefined;
+function budFilter(b, wide) { if (!(b = budOf(b))) return null; const ex = BUD.toEx(b, getCraftCur()); return ex ? { max: Math.round(ex * (wide && !RE.sansTaux(prices) ? RE.MARGE : 1) * 100) / 100 } : { max: b.n, option: BUD.SITE[b.c] }; }
+const budLim = b => { const ex = budOf(b) && BUD.toEx(budOf(b), getCraftCur()); return ex ? { max: ex } : null; }, noRate = b => !budOf(b) ? undefined : !budLim(b) ? budOf(b).c : RE.sansTaux(prices) ? '*' : undefined;
 const withBud = (q, b, wide) => { const f = budFilter(b, wide); if (f) { const F = q.query.filters = q.query.filters || {}; F.trade_filters = F.trade_filters || { filters: {} }; F.trade_filters.filters.price = f; } return q; };
 const tradeErr = e => /complex/i.test(e.message) ? 'trop de filtres pour le site' : /429/.test(e.message) ? 'limite du site atteinte, reprise à ' + new Date(Math.max(tradeStop.stop, Date.now() + 1000 * (+(/wait (\d+) second/i.exec(e.message) || [])[1] || 60))).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : /^trade|réponds? pas|fetch|net::/.test(e.message) ? 'marché injoignable, réessaie' : e.message;
 // ce que chaque ligne possible rapporte à CE perso, mesuré par le moteur (gardé tant que le perso ne change pas)
@@ -279,19 +279,19 @@ async function bestFor(slot, prof, b0) {
     if ((s.result || []).length || U.mode !== 'min' || U.used.length < 2) break; C.W = W.slice(0, 1).concat([]); U = MX.requete(C);   // rien : on n'exige plus la deuxième stat
   }
   if (!s) throw new Error('trop de filtres pour le site');
-  withBud(U.q, b); mkQ[slot] = U.q; const list = [], seen = [], lus = new Set(); let plus = '';
+  withBud(U.q, b); mkQ[slot] = U.q; const list = [], seen = [], lus = new Set(); let plus = '', total = s.total || (s.result || []).length;
   const lire = async (s, max) => { const all = (s.result || []).filter(x => !lus.has(x)); for (let off = 0; off < max && off < all.length && list.length < 3; off += 10) {
     await new Promise(r => setTimeout(r, 1200)); const ids = all.slice(off, off + 10), f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + s.id); ids.forEach(x => lus.add(x));
-    const C2 = (await evalCands(f.result, slot)).filter(c => RE.dans(c.ex, lim)); seen.push(...C2); list.push(...C2.filter(c => MX.mieux(c, in0, text)));
+    const C2 = (await evalCands(f.result, slot)).filter(c => RE.dans(c.ex, lim, prices)); seen.push(...C2); list.push(...C2.filter(c => MX.mieux(c, in0, text)));
   } };
   await lire(s, 20);
   // peu de résultats : une deuxième recherche, sous un autre angle (meilleure défense, ou minimums plus bas)
   const V = list.length < 3 && MX.autre(C, U, s.total || 0);
-  if (V) try { await new Promise(r => setTimeout(r, 1300)); const s2 = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(withBud(V.q, b, 1)) }), had = list.length; await lire(s2, 10); list.slice(had).forEach(c => { c.wide = 1; }); plus = V.txt; } catch (e) { dbg('recherche élargie : ' + e.message); }
+  if (V) try { await new Promise(r => setTimeout(r, 1300)); const s2 = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(withBud(V.q, b, 1)) }), had = list.length; await lire(s2, 10); list.slice(had).forEach(c => { c.wide = 1; }); plus = V.txt; total += s2.total || 0; } catch (e) { dbg('recherche élargie : ' + e.message); }
   saveIcons(); list.sort((a, c) => MX.note(c) - MX.note(a) || (a.ex || 0) - (c.ex || 0));
   for (let i = list.length - 1; i > 0; i--) if (list.findIndex(c => c.text === list[i].text) < i) list.splice(i, 1);   // même objet affiché plusieurs fois : la moins chère
   const top = seen.filter(c => c.dps != null).sort((a, c) => MX.note(c) - MX.note(a))[0];
-  return { slot, lv, list: list.slice(0, 5), seen: seen.length, calc: seen.filter(c => c.dps != null).length, total: s.total || (s.result || []).length, plus, noRate: noRate(b), mode: U.mode, have: U.have, used: U.used.map(w => ({ name: w.name, dps: w.dps, ehp: w.ehp })), keep: U.keep, b, top: top && !list.length ? { dps: top.dps, ehp: top.ehp, ech: (top.ech || []).filter(x => x.bad) } : null, url: TC.url(LEAGUE(), U.q, []) };
+  return { slot, lv, list: list.slice(0, 5), seen: seen.length, calc: seen.filter(c => c.dps != null).length, total, plus, noRate: noRate(b), mode: U.mode, have: U.have, used: U.used.map(w => ({ name: w.name, dps: w.dps, ehp: w.ehp })), keep: U.keep, b, top: top && !list.length ? { dps: top.dps, ehp: top.ehp, ech: (top.ech || []).filter(x => x.bad) } : null, url: TC.url(LEAGUE(), U.q, []) };
 }
 const upSlim = {};   // taille de recherche acceptée par le site, par famille de pièces
 async function upgradeSearch(slot, prof, txt, bud) {
@@ -397,7 +397,7 @@ async function tradeUpgrades(slot, budget) {
   if (!ids.length) return { slot, list: [], total: sr.total || 0 };
   await new Promise(r => setTimeout(r, 1200));
   const f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + sr.id);
-  const cands = (await evalCands(f.result, slot)).filter(c => RE.dans(c.ex, budLim(bb)));
+  const cands = (await evalCands(f.result, slot)).filter(c => RE.dans(c.ex, budLim(bb), prices));
   saveIcons();
   return { slot, noRate: noRate(bb), list: cands.filter(c => c.score > 0.5).slice(0, 5), total: sr.total || 0, budget: bb, url: 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '/' + sr.id };
 }
@@ -453,7 +453,7 @@ async function readMore() {
   const R = lastRaw, part = R.all.slice(R.off, R.off + 20), by = {}, res = []; for (const x of part) (by[x.q] = by[x.q] || []).push(x);
   for (const k in by) for (let i = 0; i < by[k].length; i += 10) { const g = by[k].slice(i, i + 10), W = Object.fromEntries(g.map(x => [x.id, x.w])); await new Promise(r => setTimeout(r, 1200)); const f = await tfetch(TRADE + '/fetch/' + g.map(x => x.id).join(',') + '?query=' + k); res.push(...(f.result || []).filter(Boolean).map(r => ({ ...r, _w: W[r.id] || '' }))); }
   dbg('annonces lues : ' + res.map(r => { const p = (r.listing || {}).price || {}; return p.amount + ' ' + p.currency; }).join(', '));
-  R.off += part.length; const list = (await evalCands(res, TPOB[R.slot] ? R.slot : null)).filter(c => RE.dans(c.ex, R.lim));
+  R.off += part.length; const list = (await evalCands(res, TPOB[R.slot] ? R.slot : null)).filter(c => RE.dans(c.ex, R.lim, prices));
   if (!TPOB[R.slot]) list.sort((a, b) => (a.ex ?? 1e9) - (b.ex ?? 1e9));
   return list.sort((a, b) => !!a.wide - !!b.wide);
 }
@@ -489,8 +489,10 @@ async function openListing(o, open = true) {
   const f = q.query.filters = q.query.filters || {};
   f.trade_filters = f.trade_filters || { filters: {} }; f.trade_filters.filters = f.trade_filters.filters || {};
   if (o.seller) f.trade_filters.filters.account = { input: o.seller };
+  // le prix exact de l'annonce remplace celui de la recherche : converti, il peut être dans une autre monnaie
+  const p = o.price || {}; if (o.seller) { if (p.amount > 0 && RE.PAYE.has(p.currency)) f.trade_filters.filters.price = { option: p.currency, min: p.amount, max: p.amount }; else delete f.trade_filters.filters.price; }
   // annonce trouvée en élargissant : la recherche de départ la cacherait. On la retrouve par son vendeur, sa base et son prix
-  if (o.wide) { const p = o.price || {}; q.query.status = { option: 'any' }; q.query.stats = [{ type: 'and', filters: [] }]; q.query.filters = { trade_filters: { filters: { account: { input: o.seller }, ...(p.amount > 0 && RE.PAYE.has(p.currency) ? { price: { option: p.currency, min: p.amount, max: p.amount } } : {}) } } }; }
+  if (o.wide) { q.sort = { price: 'asc' }; q.query.status = { option: 'any' }; q.query.stats = [{ type: 'and', filters: [] }]; q.query.filters = { trade_filters: { filters: { account: f.trade_filters.filters.account, ...(f.trade_filters.filters.price ? { price: f.trade_filters.filters.price } : {}) } } }; }
   if (o.rarity === 'Unique' && o.name) q.query.name = o.name; else if (o.base && !q.query.type) q.query.type = o.base;
   const url = 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '?q=' + encodeURIComponent(JSON.stringify(q));
   dbg('ouvrir annonce ' + o.seller + ' (' + url.length + ' car.)');
