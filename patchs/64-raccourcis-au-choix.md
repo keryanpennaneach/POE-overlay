@@ -9,7 +9,7 @@
 - F8 > « Raccourcis clavier » : clique sur une touche, appuie sur la nouvelle. Échap annule, Retour arrière enlève la touche, un bouton remet celles d'origine.
 - Au choix : pavé numérique, F1 à F12, Inser, Début, Fin, Page préc. et suiv., ou Ctrl avec une lettre ou un chiffre. L'overlay marche donc sans pavé numérique.
 - Les textes de l'overlay affichent la touche choisie.
-- Refusé, avec la raison : une touche déjà prise, une lettre sans Ctrl (elle partirait en écrivant dans le chat), Ctrl+C, Ctrl+V et F4.
+- Refusé, avec la raison : une touche déjà prise, une lettre sans Ctrl (elle partirait en écrivant dans le chat), Ctrl+C, Ctrl+V, F4, et Maj pour les actions qui lisent un objet.
 - F6, F8, F9, F10 et Maj+F10 ne peuvent devenir que des touches F, avec Ctrl ou Maj si besoin. F6 et F8 ne peuvent pas être enlevées.
 - Alt (la bulle) ne se change pas. Alt + 3, 4 et `*` suivent les touches Prix, 2e anneau et Craft.
 
