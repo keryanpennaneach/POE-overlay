@@ -75,16 +75,18 @@
     const msg = st === 'ok' ? `<div class="bfm go"><b>Build ajouté</b><p>${n > 1 ? `Ce guide a ${n} versions : choisis celle que tu joues dans la liste.` : autoUse ? (own[autoUse] && own[autoUse].stages ? `Ses ${own[autoUse].stages.length} étapes sont réunies : l'overlay passe à la suivante tout seul, avec un seul filtre et un seul fichier Build Planner.` : 'L\'overlay le suit déjà : arme, conseils et marché sont à jour.') : 'Choisis-le dans la liste pour le suivre.'}</p></div>` : m ? `<div class="bfm ${m[0]}"><b>${m[1]}</b><p>${m[2]}</p>${/^(wait|pob)/.test(st) ? `${st === 'pobsame' ? '<button data-bf="pobagain">Reprendre ce code</button>' : ''}<button data-bf="stop">Annuler</button>` : ''}</div>` : '';
     return `<div class="bfb"><header><h3>${W ? `Build de ${esc(W[0] === '~' ? 'ton nouveau perso' : W)}` : 'Builds'}</h3><button data-bf="close">Fermer</button></header>
       ${W ? '' : '<p class="ms">Aucun perso reconnu pour l\'instant : ajoute ton build, tu le choisiras dès que le jeu sera lancé.</p>'}${msg}<section>${mine}${base.map(row).join('')}</section>
+      ${window.BIBLIO ? window.BIBLIO.html(clsOf(state), G.map(g => own[Object.keys(own).find(k => own[k].own === g)].link)) : ''}
       <section class="bfa"><h4>Suivre un build poe.ninja ou Path of Building</h4><p>Arbre, gemmes et ascendance viennent du code du build, et servent aussi pour les objectifs de campagne.</p><div class="bfl"><button data-bf="pob">Coller un code PoB</button></div></section>
       <section class="bfa"><h4>Ajouter un build Mobalytics</h4><p>Colle le lien du guide, puis télécharge son fichier de build sur la page.</p>
       <div class="bfl"><input id="bfLink" type="text" spellcheck="false" placeholder="https://mobalytics.gg/poe-2/builds/…" value="${esc(link)}"><button data-bf="open">Ouvrir le guide</button></div>
       <p class="sm">Fichier déjà téléchargé ? <button data-bf="pick">Choisir le fichier</button></p>
       <p class="sm">Pas de bouton « Download Build File » sur la page ? Ce guide n'a pas de fichier, et Mobalytics interdit aux logiciels de lire ses pages. Demande un fichier .build à la personne qui t'a donné l'overlay.</p></section></div>`;
   }
-  let prev = '', autoUse = '';
+  let prev = '', autoUse = '', seen = false;
   function draw(force) {
-    let el = $b(); if (!open || !state || !state.appMode) { if (el) el.hidden = true; prev = ''; return; }
+    let el = $b(); if (!open || !state || !state.appMode) { if (el) el.hidden = true; prev = ''; seen = false; return; }
     if (!el) { el = document.createElement('div'); el.id = 'bfx'; document.body.appendChild(el); }
+    if (!seen) { seen = true; if (window.BIBLIO) window.BIBLIO.open(); }   // fiche qui s'ouvre : la bibliothèque se met à jour
     el.hidden = false; const h = html(); if (h === prev && !force) return; prev = h;
     const foc = document.activeElement && document.activeElement.id === 'bfLink', at = foc ? document.activeElement.selectionStart : 0;
     const box = el.firstElementChild, y = box ? box.scrollTop : 0; el.innerHTML = h; if (el.firstElementChild) el.firstElementChild.scrollTop = y;
@@ -113,8 +115,10 @@
   window.ov.onBuilds && window.ov.onBuilds(m => {
     const same = JSON.stringify([m.list, m.roles]) === X.sig; X = { ...m, sig: JSON.stringify([m.list, m.roles]) }; if (!same) { loads++; load(m.list); } if (m.st !== undefined) { st = m.st; if (m.st === 'ok') { added = m.id; link = ''; open = true; } }
     // une seule version : le build chargé est suivi tout de suite ; plusieurs : la personne choisit la sienne
-    if (m.st !== undefined) { const V = m.st === 'ok' ? Object.keys(own).filter(k => own[k].own === m.id) : []; autoUse = (V.length === 1 || V[0] && own[V[0]].stages) && who() ? V[0] : ''; if (autoUse) window.ov.setBuild(who(), autoUse); }
+    if (m.st !== undefined) { const V = m.st === 'ok' ? Object.keys(own).filter(k => own[k].own === m.id) : []; autoUse = (V.length === 1 || V[0] && own[V[0]].stages) && who() ? V[0] : ''; if (autoUse) window.ov.setBuild(who(), autoUse);
+      if (V.length && window.BIBLIO) window.BIBLIO.add(own[V.find(k => own[k].cls) || V[0]]); }
     if (!same) onNew(); pose(); draw(true);
   });
-  window.BUILDUI = { stageOf, state: s => { state = s; pose(); draw(); }, resolve, onNew: f => { onNew = f; }, btn: t => `<button data-bf="show">${t}</button>` };
+  window.BUILDUI = { stageOf, state: s => { state = s; pose(); draw(); }, resolve, onNew: f => { onNew = f; }, btn: t => `<button data-bf="show">Bibliothèque de builds</button><button data-bf="show">${t}</button>` };
+  if (window.BIBLIO) window.BIBLIO.on(() => draw());
 })();

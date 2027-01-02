@@ -32,6 +32,10 @@ TON BUILD MOBALYTICS
    L'overlay prend le fichier tout seul. Choisis ensuite ta version du guide.
 Si le guide n'a pas ce bouton, demande un fichier .build à la personne qui t'a
 donné l'overlay. Ce que le fichier ne dit pas est affiché comme manquant.
+La même fenêtre contient la bibliothèque de builds : les guides importés par tous les
+joueurs, à trier par classe. Clique sur « Choisir », puis reprends à l'étape 3.
+Quand tu importes un guide, son lien, sa classe et son ascendance y sont ajoutés, dans une
+liste publique. Pour ne pas partager, décoche « Partager les guides que j'importe ».
 
 TON SKILL TREE
 L'onglet Skill tree suit tes points tout seul. Pour suivre un build poe.ninja ou Path of Building :

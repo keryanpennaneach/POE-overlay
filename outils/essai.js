@@ -144,6 +144,15 @@ app.whenReady().then(async () => {
   if (await attendre('les réglages', () => js(jeu, `document.getElementById('p-set').classList.contains('on')`))) vus.push('Réglages');
   await js(jeu, `document.getElementById('done').click()`);
 
+  // Bibliothèque commune : la liste n'affiche que des lignes sûres, et l'envoi attend Internet sans rien perdre.
+  const { Biblio, cle, propre } = require(path.join(LIVE, 'biblio.js')), guide = 'https://mobalytics.gg/poe-2/profile/a/builds/mon-guide', ligne = { lien: guide, nom: 'mon guide', classe: 'Duelist', ascendance: 'Titan', jour: '2027-01-02' };
+  const bc = {}, envois = []; let reseau = false;
+  const bib = new Biblio({ file: path.join(TMP, 'biblio.json'), cfg: () => bc, save() {}, dbg() {}, out() {}, get: async (u, o) => { if (!reseau) throw new Error('coupé'); envois.push(o.body); return { ok: true, status: 201 }; } });
+  const B1 = { lien: 'https://mobalytics.gg/fr/poe-2/profile/A/builds/Mon-Guide?x=1', classe: 'Duelist', ascendance: 'Titan', perso: 'Secret' };
+  await bib.add(B1); const garde = (bc.bibWait || []).length === 1; reseau = true; await bib.flush(); const parti = envois.length === 1 && !/Secret/.test(envois[0]) && !bc.bibWait.length; bib.set(false); await bib.add(B1);
+  const biblio = [cle(B1.lien) === guide, propre([ligne, { ...ligne, lien: 'javascript:alert(1)' }, { ...ligne, nom: '<b>x</b>' }, null]).length === 1, garde, parti, envois.length === 1];
+  if (biblio.every(Boolean)) vus.push('bibliothèque'); else erreurs.add('bibliothèque de builds : ' + JSON.stringify(biblio));
+
   // Mode appli : chaque page du menu.
   await js(jeu, 'window.ov.appMode(true)');
   await parcourir(appli, 'Appli', PAGES, `document.getElementById('appMain').innerText.trim().length > 20`);

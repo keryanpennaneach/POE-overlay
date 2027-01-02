@@ -39,6 +39,7 @@ contextBridge.exposeInMainWorld('ov', {
   quit: () => ipcRenderer.send('quit'),
   craftSim: q => ipcRenderer.send('craft-sim', q), refreshPrices: () => ipcRenderer.send('refresh-prices'),
   builds: (a, v) => ipcRenderer.send('builds', a, v), onBuilds: fn => ipcRenderer.on('builds', (e, m) => fn(m)),
+  biblio: (a, v) => ipcRenderer.send('biblio', a, v), onBiblio: fn => ipcRenderer.on('biblio', (e, m) => fn(m)),
   filtre: (a, v) => ipcRenderer.send('filtre', a, v), onFiltre: fn => ipcRenderer.on('filtre', (e, m) => fn(m)),
   setChar: n => ipcRenderer.send('set-char', n),
   setBuild: (name, id) => ipcRenderer.send('set-build', name, id),
