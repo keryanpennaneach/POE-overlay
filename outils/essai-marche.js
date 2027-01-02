@@ -46,3 +46,15 @@ const pi = (amount, currency, n) => ({ item: { stackSize: n }, listing: { price:
 const X = RE.piles([pi(299, 'exalted', 23), pi(7200, 'exalted', 20), pi(17, 'chaos', 1)], P, 360); near(X.first, 299); near(X.ex, 360);
 A.deepEqual(RE.verdict(360, 400), { pct: 11, side: 'ce' }); A.equal(RE.verdict(360, 365).side, 'egal'); A.equal(RE.verdict(360, 300).side, 'trade'); A.equal(RE.verdict(0.05, 1), null); A.equal(RE.piles([], P, 360), null);
 console.log('Marché : tout est bon.');
+
+// Fiche d'une annonce au survol : paliers, totaux, prix, et rien d'une annonce n'est pris pour du code
+const AN = require(path.join(L, 'app', 'annonce.js'));
+const mo = (description, tiers, domain) => ({ description, domain: domain || 'explicit', mods: (tiers || []).map(tier => ({ tier })) });
+const bague = { name: 'Pain Twirl', typeLine: 'Emerald Ring', rarity: 'Rare', ilvl: 79, requirements: [{ name: 'Level', values: [['48', 0]], displayMode: 0, type: 62 }, { name: '[Dexterity|Dex]', values: [['41', 1]], displayMode: 1, type: 64 }], properties: [{ name: '[Ring]', values: [] }, { name: 'Lasts {0} Seconds', values: [['3', 1]], displayMode: 3 }],
+  implicitMods: [mo('+158 to [Accuracy|Accuracy] Rating', [], 'implicit')], explicitMods: [mo('Adds 2 to 4 [Physical|Physical] Damage to [Attack|Attacks]', ['P8', 'P6']), mo('+32% to [Resistances|Fire Resistance]', ['S3']), mo('+18% to [Resistances|Lightning Resistance]', ['S6']), 'Gain <img src=x> 37 Life'] };
+const fi = AN.lire(bague), ht = AN.html({ ...fi, r: 'Rare', pr: '1 regal' }), nu = ht.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ');
+for (const x of ['Pain Twirl', 'Item Level: 79', 'Requires: Level 48 , 41 Dex', 'Lasts 3 Seconds', '+158 to Accuracy Rating', 'P8+P6 Adds 2 to 4 Physical Damage to Attacks', 'S3 +32% to Fire Resistance', '+50% total Elemental Resistance', 'Prix : 1 regal']) A(nu.includes(x), 'fiche au survol, il manque : ' + x + '\n' + nu);
+A(!/<img/.test(ht) && !/total to/.test(ht));
+A.deepStrictEqual(AN.lire({ typeLine: 'X', explicitMods: [mo('+10% to all Elemental Resistances'), mo('+5% to Fire and Cold Resistances')] }).t, ['+15% total to Fire Resistance', '+15% total to Cold Resistance', '+40% total Elemental Resistance']);
+AN.html(AN.lire({ typeLine: 'X' })); A(AN.lire(null) === null && AN.attr({}) === '');
+console.log('Fiche au survol : bon.');
