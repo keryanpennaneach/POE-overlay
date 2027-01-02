@@ -36,7 +36,14 @@ let cfg = {
   logPath: '', step: 0, x: null, y: null, w: 340, h: 380, opacity: 0.92,
   keys: { toggle: 'F6', move: 'F8', tab: 'F9', pin: 'F10', pin2: 'Shift+F10' }, items: {}, gems: {}, baseAttr: null, done: {},
 };
-try { cfg = { ...cfg, ...JSON.parse(fs.readFileSync(CFG, 'utf8')), keys: { ...cfg.keys, ...(JSON.parse(fs.readFileSync(CFG, 'utf8')).keys || {}) } }; } catch (e) {}
+// réglages abîmés (coupure de courant, disque plein) : on reprend la copie du dernier lancement réussi, au lieu de repartir de zéro et d'écraser le stuff
+const CFGB = path.join(path.dirname(CFG), 'config.copie.json'); let cfgFrom = '';
+for (const f of [CFG, CFGB]) try {
+  const c = JSON.parse(fs.readFileSync(f, 'utf8')), obj = x => !!x && typeof x === 'object' && !Array.isArray(x); if (!obj(c)) throw 0;
+  for (const k of ['keys', 'items', 'gems', 'done', 'setup', 'maps', 'chars', 'deaths', 'icons', 'hist', 'charBuild']) if (k in c && !obj(c[k])) delete c[k];
+  cfg = { ...cfg, ...c, keys: { ...cfg.keys, ...c.keys } }; cfgFrom = f;
+  if (f === CFG) try { fs.copyFileSync(CFG, CFGB); } catch (e) {} break;
+} catch (e) { if (f === CFG && !cfgFrom && fs.existsSync(CFG)) try { fs.copyFileSync(CFG, path.join(path.dirname(CFG), 'config.abime.json')); } catch (err) {} }
 let savedCfg = '';
 function save() {
   try {
@@ -1381,6 +1388,7 @@ function registerKeys(onlyToggle) {
 }
 
 app.whenReady().then(() => {
+  if (cfgFrom === CFGB) dbg('réglages abîmés : copie du dernier lancement reprise');
   if (cfg.iconsV !== 2) { cfg.icons = {}; cfg.iconsV = 2; save(); }
   setTimeout(pobStart, 1500);
   const wa = screen.getPrimaryDisplay().workArea;
