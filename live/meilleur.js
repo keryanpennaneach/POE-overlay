@@ -76,6 +76,20 @@ function requete(C) {
   q.stats = [{ type: 'weight', filters: U.map(w => ({ id: w.id, value: { weight: wt(w) } })), value: { min: Math.max(1, Math.ceil(have * 1.05)) } }]; out.sort = { 'statgroup.0': 'desc' };
   return { q: out, mode: 'poids', used: U, keep: [], have: Math.round(have) };
 }
+// peu de résultats avec la première recherche : une deuxième, sous un autre angle. C et U : voir requete ; total : annonces de la première
+// armure : les plus hautes défenses, avec les lignes à garder ; ailleurs : mêmes lignes, minimums plus bas
+function autre(C, U, total) {
+  const cat = TC.catOf(C.slot, C.P) || '', q = JSON.parse(JSON.stringify(U.q)), map = C.map; q.query.status = { option: 'available' };
+  if (/^armour\.(?!quiver)/.test(cat)) {
+    const D = (TC.extras(C.text || '').noRune || {}).def || {}, k = t => /energy shield/.test(t) ? 'es' : /evasion/.test(t) ? 'ev' : /armour/.test(t) ? 'ar' : '', w = (C.W || []).find(x => k(x.t)), d = w ? k(w.t) : (Object.entries(D).filter(x => x[1]).sort((a, b) => b[1] - a[1])[0] || [])[0]; if (!d) return null;
+    const ms = map['pseudo|#% increased movement speed'], F = ((C.ech || {}).keep || []).filter(x => map[ECH.SITE[x.k]]).slice(0, 2).map(x => ({ id: map[ECH.SITE[x.k]], value: { min: Math.max(1, Math.floor(x.min)) } })); if (C.slot === 'bottes' && ms) F.unshift({ id: ms, value: { min: ECH.gives(C.text).ms || 10 } });
+    q.query.stats = [{ type: 'and', filters: F }]; q.query.filters.equipment_filters = { filters: { [d]: { min: Math.max(1, Math.round((D[d] || 0) * 1.05)) } } }; q.sort = { [d]: 'desc' };
+    return { q, txt: { es: 'le plus de bouclier d\'énergie', ev: 'le plus d\'évasion', ar: 'le plus d\'armure' }[d] + ', vente en personne comprise' };
+  }
+  if (total >= 20) return null;
+  if (U.mode !== 'arme') for (const g of q.query.stats) { if (g.type === 'weight') g.value.min = Math.max(1, Math.floor(g.value.min * 0.5)); else { const K = new Set(U.keep.map(x => map[ECH.SITE[x.k]])); for (const f of g.filters) if (!K.has(f.id) && f.value && f.value.min) f.value.min = Math.max(1, Math.floor(f.value.min * 0.5)); } }
+  return { q, txt: (U.mode === 'arme' ? '' : 'minimums plus bas, ') + 'vente en personne comprise' };
+}
 // une annonce vaut le coup si elle améliore sans rien abîmer : pas de résistance qui s'effondre, pas d'attribut qui manque, pas plus lent
 function mieux(c, slot, text) {
   if (c.dps == null) return false;
@@ -84,4 +98,4 @@ function mieux(c, slot, text) {
   return c.dps > -2 && c.ehp > -2 && c.dps + c.ehp * 0.8 >= 2;
 }
 const note = c => (c.dps || 0) + (c.ehp || 0) * 0.8;
-module.exports = { lignes, effet, classe, requete, mieux, note, martial, porte, tpl, val };
+module.exports = { lignes, effet, classe, requete, autre, mieux, note, martial, porte, tpl, val };

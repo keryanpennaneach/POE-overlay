@@ -70,6 +70,8 @@ let lastItem = null, lastClip = '';
 // ---- Prix poe.ninja (API publique d'économie, rafraîchie toutes les 30 min) ----
 const LEAGUE = () => cfg.league || 'Conquerors of Wraeclast';
 let prices = { byName: {}, chaos: 0, exalted: 0, at: 0, ok: false };
+// avant une recherche avec un budget : il faut les taux pour convertir
+async function needRates() { if (prices.ok) return; refreshPrices(); for (let i = 0; i < 40 && !prices.ok && priceBusy; i++) await new Promise(r => setTimeout(r, 500)); }
 const PGAP = 5 * 60000; let priceBusy = false, priceTry = 0, priceErr = false;   // 5 min au moins entre deux demandes
 const priceInfo = () => ({ at: prices.at, busy: priceBusy, err: priceErr, next: priceTry + PGAP });
 async function refreshPrices() {
@@ -84,13 +86,13 @@ async function loadPrices() {
   const H = { 'User-Agent': 'OverlayDeadeye/1.0 (overlay perso)' };
   const ex = ['Currency', 'Fragments', 'Runes', 'Essences', 'SoulCores', 'Expedition', 'UncutGems', 'Idols', 'LineageSupportGems', 'Verisium', 'Ritual', 'Delirium', 'Breach', 'Abyss'];
   const st = ['UniqueWeapons', 'UniqueArmours', 'UniqueAccessories', 'UniqueFlasks', 'UniqueCharms', 'UniqueJewels', 'UniqueTablets', 'PrecursorTablets'];
-  const byName = {}, raw = {}; let chaos = 0, exalted = 0, n = 0;
+  const byName = {}, raw = {}, exch = {}; /* exch : vendus au Currency Exchange */ let chaos = 0, exalted = 0, n = 0;
   for (const t of ex) {
     try {
       const j = await (await fetch(`https://poe.ninja/poe2/api/economy/exchange/current/overview?league=${L}&type=${t}`, { headers: H, signal: AbortSignal.timeout(NETMAX) })).json();
       if (j.core?.rates) { chaos = j.core.rates.chaos || chaos; exalted = j.core.rates.exalted || exalted; }
       const names = {}; (j.items || []).forEach(i => names[i.id] = i.name);
-      (j.lines || []).forEach(l => { if (names[l.id]) { byName[names[l.id].toLowerCase()] = l.primaryValue; n++; } }); const q = FI.rawOf(t, j); if (q.length) raw[t] = q;
+      (j.lines || []).forEach(l => { if (names[l.id]) { const k = names[l.id].toLowerCase(); byName[k] = l.primaryValue; exch[k] = 1; n++; } }); const q = FI.rawOf(t, j); if (q.length) raw[t] = q;
     } catch (e) {}
   }
   for (const t of st) {
@@ -99,13 +101,13 @@ async function loadPrices() {
       (j.lines || []).forEach(l => { const k = (l.name || '').toLowerCase(); if (!byName[k] || l.listingCount > 3) byName[k] = l.primaryValue; n++; }); const q = FI.rawOf(t, j); if (q.length) raw[t] = q;
     } catch (e) {}
   }
-  if (n) { prices = { byName, chaos, exalted, at: Date.now(), ok: true }; try { FL().prices(raw, { chaos, exalted }); } catch (e) { dbg('prix du filtre : ' + e.message); } }
+  if (n) { prices = { byName, exch, chaos, exalted, at: Date.now(), ok: true }; try { FL().prices(raw, { chaos, exalted }); } catch (e) { dbg('prix du filtre : ' + e.message); } }
 }
 // ---- Prix des objets rares : recherche d'objets semblables sur le trade officiel (trade2) ----
 const TRADE = 'https://www.pathofexile.com/api/trade2';
 const TH = { 'User-Agent': 'OverlayDeadeye/1.0 (overlay perso, usage manuel)', 'Content-Type': 'application/json', 'Accept': 'application/json' };
 let tradeStats = null, tradeBusyUntil = 0;
-const CUR = { exalted: 'exalted orb', divine: 'divine orb', chaos: 'chaos orb', regal: 'regal orb', alch: 'orb of alchemy', annul: 'orb of annulment', vaal: 'vaal orb', mirror: 'mirror of kalandra', chance: 'orb of chance', transmute: 'orb of transmutation', aug: 'orb of augmentation', 'greater-exalted-orb': 'greater exalted orb', 'perfect-exalted-orb': 'perfect exalted orb' };
+const RE = require(path.join(BASE, 'recherche.js'));   // conversions, élargissement, Currency Exchange
 const NETMAX = 20000, late = e => /abort|timeout/i.test(e && (e.name + ' ' + e.message)) ? new Error('le site ne répond pas, réessaie') : e;
 // limites du site : lues à chaque réponse, respectées pour toutes les recherches (limite.js)
 const tradeStop = require(path.join(BASE, 'limite.js'))(path.join(OV_ROOT, 'trade-limite.json'));
@@ -130,6 +132,7 @@ async function planFor(text) {
 async function priceRare(it) {
   if (Date.now() < tradeBusyUntil) return { kind: 'busy' };
   tradeBusyUntil = Date.now() + 6000;
+  const xn = exchOf(it.text); if (xn) { const t = await priceExch(xn); if (t) return t; }
   const B = await planFor(it.text);
   if (B.err) return { kind: B.err, miss: B.miss };
   const ask = q => tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
@@ -137,21 +140,43 @@ async function priceRare(it) {
   let steps = 0;
   // autres objets : on élargit seulement s'il n'y a aucune annonce, et on dit ce qui a été comparé
   let ai = 0; while (B.alts && !(s.result || []).length && ai < B.alts.length - 1) { await new Promise(r => setTimeout(r, 1500)); q = B.alts[++ai]; s = await ask(q); }
-  while (!B.alts && (s.result || []).length < 3 && steps < 2) { const l = TC.loosen(q); if (!l) break; steps++; await new Promise(r => setTimeout(r, 1300)); const n = await ask(l); if (!(n.result || []).length) { q = l; continue; } s = n; q = l; loose = true; }
-  const forge = B.forge && (q.query.stats.find(x => x.type === 'and') || { filters: [] }).filters.some(f => !f.disabled);
+  while (!B.alts && (s.result || []).length < 3 && steps < 3) { const l = TC.loosen(q, B.fr, !(s.result || []).length); if (!l) break; steps++; await new Promise(r => setTimeout(r, 1300)); const n = await ask(l); if (!(n.result || []).length) { q = l; continue; } s = n; q = l; loose = true; }
+  const forge = B.forge && (q.query.stats.find(x => x.type === 'and') || { filters: [] }).filters.some(f => !f.disabled && B.fr[f.id] != null);
   const url = TC.url(LEAGUE(), q, B.off), all = s.result || [], ids = all.slice(0, 10);
-  const ex = { forge, hadForge: B.forge, rune: B.rune, note: B.notes ? B.notes[ai] : undefined, miss: B.miss && B.miss.length ? B.miss : undefined };
+  const ex = { forge, hadForge: B.forge, rune: B.rune, note: B.notes ? B.notes[ai] : B.main && B.main.length ? 'avec obligatoirement : ' + B.main.join(', ') : undefined, miss: B.miss && B.miss.length ? B.miss : undefined };
   if (!ids.length) return { kind: 'trade', n: 0, total: s.total || 0, used: B.used, url, ...ex };
   const f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + s.id), chk = TC.need(q), ok = x => (x.result || []).filter(r => r && r.item && (!chk || TC.fits(tradeJsonToText(r.item), chk)));
   let got = ok(f), read = ids.length; if (!got.length && all.length > 10) { await new Promise(r => setTimeout(r, 1200)); got = ok(await tfetch(TRADE + '/fetch/' + all.slice(10, 20).join(',') + '?query=' + s.id)); read = Math.min(20, all.length); }
   if (!got.length && chk && read) return { kind: 'trade', n: 0, total: s.total || 0, rawNo: read, used: B.used, url, ...ex };
-  const L = got.map(r => r && r.listing && r.listing.price).filter(Boolean).map(p => { const nm = CUR[p.currency] || p.currency; const d = prices.byName[nm]; return { p, ex: p.currency === 'exalted' ? p.amount : d != null ? p.amount * d * prices.exalted : null }; }), vals = L.map(x => x.ex).filter(v => v != null).sort((a, b) => a - b);
+  const L = got.map(r => r && r.listing && r.listing.price).filter(Boolean).map(p => { return { p, ex: RE.enEx(p, prices) }; }), vals = L.map(x => x.ex).filter(v => v != null).sort((a, b) => a - b);
   const med = vals.length ? vals[Math.floor((vals.length - 1) / 2)] : null;
   // prix du marché = la première annonce du site, dans sa propre monnaie ; une annonce isolée est signalée, pas corrigée
   const n2 = v => String(v >= 100 ? Math.round(v) : +v.toFixed(v >= 1 ? 1 : 2)).replace('.', ','), SH = { exalted: 'ex', divine: 'div', chaos: 'chaos' };
-  const lab = x => `${n2(x.p.amount)} ${SH[x.p.currency] || CUR[x.p.currency] || x.p.currency}`, one = L[0], two = L[1];
-  const mk = one ? { lbl: lab(one), ex: one.p.currency !== 'exalted' && one.ex != null ? n2(one.ex) + ' ex' : '', next: L.length > 2 && one.ex && two.ex >= one.ex * 2 ? lab(two) : '' } : null;
+  const lab = x => `${n2(x.p.amount)} ${SH[x.p.currency] || RE.nom(x.p.currency)}`, one = L[0], two = L[1];
+  const mk = one ? { lbl: lab(one), v: one.ex, ex: one.p.currency !== 'exalted' && one.ex != null ? n2(one.ex) + ' ex' : '', next: L.length > 2 && one.ex && two.ex >= one.ex * 2 ? lab(two) : '' } : null;
   return { kind: 'trade', n: L.length, at: Date.now(), mk, total: s.total || 0, min: vals[0], med, used: B.used, loose, url, ...ex };
+}
+// objet vendu au Currency Exchange : son nom, sinon ''
+const exchOf = text => { if (!prices.ok || /^Rarity: (Rare|Magic|Normal|Unique)/m.test(text)) return ''; const n = (text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^(Item Class|Rarity):/.test(l))[0] || '').toLowerCase(); return (prices.exch || {})[n] ? n : ''; };
+// identifiants du site pour l'échange entre joueurs (gardés 3 jours)
+let tradeIds = null;
+async function loadIds() {
+  if (tradeIds) return tradeIds; const f = path.join(app.getPath('userData'), 'trade-ids.json');
+  try { const c = JSON.parse(fs.readFileSync(f, 'utf8')); if (Date.now() - c.at < 3 * 86400000) return (tradeIds = c.ids); } catch (e) {}
+  const j = await tfetch(TRADE + '/data/static'), ids = {}; for (const g of j.result || []) for (const x of g.entries || []) if (x.id && x.text && x.id !== 'sep') ids[x.text.toLowerCase()] = x.id;
+  try { fs.writeFileSync(f, JSON.stringify({ at: Date.now(), ids })); } catch (e) {} return (tradeIds = ids);
+}
+// Currency Exchange (poe.ninja) face aux offres des joueurs sur le site ; null : le site ne connaît pas cet objet, recherche normale
+async function priceExch(name) {
+  const ce = prices.byName[name] * prices.exalted, ids = await loadIds(), id = ids[name]; let T = null, how = 'offres', total = 0;
+  if (id) { const j = await tfetch(TRADE + '/exchange/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(RE.demande(id)) }); T = RE.offres(j, prices); total = T ? T.total : 0; }
+  if (!T) {   // pas d'offre directe : piles vendues dans les onglets de vente
+    await loadMeta(); const t = tradeMeta.items.find(x => !x.n && x.t.toLowerCase() === name); if (!t) return id ? { kind: 'exch', ce, at: Date.now(), ceAt: prices.at } : null;
+    const s = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify({ query: { status: { option: 'securable' }, type: t.t, stats: [{ type: 'and', filters: [] }], filters: { trade_filters: { filters: { price: { option: 'exalted_chaos_divine' } } } } }, sort: { price: 'asc' } }) });
+    const L = (s.result || []).slice(0, 10); if (L.length) { await new Promise(r => setTimeout(r, 1200)); const f = await tfetch(TRADE + '/fetch/' + L.join(',') + '?query=' + s.id); T = RE.piles(f.result, prices); total = s.total || L.length; how = 'piles'; }
+  }
+  dbg('Currency Exchange ' + name + ' : ' + ce + ' ex, entre joueurs ' + JSON.stringify(T));
+  return { kind: 'exch', ce, ceAt: prices.at, at: Date.now(), how, total, tr: T, v: T && RE.verdict(ce, T.ex) };
 }
 // lance la recherche pour l'objet affiché, et garde le résultat même si l'objet a été recalculé entre-temps
 function tradeFor(it) {
@@ -218,8 +243,10 @@ async function upgradeFor(slot, slim, prof, txt) {
 // budget { n, c } → exalts ; sans prix connu pour cette currency, on filtre sur elle seule
 const BUD = require(path.join(BASE, 'app', 'budget.js')), MX = require(path.join(BASE, 'meilleur.js'));
 const budOf = b => b && b.n > 0 && BUD.SITE[b.c] ? { n: +b.n, c: b.c } : null;
-function budFilter(b) { if (!(b = budOf(b))) return null; const ex = BUD.toEx(b, getCraftCur()); return ex ? { max: Math.round(ex * 100) / 100 } : { max: b.n, option: BUD.SITE[b.c] }; }
-const withBud = (q, b) => { const f = budFilter(b); if (f) { const F = q.query.filters = q.query.filters || {}; F.trade_filters = F.trade_filters || { filters: {} }; F.trade_filters.filters.price = f; } return q; };
+// wide : un peu plus large que le budget, car le site a ses propres taux ; les annonces lues sont ensuite triées avec budLim
+function budFilter(b, wide) { if (!(b = budOf(b))) return null; const ex = BUD.toEx(b, getCraftCur()); return ex ? { max: Math.round(ex * (wide ? RE.MARGE : 1) * 100) / 100 } : { max: b.n, option: BUD.SITE[b.c] }; }
+const budLim = b => { const ex = budOf(b) && BUD.toEx(budOf(b), getCraftCur()); return ex ? { max: ex } : null; }, noRate = b => budOf(b) && !budLim(b) ? budOf(b).c : undefined;
+const withBud = (q, b, wide) => { const f = budFilter(b, wide); if (f) { const F = q.query.filters = q.query.filters || {}; F.trade_filters = F.trade_filters || { filters: {} }; F.trade_filters.filters.price = f; } return q; };
 const tradeErr = e => /complex/i.test(e.message) ? 'trop de filtres pour le site' : /429/.test(e.message) ? 'limite du site atteinte, reprise à ' + new Date(Math.max(tradeStop.stop, Date.now() + 1000 * (+(/wait (\d+) second/i.exec(e.message) || [])[1] || 60))).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : /^trade|réponds? pas|fetch|net::/.test(e.message) ? 'marché injoignable, réessaie' : e.message;
 // ce que chaque ligne possible rapporte à CE perso, mesuré par le moteur (gardé tant que le perso ne change pas)
 const gainMem = {}, askPob = (slot, text) => new Promise(res => { const to = setTimeout(() => res(null), 30000); cmpPob(slot, text, r => { clearTimeout(to); res(r.ok ? MX.effet(r, (state.pob || {}).main, (state.pob || {}).boss) : null); }); });
@@ -235,33 +262,36 @@ const mkQ = {};   // dernière recherche par emplacement, pour ouvrir la bonne a
 // cherche des annonces, les fait passer dans le moteur, ne garde que celles qui améliorent le perso
 // null = pas calculable (sbires, pas de sort lu, moteur pas prêt) : l'appelant fait la recherche simple
 async function bestFor(slot, prof, b0) {
-  const P = state.pob || {}, sq = isSq(slot), in0 = MN.b0(sqOf(slot)); prof = sq ? sqProf(prof) : PF.forSlot(slot, prof, cfg.items);
+  await needRates(); const P = state.pob || {}, sq = isSq(slot), in0 = MN.b0(sqOf(slot)); prof = sq ? sqProf(prof) : PF.forSlot(slot, prof, cfg.items);
   const cat = TC.catOf(in0, prof), b = budOf(b0), text = BRUT.raw(wornOf(slot)), lv = Math.max(1, (state.charLevel || 1) - (sq ? 1 : 0)), ech = () => sq ? sqEch(slot) : echFor(slot);
   if (sq && !(P.squire && (P.squire.skills || []).some(x => x.dps > 0))) throw new Error('donne d\'abord au Squire son arme et une compétence d\'attaque');
   if (!cat) throw new Error((prof || {})[in0 === 'arme' ? 'arme' : 'off'] === 'none' ? 'ton arme prend les deux mains' : 'choisis d\'abord le type d\'arme, en haut de la page');
   if (!sq && (!pobBuilt || !P.ok || !P.base) || !sq && !(P.base.CombinedDPS > 0)) return null;
   if (!sq && prof && (prof.sq || prof.kind === 'm') && !(P.ally > 0)) return null;   // allié que le moteur ne sait pas calculer : recherche simple, pas les dégâts d'un autre sort
   if (sq && !pobBuilt) throw new Error('le calcul n\'est pas prêt, réessaie dans quelques secondes');
-  const map = await loadTradeStats(), W = MX.martial(in0, prof) ? [] : await gainsOf(slot, prof), bf = budFilter(b), fam = 'm|' + TC.famOf(in0, prof) + '|' + ((ech() || {}).keep || []).some(x => ECH.isAttr(x.k) || x.k === 'spirit') + !!bf;
+  const map = await loadTradeStats(), W = MX.martial(in0, prof) ? [] : await gainsOf(slot, prof), lim = budLim(b), fam = 'm|' + TC.famOf(in0, prof) + '|' + ((ech() || {}).keep || []).some(x => ECH.isAttr(x.k) || x.k === 'spirit') + !!b;
   const C = { slot: in0, P: prof, lv, text, ech: ech(), W, map, slim: upSlim[fam] || 0 };
   let U = MX.requete(C), s = null; if (!U) { if (sq) throw new Error('aucune ligne de cette pièce n\'augmente ses dégâts, et sa vie n\'est pas calculée'); return null; }
   for (let n = 0; n < 5; n++) {
     if (n) await new Promise(r => setTimeout(r, 1300));
-    try { s = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(withBud(U.q, b)) }); }
+    try { s = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(withBud(U.q, b, 1)) }); }
     catch (e) { if (/too complex/i.test(e.message) && C.slim < 3) { upSlim[fam] = ++C.slim; U = MX.requete(C); continue; } if (/^trade 400/.test(e.message) && U.mode === 'min' && !C.plain) { dbg('tri refusé : ' + e.message); C.plain = true; U = MX.requete(C); continue; } throw e; }
     if ((s.result || []).length || U.mode !== 'min' || U.used.length < 2) break; C.W = W.slice(0, 1).concat([]); U = MX.requete(C);   // rien : on n'exige plus la deuxième stat
   }
   if (!s) throw new Error('trop de filtres pour le site');
-  withBud(U.q, b); mkQ[slot] = U.q; const all = s.result || [], list = [], seen = []; let off = 0;
-  while (off < 20 && off < all.length && list.length < 3) {
-    await new Promise(r => setTimeout(r, 1200));
-    const f = await tfetch(TRADE + '/fetch/' + all.slice(off, off + 10).join(',') + '?query=' + s.id); off += 10;
-    const C2 = (await evalCands(f.result, slot)).filter(c => !(b && bf && !bf.option && c.ex != null && c.ex > bf.max * 1.03)); seen.push(...C2); list.push(...C2.filter(c => MX.mieux(c, in0, text)));
-  }
+  withBud(U.q, b); mkQ[slot] = U.q; const list = [], seen = [], lus = new Set(); let plus = '';
+  const lire = async (s, max) => { const all = (s.result || []).filter(x => !lus.has(x)); for (let off = 0; off < max && off < all.length && list.length < 3; off += 10) {
+    await new Promise(r => setTimeout(r, 1200)); const ids = all.slice(off, off + 10), f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + s.id); ids.forEach(x => lus.add(x));
+    const C2 = (await evalCands(f.result, slot)).filter(c => RE.dans(c.ex, lim)); seen.push(...C2); list.push(...C2.filter(c => MX.mieux(c, in0, text)));
+  } };
+  await lire(s, 20);
+  // peu de résultats : une deuxième recherche, sous un autre angle (meilleure défense, ou minimums plus bas)
+  const V = list.length < 3 && MX.autre(C, U, s.total || 0);
+  if (V) try { await new Promise(r => setTimeout(r, 1300)); const s2 = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(withBud(V.q, b, 1)) }), had = list.length; await lire(s2, 10); list.slice(had).forEach(c => { c.wide = 1; }); plus = V.txt; } catch (e) { dbg('recherche élargie : ' + e.message); }
   saveIcons(); list.sort((a, c) => MX.note(c) - MX.note(a) || (a.ex || 0) - (c.ex || 0));
   for (let i = list.length - 1; i > 0; i--) if (list.findIndex(c => c.text === list[i].text) < i) list.splice(i, 1);   // même objet affiché plusieurs fois : la moins chère
   const top = seen.filter(c => c.dps != null).sort((a, c) => MX.note(c) - MX.note(a))[0];
-  return { slot, lv, list: list.slice(0, 5), seen: seen.length, calc: seen.filter(c => c.dps != null).length, total: s.total || all.length, mode: U.mode, have: U.have, used: U.used.map(w => ({ name: w.name, dps: w.dps, ehp: w.ehp })), keep: U.keep, b, top: top && !list.length ? { dps: top.dps, ehp: top.ehp, ech: (top.ech || []).filter(x => x.bad) } : null, url: TC.url(LEAGUE(), U.q, []) };
+  return { slot, lv, list: list.slice(0, 5), seen: seen.length, calc: seen.filter(c => c.dps != null).length, total: s.total || (s.result || []).length, plus, noRate: noRate(b), mode: U.mode, have: U.have, used: U.used.map(w => ({ name: w.name, dps: w.dps, ehp: w.ehp })), keep: U.keep, b, top: top && !list.length ? { dps: top.dps, ehp: top.ehp, ech: (top.ech || []).filter(x => x.bad) } : null, url: TC.url(LEAGUE(), U.q, []) };
 }
 const upSlim = {};   // taille de recherche acceptée par le site, par famille de pièces
 async function upgradeSearch(slot, prof, txt, bud) {
@@ -342,7 +372,7 @@ function tradeJsonToText(it) {
 }
 const iconCache = {}; let testRaw = false;   // essai : note une annonce brute
 async function evalCands(results, slot) {
-  const cands = (results || []).filter(Boolean).map(r => { const it = r.item, p = r.listing.price || {}; const d = prices.byName[CUR[p.currency] || p.currency]; if (it.icon && it.rarity !== 'Unique' && !/Unique/.test(it.frameType || '')) iconCache[(it.baseType || '').toLowerCase()] = it.icon; return { text: tradeJsonToText(it), name: it.name || it.typeLine, base: it.baseType, rarity: it.rarity, icon: it.icon, price: p, ex: d != null ? p.amount * d * prices.exalted : null, whisper: r.listing.whisper, seller: r.listing.account && r.listing.account.name, sec: (r.listing.price || {}).type === '~b/o' || !!r.listing.fee }; });
+  const cands = (results || []).filter(Boolean).map(r => { const it = r.item, p = r.listing.price || {}; if (it.icon && it.rarity !== 'Unique' && !/Unique/.test(it.frameType || '')) iconCache[(it.baseType || '').toLowerCase()] = it.icon; return { text: tradeJsonToText(it), name: it.name || it.typeLine, base: it.baseType, rarity: it.rarity, icon: it.icon, price: p, ex: RE.enEx(p, prices), wide: r._w, whisper: r.listing.whisper, seller: r.listing.account && r.listing.account.name, sec: (r.listing.price || {}).type === '~b/o' || !!r.listing.fee }; });
   if (testRaw) { testRaw = false; const it = ((results || [])[0] || {}).item || {}; dbg('TEST annonce brute ' + JSON.stringify({ ...it, icon: undefined, extended: undefined }).slice(0, 3500)); dbg('TEST annonce lue ' + JSON.stringify((cands[0] || {}).text) + ' | portée ' + JSON.stringify(wornOf(slot))); }
   // chaque candidat passe dans Path of Building : vrai gain de dégâts et de survie
   const pct = (a, c) => c ? ((a || 0) / c - 1) * 100 : 0;
@@ -359,7 +389,7 @@ async function tradeUpgrades(slot, budget) {
   const W = tradeWeights(map, slot);
   const b = (state.pob && state.pob.base) || {};
   const q = { query: { status: { option: 'online' }, stats: [{ type: 'weight', filters: W, value: { min: 1 } }],
-    filters: { type_filters: { filters: { category: { option: cat } } }, ...(bb ? { trade_filters: { filters: { price: budFilter(bb) } } } : {}),
+    filters: { type_filters: { filters: { category: { option: cat } } }, ...(bb ? { trade_filters: { filters: { price: budFilter(bb, 1) } } } : {}),
       req_filters: { filters: { lvl: { max: state.charLevel || 100 } } } } },
     sort: { 'statgroup.0': 'desc' } };
   const sr = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
@@ -367,9 +397,9 @@ async function tradeUpgrades(slot, budget) {
   if (!ids.length) return { slot, list: [], total: sr.total || 0 };
   await new Promise(r => setTimeout(r, 1200));
   const f = await tfetch(TRADE + '/fetch/' + ids.join(',') + '?query=' + sr.id);
-  const cands = await evalCands(f.result, slot);
+  const cands = (await evalCands(f.result, slot)).filter(c => RE.dans(c.ex, budLim(bb)));
   saveIcons();
-  return { slot, list: cands.filter(c => c.score > 0.5).slice(0, 5), total: sr.total || 0, budget: bb, url: 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '/' + sr.id };
+  return { slot, noRate: noRate(bb), list: cands.filter(c => c.score > 0.5).slice(0, 5), total: sr.total || 0, budget: bb, url: 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '/' + sr.id };
 }
 // images des objets : prises dans les annonces du trade (une recherche par base, gardée en mémoire)
 function saveIcons() { cfg.icons = { ...(cfg.icons || {}), ...iconCache }; dirty = true; }
@@ -403,19 +433,29 @@ async function iconFor(base, unique, name) {
 }
 // Recherche libre avec les filtres du site de trade (formulaire du mode appli)
 let lastRaw = null;
-async function tradeRaw(q, slot) {
-  lastTradeQ = q;
-  const sr = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(q) });
-  const ids = (sr.result || []).slice(0, 20);
-  const url = 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '/' + sr.id; lastTradeUrl = url;
-  lastRaw = { id: sr.id, all: sr.result || [], off: ids.length, slot };
-  if (!ids.length) return { list: [], total: sr.total || 0, url };
-  const res = [];
-  for (let i = 0; i < ids.length; i += 10) { await new Promise(r => setTimeout(r, 1200)); const f = await tfetch(TRADE + '/fetch/' + ids.slice(i, i + 10).join(',') + '?query=' + sr.id); res.push(...(f.result || [])); }
-  const list = await evalCands(res, TPOB[slot] ? slot : null);
-  if (!TPOB[slot]) list.sort((a, b) => (a.ex ?? 1e9) - (b.ex ?? 1e9));
+async function tradeRaw(q0, slot) {
+  await needRates(); lastTradeQ = q0; const { q, lim, sans } = RE.prixOuvert(q0, prices);   // un prix tapé dans une monnaie vaut pour toutes
+  const ask = x => tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(x) });
+  const sr = await ask(q), url = 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '/' + sr.id; lastTradeUrl = url;
+  const all = (sr.result || []).map(id => ({ id, q: sr.id, w: '' })), seen = new Set(sr.result || []), wide = [], total = sr.total || 0;
+  lastRaw = { all, off: 0, slot, lim };
+  // moins de 10 annonces : on élargit pas à pas ; les annonces exactes restent en tête
+  if (all.length < 10) for (const e of RE.etapes(q)) {
+    await new Promise(r => setTimeout(r, 1300)); let s2; try { s2 = await ask(e.q); } catch (err) { dbg('recherche élargie : ' + err.message); break; }
+    const nw = (s2.result || []).filter(id => !seen.has(id)); dbg('recherche élargie (' + e.txt + ') : ' + nw.length + ' de plus'); nw.forEach(id => { seen.add(id); all.push({ id, q: s2.id, w: e.txt }); }); if (nw.length) wide.push(e.txt); if (all.length >= 10) break;
+  }
+  const list = await readMore();
   saveIcons();
-  return { list, total: sr.total || 0, url, slot: TPOB[slot] ? slot : null, more: lastRaw.all.length > lastRaw.off };
+  return { list, total, wide, noRate: sans, url, slot: TPOB[slot] ? slot : null, more: lastRaw.all.length > lastRaw.off };
+}
+// lit 20 annonces de plus de la dernière recherche, sans celles qui dépassent le budget une fois converties
+async function readMore() {
+  const R = lastRaw, part = R.all.slice(R.off, R.off + 20), by = {}, res = []; for (const x of part) (by[x.q] = by[x.q] || []).push(x);
+  for (const k in by) for (let i = 0; i < by[k].length; i += 10) { const g = by[k].slice(i, i + 10), W = Object.fromEntries(g.map(x => [x.id, x.w])); await new Promise(r => setTimeout(r, 1200)); const f = await tfetch(TRADE + '/fetch/' + g.map(x => x.id).join(',') + '?query=' + k); res.push(...(f.result || []).filter(Boolean).map(r => ({ ...r, _w: W[r.id] || '' }))); }
+  dbg('annonces lues : ' + res.map(r => { const p = (r.listing || {}).price || {}; return p.amount + ' ' + p.currency; }).join(', '));
+  R.off += part.length; const list = (await evalCands(res, TPOB[R.slot] ? R.slot : null)).filter(c => RE.dans(c.ex, R.lim));
+  if (!TPOB[R.slot]) list.sort((a, b) => (a.ex ?? 1e9) - (b.ex ?? 1e9));
+  return list.sort((a, b) => !!a.wide - !!b.wide);
 }
 async function tradeSearch(F) {
   const num = v => v === '' || v == null || isNaN(+v) ? null : +v;
@@ -449,6 +489,8 @@ async function openListing(o, open = true) {
   const f = q.query.filters = q.query.filters || {};
   f.trade_filters = f.trade_filters || { filters: {} }; f.trade_filters.filters = f.trade_filters.filters || {};
   if (o.seller) f.trade_filters.filters.account = { input: o.seller };
+  // annonce trouvée en élargissant : la recherche de départ la cacherait. On la retrouve par son vendeur, sa base et son prix
+  if (o.wide) { const p = o.price || {}; q.query.status = { option: 'any' }; q.query.stats = [{ type: 'and', filters: [] }]; q.query.filters = { trade_filters: { filters: { account: { input: o.seller }, ...(p.amount > 0 && RE.PAYE.has(p.currency) ? { price: { option: p.currency, min: p.amount, max: p.amount } } : {}) } } }; }
   if (o.rarity === 'Unique' && o.name) q.query.name = o.name; else if (o.base && !q.query.type) q.query.type = o.base;
   const url = 'https://www.pathofexile.com/trade2/search/poe2/' + encodeURIComponent(LEAGUE()) + '?q=' + encodeURIComponent(JSON.stringify(q));
   dbg('ouvrir annonce ' + o.seller + ' (' + url.length + ' car.)');
@@ -459,12 +501,10 @@ ipcMain.on('trade-open', (e, o) => { if (o && o.mk) { if (mkQ[o.mk]) shell.openE
 // 20 résultats de plus sur la même recherche
 ipcMain.on('trade-more', async () => {
   if (!lastRaw || tradeBusy || !state.tsearch || !state.tsearch.list) return;
-  const ids = lastRaw.all.slice(lastRaw.off, lastRaw.off + 20); if (!ids.length) return;
+  if (lastRaw.all.length <= lastRaw.off) return;
   tradeBusy = true; tradeBusyAt = Date.now(); state.tsearch = { ...state.tsearch, moreBusy: true }; send();
   try {
-    const res = []; for (let i = 0; i < ids.length; i += 10) { await new Promise(r => setTimeout(r, 1200)); const f = await tfetch(TRADE + '/fetch/' + ids.slice(i, i + 10).join(',') + '?query=' + lastRaw.id); res.push(...(f.result || [])); }
-    const list = await evalCands(res, TPOB[lastRaw.slot] ? lastRaw.slot : null); saveIcons();
-    lastRaw.off += ids.length;
+    const list = await readMore(); saveIcons();
     state.tsearch = { ...state.tsearch, list: state.tsearch.list.concat(list), more: lastRaw.all.length > lastRaw.off, moreBusy: false };
   } catch (err) { state.tsearch = { ...state.tsearch, moreBusy: false, moreErr: err.message }; }
   tradeBusy = false; send();
@@ -541,7 +581,7 @@ function priceOf(text) {
   const v = prices.byName[name] ?? prices.byName[(head[1] || '').toLowerCase()];
   if (v == null) return { kind: 'unknown', rar };
   const stack = +((text.match(/^Stack Size: ([\d,.]+)\//m) || [])[1] || '1').replace(/[,.]/g, '') || 1;
-  return { kind: 'ok', div: v, chaos: v * prices.chaos, ex: v * prices.exalted, stack };
+  return { kind: 'ok', div: v, chaos: v * prices.chaos, ex: v * prices.exalted, stack, exch: !!exchOf(text) };
 }
 const CURLIST = ['Orb of Transmutation', 'Orb of Augmentation', 'Regal Orb', 'Orb of Alchemy', 'Exalted Orb', 'Greater Exalted Orb', 'Perfect Exalted Orb', 'Chaos Orb', 'Greater Chaos Orb', 'Orb of Annulment', 'Divine Orb', 'Vaal Orb', "Armourer's Scrap", "Blacksmith's Whetstone", "Artificer's Orb", 'Greater Regal Orb', 'Fracturing Orb'];
 function curPrices() { if (!prices.ok) return null; const o = {}; for (const n of CURLIST) { const d = prices.byName[n.toLowerCase()]; if (d != null) o[n] = d * prices.exalted; } return o; }
@@ -582,7 +622,7 @@ function pollClip() {
     if (/Uncut (?:Skill|Spirit|Support) Gem/.test(t) && !(po || nm === 'price')) { lastItem = { ...lastItem, uncut: true }; send(); if (win) { reveal(); win.webContents.send('show-tab', 'gemmes'); } return; }
     if (po || nm === 'price') {
       addLoot(t, lastItem.price); send();
-      if (!lastItem.price || lastItem.price.kind !== 'ok' && (lastItem.price.rar === 'Rare' || !TC.known(t) || lastItem.price.kind === 'unknown')) {
+      if (!lastItem.price || lastItem.price.exch || lastItem.price.kind !== 'ok' && (lastItem.price.rar === 'Rare' || !TC.known(t) || lastItem.price.kind === 'unknown')) {
         tradeFor(lastItem);
       }
     }
@@ -1218,7 +1258,7 @@ function setupAlt() {
       const NUM = { [UiohookKey.Numpad1]: 'equip', [UiohookKey.Numpad2]: 'compare', [UiohookKey.Numpad3]: 'price', [UiohookKey.Numpad4]: 'equip2' };
       // bulle Alt affichée : 3 = prix chez les vendeurs, 4 = le marché s'ouvre quand Alt est relâché
       if (altDown && peekMode === 'peek' && peek && peek.isVisible() && lastItem && lastItem.peek && (e.keycode === UiohookKey.Numpad3 || e.keycode === UiohookKey.Numpad4)) {
-        if (e.keycode === UiohookKey.Numpad3) { if (!lastItem.trade || !/^(wait|trade)$/.test(lastItem.trade.kind)) { dbg('touche bulle : prix'); tradeFor(lastItem); } }
+        if (e.keycode === UiohookKey.Numpad3) { if (!lastItem.trade || !/^(wait|trade|exch)$/.test(lastItem.trade.kind)) { dbg('touche bulle : prix'); tradeFor(lastItem); } }
         else if (!openOnUp) { dbg('touche bulle : marché'); openOnUp = true; lastItem = { ...lastItem, mkt: true }; send(); }
         return;
       }
