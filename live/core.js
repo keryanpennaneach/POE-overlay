@@ -613,7 +613,7 @@ function pollClip() {
   if (PC.looksLikePlanner(t)) { state.sync = { kind: 'help', planner: true, at: Date.now() }; send(); return; }
   if (PC.looksLikeCode(t)) { syncFrom(t, false); return; }   // jamais écrit dans le journal
   if (/^Classe d.objet\s*:/m.test(t.slice(0, 200))) { state.badLang = true; send(); } else if (state.badLang && /^Item Class: /m.test(t.slice(0, 200))) { state.badLang = false; send(); }   // jeu en français : rien n'est lisible
-  if (numMode && numMode.kind === 'peek' && !(/^Item Class: /m.test(t) && /^Rarity: /m.test(t))) { numMode = null; if (clipBefore != null) { try { clipboard.writeText(clipBefore); lastClip = clipBefore; } catch (e) {} clipBefore = null; } return; }
+  if (numMode && numMode.kind === 'peek' && !(/^Item Class: /m.test(t) && /^Rarity: /m.test(t))) { if (t === clipBefore) return; numMode = null; if (clipBefore != null) { try { clipboard.writeText(clipBefore); lastClip = clipBefore; } catch (e) {} clipBefore = null; } return; }
   // journal : uniquement les objets du jeu, jamais le reste du presse-papiers
   if (/^Item Class: /m.test(t) && /^Rarity: /m.test(t) && t.length < 8000) dbg('COPIE (' + (numMode ? numMode.kind : 'ctrl+c') + ') :\n' + String(t).slice(0, 600) + '\n----');
   if (/^Item Class: /m.test(t) && /^Rarity: /m.test(t) && t.length < 8000) { const po = Date.now() - priceOnly < 1500; priceOnly = 0;
