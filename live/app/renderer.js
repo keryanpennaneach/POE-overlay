@@ -95,10 +95,12 @@ function glanceCard(s, info) {
 document.addEventListener('click', e => { const g = e.target.closest('[data-gl]'); if (!g || !S0) return; e.stopPropagation(); const k = g.dataset.gl, on = g.classList.contains('ok'); window.ov.toggleDone(k, on ? 0 : Date.now()); }, true);
 // petites pastilles : résistance trop basse, prochain passif, achat du moment
 function glancePills(s, info) {
-  const B = s.pob && s.pob.base, z = info && info.zone, out = [];
+  const B = s.pob && s.pob.base, B0 = (window.BUILDS || {})[window.BUILD_CUR], z = info && info.zone, out = [];
   if (B && z && z.b && !bossSeen(s, z)) { const tip = bossTip(z.b); EL.filter(([, re]) => re.test(tip)).forEach(([k, , n, key]) => { const v = window.NOEUDS.res(B, k), cap = k === 'chaos' ? 30 : 75; if (v < cap - 15) out.push(`<span class="pl bad">⚠ Rés. ${n} <b>${v} %</b> / ${cap}</span>`); }); }
   const N = s.pobNodes, n = N && ((N.guide || [])[0] || (N.dps || [])[0]);
-  if (n) out.push(`<span class="pl">Passif : <b>${esc(n.name)}</b>${n.dps > 0.5 ? ` <em>+${n.dps.toFixed(0)} % dégâts</em>` : n.ehp > 0.5 ? ` <em>+${n.ehp.toFixed(0)} % survie</em>` : ''}</span>`);
+  let t = null; try { t = window.SKTREE && window.SKTREE.next(s, B0); } catch (e) { console.error('skill tree', e); }
+  if (t) out.push(`<span class="pl">Passif : <b>${esc(t.n)}</b>${t.p > 1 ? ` <em>dans ${t.p} points</em>` : ''}</span>`);      // le build choisi passe devant le calcul
+  else if (n) out.push(`<span class="pl">Passif : <b>${esc(n.name)}</b>${n.dps > 0.5 ? ` <em>+${n.dps.toFixed(0)} % dégâts</em>` : n.ehp > 0.5 ? ` <em>+${n.ehp.toFixed(0)} % survie</em>` : ''}</span>`);
   return out.length ? `<div class="pls">${out.join('')}</div>` : '';
 }
 // ---- feuille de route : zones + conseils dans l'ordre, à cocher ----
@@ -837,7 +839,7 @@ let budget = { n: 10, c: 'Exalted Orb' }, budCur = ''; try { const o = localStor
 const budBar = () => window.BUD ? `<div class="mkbud">${window.BUD.field('marche', budget, { c: budCur, label: 'Budget max par objet' })}<small>${budget ? 'Respecté dans toutes les recherches au marché.' : 'Sans budget, les plus chères sortent en premier.'}</small></div>` : '';
 const onBud = e => { const r = window.BUD && window.BUD.read(e); if (!r || r.id !== 'marche') return; budget = r.b; budCur = r.c; try { localStorage.setItem('budgetMarche', JSON.stringify({ b: budget, c: budCur })); } catch (x) {} document.querySelectorAll('.mkbud').forEach(x => { x.outerHTML = budBar(); }); appCache.main = null; if (S0) renderApp(S0, S0.charLevel || 1); };
 document.addEventListener('change', onBud); document.addEventListener('click', onBud);
-const APP_PAGES = [['dash', 'Tableau de bord'], ['stuff', 'Équipement'], ['gems', 'Gemmes'], ['tree', 'Ascendance'], ['craft', 'Craft'], ['filt', 'Filtre'], ['camp', 'Campagne']];
+const APP_PAGES = [['dash', 'Tableau de bord'], ['stuff', 'Équipement'], ['gems', 'Gemmes'], ['sktree', 'Skill tree'], ['tree', 'Ascendance'], ['craft', 'Craft'], ['filt', 'Filtre'], ['camp', 'Campagne']];
 const nf = v => v == null ? '—' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('fr-FR') : (+v).toFixed(1).replace('.0', '');
 const RAR = { Normal: 'normal', Magic: 'magic', Rare: 'rare', Unique: 'unique' };
 // fiche d'objet façon jeu : en-tête à la couleur de la rareté, propriétés, puis stats avec leur tier
@@ -1404,7 +1406,9 @@ function todoList(s, lv) {
   const GL = gemList(), GD = gemDone(s, GL), nx = nextGem(GL, GD, lv);
   const N = s.pobNodes, g = N && (N.guide || [])[0], best = s.pobSup && (s.pobSup.list || []).filter(x => x.dps > 0.5)[0];
   const todo = [];
-  if (g) todo.push(['Prochain point', g.name, g.dps > 0.05 ? `+${g.dps.toFixed(1)} % dégâts` : g.ehp > 0.05 ? `+${g.ehp.toFixed(1)} % survie` : '']);
+  let t = null; try { t = window.SKTREE && window.SKTREE.next(s, (window.BUILDS || {})[window.BUILD_CUR]); } catch (e) { console.error('skill tree', e); }
+  if (t) todo.push(['Prochain point', t.n, t.p > 1 ? `dans ${t.p} points` : '']);
+  else if (g) todo.push(['Prochain point', g.name, g.dps > 0.05 ? `+${g.dps.toFixed(1)} % dégâts` : g.ehp > 0.05 ? `+${g.ehp.toFixed(1)} % survie` : '']);
   if (nx) todo.push(['Gemme à tailler', nx.n, nx.on ? 'pour ' + nx.on : '']);
   if (best) todo.push(['Support conseillé', best.name, `+${best.dps.toFixed(1)} % dégâts`]);
   let miss = 0, chk = 0; ACTS.forEach(a => a.zones.forEach((z, zi) => (z.r || []).forEach((r, j) => { const st = rstatus(s, a, zi, z, j); if (st === 'miss' || st === 'missf') SURE(r) ? miss++ : chk++; })));
@@ -1436,7 +1440,7 @@ const day = t => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month
 
 // ---- perso regardé (null = celui en jeu) ----
 let viewName = null, viewAct = null;
-const VIEWP = ['dash', 'stuff', 'gems', 'tree'];
+const VIEWP = ['dash', 'stuff', 'gems', 'sktree', 'tree'];
 function viewed(s) {
   const L = s.chars || [], a = L.find(c => c.active), an = a ? a.name : null;
   if (an !== viewAct) { viewAct = an; viewName = null; }     // tu changes de perso en jeu : on revient sur lui
@@ -1662,7 +1666,7 @@ function appJeuPage(s) {
   return `<div class="jeu2"><section class="jz"><h3>${esc(s.zone || 'En attente du jeu…')}</h3><div class="gamecopy">${z}</div></section><section class="ja"><h3>Feuille de route${S ? `<small>niv. ${lv} · vise ${esc(S.R.lv)}</small>` : ''}</h3>${roadmap(s, info)}</section><button class="jmore" data-jmore="1">${jMore ? '▴ Masquer' : '▾ Combos et session'}</button>${more}</div>`;
 }
 function renderApp(s, lv) {
-  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, filt: s2 => window.FILTUI ? window.FILTUI.page(s2) : '', jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
+  const P = { dash: appDash, stuff: appStuff, gems: appGems, sktree: s2 => window.SKTREE ? window.SKTREE.render(s2, (window.BUILDS || {})[window.BUILD_CUR]) : '<p class="wait">Arbre indisponible</p>', tree: appTree, camp: appCamp, filt: s2 => window.FILTUI ? window.FILTUI.page(s2) : '', jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
   // on ne réécrit l'écran que si son contenu a changé : sinon les clics en cours sont perdus
   const V = appJeu ? null : viewed(s), vs = V && VIEWP.includes(appPage) ? viewState(s, V) : null;
   const nav = `<div class="brand"><b>${esc(s.charName || 'Aucun perso')}</b><span>${esc(buildName())} · niveau ${lv}</span></div>` + APP_PAGES.map(([id, n]) => `<button data-ap="${id}" class="${appPage === id && !appJeu ? "on" : ""}">${n}${id === 'filt' && window.FILTUI && window.FILTUI.dot() ? '<i class="fldot"></i>' : ''}</button>`).join('') + `<button data-sync="go" class="setb syb" title="Ouvre ta page poe.ninja : clique sur Copy PoB code, l\'overlay lit le reste">${s.sync && s.sync.kind === 'busy' ? 'Lecture du code…' : syncOld(s) ? `⚠ Mon perso sur poe.ninja (code du niv. ${s.syncLv})` : '⟳ Mon perso sur poe.ninja'}</button>` + '<button data-bf="show" class="setb" title="Choisir un build, ou en ajouter un depuis Mobalytics">◆ Changer de build</button>' + '<button data-moveon="1" class="setb" title="Déplacer l\'overlay, taille, transparence">⚙ Réglages <kbd>F8</kbd></button><button data-ap="#exit" class="exit" title="Échap ou 0">← Jeu</button><button data-quit="1" class="quit" title="Ferme l\'overlay">✕ Quitter</button>';
@@ -1679,6 +1683,7 @@ function renderApp(s, lv) {
   appCache.main = html; appCache.res = null;
   $('appMain').innerHTML = html;
   if (appPage === 'stuff') mountTf(s);
+  if (appPage === 'sktree' && !appJeu && window.SKTREE) window.SKTREE.mount($('appMain'));
   $('appMain').classList.toggle('ro', !!vs);
 }
 const appCache = {};
@@ -1693,7 +1698,7 @@ function syncCard(s) {
   const y = s.sync; if (!y || y.kind === 'busy') return ''; const X = '<button data-sync="close">Fermer</button>';
   const box = (c, t, d, b) => `<div class="syn ${c}"><b>${t}</b>${d ? `<p>${d}</p>` : ''}<div>${b}</div></div>`;
   if (y.kind === 'ok') return box('go', 'Perso mis à jour', `${y.items} pièces, ${y.skills} sorts, ${y.sup} supports, ${y.pass} passifs.${y.me > y.lv ? ` Le code date du niveau ${y.lv}, tu es ${y.me} : refais-en un si ton stuff a changé.` : ''}`, (s.syncUndo ? '<button data-sync="undo">Annuler</button>' : '') + X);
-  if (y.kind === 'ask') return box('warn', 'Ce code ne ressemble pas à ton perso', `Code : ${esc(y.cls)} niveau ${y.lv}. Toi : ${esc(y.me.cls || '?')} niveau ${y.me.lv || '?'}.${y.why.length === 1 && y.why[0] === 'passifs' ? ' Les passifs sont différents.' : ''}`, '<button data-sync="close">Ignorer</button><button data-sync="yes">Remplacer quand même</button>');
+  if (y.kind === 'ask') return box('warn', 'Ce code ne ressemble pas à ton perso', `Code : ${esc(y.cls)} niveau ${y.lv}. Toi : ${esc(y.me.cls || '?')} niveau ${y.me.lv || '?'}.${y.why.length === 1 && y.why[0] === 'passifs' ? ' Les passifs sont différents.' : ''}`, '<button data-sync="goal">C\'est le build que je suis</button><button data-sync="yes">C\'est mon perso, remplacer</button><button data-sync="close">Ignorer</button>');
   if (y.kind === 'undone') return box('', 'Ancien perso remis', '', X);
   if (y.kind === 'err') return box('warn', 'Rien n\'a changé', esc(y.err), X);
   const R = gemStale(s), scan = R.length ? `<br>Pas encore dans le classement de la ligue ? Survole ${R.map(esc).join(' et ')} + <kbd>1</kbd> en jeu, c'est suffisant.` : '<br>Le site ne montre que les persos du classement de la ligue.';

@@ -110,7 +110,7 @@
 
   // icône ajoutée au début d'un élément : sélecteur -> nom
   const ADD = [
-    ['#appNav [data-ap=dash]', 'layout-dashboard'], ['#appNav [data-ap=stuff]', 'shield'], ['#appNav [data-ap=gems]', 'gem'], ['#appNav [data-ap=tree]', 'git-fork'], ['#appNav [data-ap=craft]', 'hammer'], ['#appNav [data-ap=filt]', 'filter'], ['#appNav [data-ap=camp]', 'map'],
+    ['#appNav [data-ap=dash]', 'layout-dashboard'], ['#appNav [data-ap=stuff]', 'shield'], ['#appNav [data-ap=gems]', 'gem'], ['#appNav [data-ap=sktree]', 'route'], ['#appNav [data-ap=tree]', 'git-fork'], ['#appNav [data-ap=craft]', 'hammer'], ['#appNav [data-ap=filt]', 'filter'], ['#appNav [data-ap=camp]', 'map'],
     ['#appTop .mswitch span:nth-of-type(1)', 'layout-dashboard'], ['#appTop .mswitch span:nth-of-type(2)', 'gamepad-2'],
     ['.resl .fire>span', 'flame'], ['.resl .cold>span', 'snowflake'], ['.resl .light>span', 'zap'], ['.resl .chaos>span', 'biohazard'],
     ['.pools .life>span', 'heart'], ['.pools .es>span', 'shield'], ['.pools .ev>span', 'wind'], ['.pools .ehp>span', 'shield-check'],

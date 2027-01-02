@@ -146,6 +146,14 @@ app.whenReady().then(async () => {
   // Mode appli : chaque page du menu.
   await js(jeu, 'window.ov.appMode(true)');
   await parcourir(appli, 'Appli', PAGES, `document.getElementById('appMain').innerText.trim().length > 20`);
+  // Un code Path of Building copié devient le build suivi : l'onglet Skill tree montre le chemin, et les pages restent sans erreur.
+  const { code, arbre } = require(path.join(__dirname, 'essai-pob.js'));
+  clipboard.writeText(code); await js(appli, `window.ov.builds('pob')`);
+  if (await attendre('le build lu dans le code PoB', () => js(appli, `/^g-pob-/.test(window.BUILD_CUR)`))) {
+    await js(appli, `document.querySelector('[data-bf=close]').click(); document.querySelector('#appNav [data-ap=sktree]').click()`);
+    if (await attendre('les prochains points de l\'arbre', () => js(appli, `(() => { const t = document.querySelector('.skt'), c = t && t.querySelector('canvas'); return !!t && /Prochains points/.test(t.innerText) && t.innerText.includes('0/${arbre.length}') && c.width > 300 && c.getContext('2d').getImageData(0, 0, c.width, c.height).data.some(Boolean); })()`))) vus.push('code PoB et arbre');
+    if (process.env.ESSAI_IMAGE) { await pause(800); fs.writeFileSync(process.env.ESSAI_IMAGE, (await appli.webContents.capturePage()).toPNG()); }
+  }
   await pause(500);
   finir();
 }).catch(e => { erreurs.add('essai : ' + e.stack); finir(); });

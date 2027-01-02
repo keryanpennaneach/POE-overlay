@@ -5,6 +5,7 @@ const path = require('path');
 const BASE = global.OV_BASE || __dirname;
 const { LogChars, taken, codeAt } = require(path.join(BASE, 'logchars.js'));
 const PC = require(path.join(BASE, 'pobcode.js'));
+const PB = require(path.join(BASE, 'pobbuild.js'));
 const TC = require(path.join(BASE, 'tradecheck.js'));
 const MR = require(path.join(BASE, 'marche.js'));
 const BF = require(path.join(BASE, 'buildfile.js'));
@@ -979,7 +980,11 @@ ipcMain.on('builds', async (e, a, v) => {
     try { if (a !== 'apply') { const o = PZ().mem()[D.id]; if (o) { o.key = ''; if (o.filt) o.filt.mode = 'ns'; } } if (a === 'apply') fltCur = D.id; if (FL().apply(D, cfg.filtBase, 'build')) { save(); bsend({}); } FL().send(); } catch (e) { dbg('build non posé : ' + e.message); } return;
   }
   if (a === 'role') { const id = String(v && v.id || ''), n = String(v && v.n || '').slice(0, 60), r = v && v.role === 'boss' ? 'boss' : 'main'; if (!/^g-[a-z0-9.-]+$/.test(id)) return; const R = cfg.gRole = cfg.gRole || {}; R[id] = { ...(R[id] || {}) }; if (n) R[id][r] = n; else delete R[id][r]; for (const k in cfg.setup || {}) delete cfg.setup[k][r]; buildReset(); save(); bsend({}); return send(); }
-  if (a === 'stop') { bStop(); return bsend({ st: '' }); }
+  if (a === 'pob') {      // le code déjà copié, sauf si c'est celui du perso ; sinon on attend le prochain
+    let t = ''; try { t = clipboard.readText(); } catch (x) {} const x = PC.decode(t); if (x && (v === 'again' || codeId(x) !== cfg.lastCode)) return goalFrom(x);
+    bStop(); goalWait = Date.now() + 10 * 60000; return bsend({ st: x ? 'pobsame' : 'pobwait' });
+  }
+  if (a === 'stop') { goalWait = 0; bStop(); return bsend({ st: '' }); }
   if (a === 'del') { const id = String(v || ''); BST.del(id); for (const o of [cfg.charBuild || {}]) for (const n in o) if (o[n] === id || String(o[n]).startsWith(id + '.')) { o[n] = 'none'; if (n === cfg.curChar) buildReset(); } save(); bsend({ st: '' }); send(); }
 });
 // ---- fiche instantanée : Alt en jeu → copie de l'objet survolé → bulle à côté de la souris ----
@@ -1060,10 +1065,19 @@ function pobCompare() {
 }
 // ---- mise à jour du perso depuis un code Path of Building copié ----
 let syncWait = null;
+// un code copié peut aussi être un build à suivre : il est rangé avec les guides (pobbuild.js)
+let goalWait = 0; const codeId = x => require('crypto').createHash('sha1').update(x).digest('hex').slice(0, 12);
+function goalFrom(xml) {
+  goalWait = 0; syncWait = null; state.sync = null; let R = null; try { R = PB.read(xml, BASE); if (R) BST.add(R.E); } catch (e) { R = null; dbg('code PoB pris comme build : ' + e.message); }
+  if (!R) { bsend({ st: 'badpob' }); return send(); }
+  cfg.lastCode = codeId(xml); const G = cfg.gRole = cfg.gRole || {}; if (R.main && !G[R.E.id]) G[R.E.id] = { main: R.main }; save();
+  dbg('build ajouté depuis un code PoB : ' + R.E.id + ', ' + R.cls + ' niv ' + R.lv + ', ' + R.steps + ' étape(s)'); bsend({ st: 'ok', id: R.E.id }); send();
+}
 const passOf = (name, c) => taken((cfg.passFix || {})[name], c.passives, c.pAt);
 function syncFrom(text, manual) {
   const say = o => { state.sync = { at: Date.now(), ...o }; send(); };
   const xml = PC.decode(text), h = xml ? require('crypto').createHash('sha1').update(xml).digest('hex').slice(0, 12) : '';
+  if (xml && goalWait > Date.now()) return goalFrom(xml);      // la personne vient de dire « c'est le build que je suis »
   if (!manual && (!xml || h === cfg.lastCode)) return;      // code déjà pris (redémarrage) : on ne réécrit pas le perso
   if (!manual && !pobReady) { lastClip = ''; return; }       // moteur pas encore prêt : on réessaie tout seul
   if (!xml) { if (manual) say({ kind: 'help', link: PC.looksLikeLink(text), planner: PC.looksLikePlanner(text) }); return; }
@@ -1079,7 +1093,7 @@ function syncFrom(text, manual) {
     const M = PC.matches(r, { cls: state.charClass, lv: state.charLevel, passives: state.passives });
     dbg('code PoB lu : ' + (r.asc || r.class) + ' niv ' + r.level + ', ' + Object.keys(r.items || {}).length + ' pièces, ' + (r.skills || []).length + ' sorts, ' + (r.passives || []).length + ' passifs' + (M.ok ? '' : ' · différent : ' + M.why.join(', ')));
     if (M.ok) return syncApply(r, who);
-    syncWait = { r, who }; say({ kind: 'ask', at: Date.now(), cls: r.asc && r.asc !== 'None' ? r.asc : r.class, lv: r.level, me: { cls: state.charClass, lv: state.charLevel }, why: M.why });
+    syncWait = { r, who, xml }; say({ kind: 'ask', at: Date.now(), cls: r.asc && r.asc !== 'None' ? r.asc : r.class, lv: r.level, me: { cls: state.charClass, lv: state.charLevel }, why: M.why });
   });
 }
 function syncApply(r, who) {
@@ -1097,10 +1111,11 @@ function syncApply(r, who) {
 }
 ipcMain.on('sync-char', (e, a) => {
   if (a === 'yes') { if (syncWait && syncWait.who === cfg.curChar) { const w = syncWait; syncWait = null; syncApply(w.r, w.who); } else { state.sync = null; send(); } }
+  else if (a === 'goal') { if (syncWait && syncWait.xml) goalFrom(syncWait.xml); }
   else if (a === 'close') { syncWait = null; state.sync = null; send(); }
   else if (a === 'undo') { const O = cfg.syncOld; if (O && O.who === cfg.curChar) { cfg.items = O.items; cfg.gems = O.gems; cfg.setup = O.setup; if (O.fix) cfg.passFix[O.who] = O.fix; else if (cfg.passFix) delete cfg.passFix[O.who]; delete cfg.syncOld; state.diag = null; syncChar(); save(); state.sync = { kind: 'undone', at: Date.now() }; } else state.sync = null; send(); }
   else if (a === 'again') { let t = ''; try { t = clipboard.readText(); } catch (x) {} syncFrom(t, true); }
-  else {  // code tout juste copié : on le lit ; sinon on ouvre la page du perso, la personne y copie son code elle-même
+  else { goalWait = 0;  // code tout juste copié : on le lit ; sinon on ouvre la page du perso, la personne y copie son code elle-même
     let t = ''; try { t = clipboard.readText(); } catch (x) {}
     const xml = PC.decode(t); if (xml && require('crypto').createHash('sha1').update(xml).digest('hex').slice(0, 12) !== cfg.lastCode) return syncFrom(t, true);
     const ok = (cfg.ninja || {})[cfg.curChar]; shell.openExternal(PC.ninjaUrl(ok, cfg.curChar));
