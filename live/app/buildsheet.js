@@ -162,7 +162,9 @@
       arr(b.passives).map(obj).forEach(p => { const q = iv(p) || [1, 100], a = Math.max(q[0], R[0]), z = Math.min(q[1], R[1]); if (!NODES.has(p.id)) { badN++; return; } if (a <= z) P.push({ id: p.id, from: a, to: z }); });
       rows.push(...skillRows(b, R)); G.push(...gearList(b, R));
     }
-    const B = bandsOf(rows, unk, flat(slugT(E.link) + ' ' + E.title + ' ' + label)), A = ascOf(P, parts.map(p => String(p.b.ascendancy || '')).find(Boolean) || ''), T = P.filter(p => !/^Ascendancy/.test(p.id)), D = (window.ASCDATA || {})[A.id];
+    // guide par étapes : une pièce se porte jusqu'à la suivante, pas de trou au début d'un acte
+    if (parts.length > 1) for (const k of new Set(G.map(x => x.id))) { const L = G.filter(x => x.id === k).sort((a, b) => a.from - b.from); L.forEach((x, i) => { const n = L.slice(i + 1).find(y => y.from > x.to); if (n && !L.some(y => y !== x && y.from <= x.to + 1 && y.to > x.to)) x.to = n.from - 1; }); }
+    const B = bandsOf(rows, unk, flat(slugT(E.link) + ' ' + E.title + ' ' + label)), A = ascOf(P, parts.filter(p => p.R[0] <= 100).map(p => String(p.b.ascendancy || '')).reverse().find(Boolean) || ''), T = P.filter(p => !/^Ascendancy/.test(p.id)), D = (window.ASCDATA || {})[A.id];
     const src = [String(E.author || b0.author || '').slice(0, 40), /mobalytics\.gg/.test(E.link || '') ? 'Mobalytics' : ''].filter(Boolean).join(', ') || 'fichier .build', dated = parts.length > 1 || rows.some(r => r.dated) || rows.some(r => r.from > 1);
     const gear = ['arme', 'casque', 'torse', 'gants', 'bottes', 'amulette', 'ceinture', 'anneau1'], camp = gear.filter(s => pieceAt(G, s, 30)).length, end = gear.filter(s => pieceAt(G, s, 90)).length;
     const some = B.some(x => Object.keys(x.w).length), miss = [];
@@ -187,8 +189,62 @@
     return { id: E.id + (k ? '.' + k : ''), name: label, src, link: E.link || '', cls: D ? D.c : '', ascN: D ? D.n : '', asc: A.asc || undefined, ascU: !!A.asc && !A.order, own: E.id, parts, data,
       got: { c: uq(r => [r.g, ...r.sup.map(u => u.g)].filter(g => g && g[1] !== 'S').map(g => g[0])), s: uq(r => r.sup.filter(u => u.g && u.g[1] === 'S').map(u => u.g[0])), a: A.asc ? A.asc.length : 0, n: new Set(T.map(p => p.id)).size, g: new Set(G.filter(x => x.s && (x.base || x.w.length)).map(x => x.s)).size, lv: dated ? B.filter(x => Object.keys(x.w).length).length : 0 }, miss, unk: [...unk].map(x => x.slice(0, 60)), badN };
   }
+  // ---- guide découpé par étapes (Act 1, Act 2… Early Mapping, Endgame…) : une seule fiche, qui avance avec le perso ----
+  const ACTLV = [0, 1, 16, 33, 46, 54, 61, 65];   // premier niveau de chaque acte (CAMPAIGN), 65 = maps
+  const ACT = n => { const m = /\bact(?:e|s|es)?\.?\s*(\d)(?:\s*(?:-|–|—|to|à|&|\+|and|et|\/|,)\s*(?:acte?\s*)?(\d)(?![\d.]))?/i.exec(n); if (m && +m[1] >= 1 && +m[1] <= 6) return [+m[1], m[2] && +m[2] > +m[1] && +m[2] <= 6 ? +m[2] : +m[1]]; return /\binterludes?\b/i.test(n) ? [5, 6] : null; };
+  // nom court d'une étape : sans le titre du guide, souvent coupé, que le site répète à la fin
+  const short = (E, n) => { const t = flat(E.title || ''), i = n.lastIndexOf(' - '), x = i > 0 ? flat(n.slice(i + 3)) : ''; return cap((x.length > 3 && t.startsWith(x) ? n.slice(0, i) : n).trim()).slice(0, 40); };
+  function stagesOf(E, N) {
+    if (E.files.length < 2) return null;
+    const L = E.files.map((f, i) => { const t = short(E, N[i]), a = ACT(t); return { i, t, a, r: a ? null : RANGE(t) }; }), camp = [], end = [], out = [];
+    if (!L.some(x => x.a) && L.filter(x => x.r).length < 2) { const l = L.filter(x => /level?l?ing|campaign|campagne/i.test(x.t)); if (l.length !== 1) return null; l[0].a = [1, 6]; }
+    for (const x of L) {
+      if (x.a) x.from = ACTLV[x.a[0]]; else if (x.r) { x.from = x.r[0]; x.top = x.r[1]; } else { end.push(x); continue; }
+      camp.push(x);
+    }
+    // plusieurs fichiers « 65-100 » : ce sont des choix pour les maps ; des tranches qui se suivent (65-80, 81-100) restent des étapes
+    const hi = camp.filter(x => x.from >= 65); if (hi.length && hi.length < camp.length && hi.some((x, j) => hi.some((y, i) => i !== j && x.from <= (y.top || 100) && y.from <= (x.top || 100)))) { for (const x of hi) { camp.splice(camp.indexOf(x), 1); end.push(x); } end.sort((a, b) => a.i - b.i); }
+    camp.sort((a, b) => a.from - b.from);
+    for (let k = 1; k < camp.length;) if (camp[k].from === camp[k - 1].from || camp[k - 1].top >= camp[k].from) out.push(...camp.splice(k, 1)); else k++;   // deux fichiers pour le même moment : le second reste un choix à part
+    if (!camp.length || camp.length + end.length < 2) return null;
+    const last = camp[camp.length - 1]; if (last.top === 100) out.push(...end.splice(0));
+    camp[0].from = 1; camp.forEach((x, k) => { x.to = k + 1 < camp.length ? camp[k + 1].from - 1 : end.length ? Math.max(64, x.top || 0) : 100; }); const E0 = end.length ? last.to + 1 : 65;
+    end.forEach(x => { x.from = E0; x.to = 100; x.end = 1; });
+    return camp.length + end.length < 2 ? null : { S: [...camp, ...end], out, e0: end.length ? camp.length : -1 };
+  }
+  function staged(E, Z, title) {
+    const { S, e0 } = Z, file = x => E.files[x.i].b, NONE = [101, 100], part = (x, R) => ({ b: file(x), R, t: x.t }), B = { k: '' };
+    // étape d'endgame retenue (e) : elle seule compte pour les maps, les autres sont des choix de budget
+    const nominal = e => S.map((x, j) => part(x, x.end && j !== e ? NONE : [x.from, x.to]));
+    // ce que l'on montre : l'étape en cours (k) couvre toujours le niveau du perso, même s'il est en avance ou en retard sur son acte
+    const shown = (k, lv) => { let p = 0; return S.map((x, j) => {
+      if (x.end && j !== (k >= e0 ? k : e0)) return part(x, NONE);
+      let a = Math.max(x.from, p + 1), z = Math.max(x.to, a); if (j < k) z = Math.min(x.to, lv - (k - j)); else if (j === k) { a = Math.max(p + 1, Math.min(x.from, lv)); z = Math.max(x.to, lv); } if (j < k && z < x.from) return part(x, NONE); if (a > 100) return part(x, NONE); z = Math.min(100, z); p = z; return part(x, [a, z]); }); };
+    const auto = (act, lv, maps) => { if (e0 >= 0 && maps && (S[e0].from <= 65 || lv >= S[e0].from)) return e0; let k = 0; S.forEach((x, j) => { if (!x.end && (x.a && act ? x.a[0] <= act : x.from <= lv)) k = j; });
+      while (S[k + 1] && !S[k + 1].end && lv > S[k].to + 10) k++; return k; };   // journal incomplet : bien au-dessus de l'acte connu, le niveau parle
+    const focus = (k, lv) => {
+      k = Math.max(0, Math.min(S.length - 1, k | 0)); const e = k >= e0 ? k : e0, key = k + '|' + lv; if (B.key === key) return B; 
+      if (B.e !== e) { const X = one(E, nominal(e), title, ''); Object.assign(B, X, { e }); }
+      const V = shown(k, lv), X = one(E, V, title, ''), D = X.data, cur = S[k];
+      D.gems.forEach(g => { const j = V.findIndex(v => g.from >= v.R[0] && g.from <= v.R[1]); if (j >= 0) g.t = `${S[j].t} · niveaux ${g.from} à ${g.to}`; });
+      // une gemme déjà taillée à une étape précédente n'est pas à refaire : chaque palier ne liste que ses nouveautés
+      const had = new Set(); D.gems.forEach(g => { g.sid = 's'; g.g = g.g.filter(x => { const q = x[1] + '|' + (x[3] || ''); return !had.has(q) && had.add(q); }); });
+      // changements de sorts d'une étape à l'autre : au début de l'acte
+      // la coche tient à l'étape, pas au niveau affiché (il bouge avec le perso) ; l'alerte ne parle que de l'étape en cours
+      D.swapk = {}; for (const l of Object.keys(D.swaps)) { const j = V.findIndex(v => +l >= v.R[0] && +l <= v.R[1]), first = j > 0 && V[j].R[0] === +l; if (first && S[j].a) D.swapat[l] = [S[j].a[0], 0]; D.swapk[l] = { k: first ? 'e' + j : l, on: j === k, z: first ? 8 : 3 }; }
+      const T = B.stageTree(k).map(p => p.id).filter(id => !/^Ascendancy/.test(id)), at = D.at; D.tree = [...new Set(T)]; D.at = l => ({ ...at(l), tree: D.tree });
+      Object.assign(B, { data: D, stage: k, key }); if (B.fix) B.fix(B); return B;
+    };
+    B.stageTree = i => arr((file(S[i] || S[0]) || {}).passives).map(obj).filter(p => NODES.has(p.id)).map(p => ({ id: p.id, set: p.weapon_set || 0 }));
+    Object.assign(B, { e0, e: null, auto, focus, stages: S.map((x, j) => ({ i: j, label: x.t, act: x.a ? x.a[0] : 0, from: x.from, to: x.to, end: !!x.end })) });
+    return focus(0, 1);
+  }
   function sheets(E) {
-    const N = names(E), R = N.map(RANGE), lv = E.files.map((f, i) => ({ i, R: R[i] })).filter(x => x.R).sort((a, b) => a.R[0] - b.R[0]), clash = lv.some((x, j) => j && x.R[0] <= lv[j - 1].R[1]);
+    const N = names(E), Z = stagesOf(E, N); if (Z) { const t = cap(slugT(E.link) || E.title || 'Build').slice(0, 60); return [staged(E, Z, t), ...Z.out.map(x => one(E, [{ b: E.files[x.i].b, R: [1, 100] }], `${x.t} · ${t}`, 'v-' + (flat(N[x.i]).slice(0, 40) || x.i)))]; }
+    return sheets0(E, N).map(B => Object.assign(B, { stages: null, stage: 0, stageTree: () => B.parts.flatMap(x => arr(x.b.passives)).map(obj).filter(p => NODES.has(p.id)).map(p => ({ id: p.id, set: p.weapon_set || 0 })) }));
+  }
+  function sheets0(E, N) {
+    const R = N.map(RANGE), lv = E.files.map((f, i) => ({ i, R: R[i] })).filter(x => x.R).sort((a, b) => a.R[0] - b.R[0]), clash = lv.some((x, j) => j && x.R[0] <= lv[j - 1].R[1]);
     const title = cap(slugT(E.link) || E.title || 'Build').slice(0, 60), merge = lv.length > 1 && !clash, out = [];
     if (merge) out.push(one(E, lv.map(x => ({ b: E.files[x.i].b, R: x.R })), title, ''));
     E.files.forEach((f, i) => { if (merge && R[i]) return; const solo = E.files.length === 1; out.push(one(E, [{ b: f.b, R: [1, 100] }], solo ? (title && E.link ? title : cap(N[i]) || title) : `${cap(N[i]) || 'Variante ' + (i + 1)} · ${title}`, solo ? '' : 'v-' + (flat(N[i]).slice(0, 40) || i))); });

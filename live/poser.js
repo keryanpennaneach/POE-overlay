@@ -99,7 +99,7 @@ class Poser {
     return { f, h };
   }
   // même build déjà présent dans le dossier (téléchargé directement là) : pas de doublon
-  same(dir, B) { const k = b => sha(JSON.stringify([b.skills, b.passives, b.inventory_slots])), w = k(B); for (const f of fs.readdirSync(dir).filter(x => /\.build$/i.test(x)).slice(0, 200)) { if (this.ours(f)) continue; try { if (k(JSON.parse(readText(path.join(dir, f)))) === w) return f; } catch (e) {} } return ''; }
+  same(dir, B, my) { const k = b => sha(JSON.stringify([b.skills, b.passives, b.inventory_slots])), w = k(B); for (const f of fs.readdirSync(dir).filter(x => /\.build$/i.test(x)).slice(0, 200)) { if (f === my || this.ours(f)) continue; try { if (k(JSON.parse(readText(path.join(dir, f)))) === w) return f; } catch (e) {} } return ''; }
   // view(K, UB) = couleurs et prix du moment (filtre.js). Sans guide importé (id « x-… »), seul le filtre est écrit.
   apply(D, mode, view) {
     const M = this.mem(), id = String(D && D.id || ''); if (!/^[gx]-[a-z0-9.-]+$/.test(id) || !D.plan && id[0] === 'g' || !D.filt) return false;
@@ -110,7 +110,7 @@ class Poser {
     if (old.key === key && !old.err) return false;
     const N = M[id] = { key, at: Date.now() };
     if (!fs.existsSync(this.dir)) { N.err = 'nodir'; return true; }
-    if (D.plan) try { const dir = path.join(this.dir, 'BuildPlanner'); fs.mkdirSync(dir, { recursive: true }); const s = this.same(dir, D.plan); N.plan = s ? { f: s, own: 1 } : this.put(dir, fileName(D.plan.name || D.name), '.build', JSON.stringify(D.plan, null, 1), old.plan); } catch (e) { N.err = 'plan'; this.dbg('fichier Build Planner non écrit : ' + e.message); }
+    if (D.plan) try { const dir = path.join(this.dir, 'BuildPlanner'); fs.mkdirSync(dir, { recursive: true }); const s = this.same(dir, D.plan, old.plan && !old.plan.own ? old.plan.f : ''); N.plan = s ? { f: s, own: 1 } : this.put(dir, fileName(D.plan.name || D.name), '.build', JSON.stringify(D.plan, null, 1), old.plan); } catch (e) { N.err = 'plan'; this.dbg('fichier Build Planner non écrit : ' + e.message); }
     try {
       if (!K) throw new Error('filtre NeverSink absent'); const of = old.filt || {}, R = filterText(D, t, b || 'NeverSink 1.0.3b', K, this.base().UB, this.bases(), V), w = this.put(this.dir, 'Overlay - ' + fileName(D.name), '.filter', R.text, old.filt);
       N.filt = { ...w, b, mode: mode || '', lost: R.lost.slice(0, 12), at: of.h === w.h && of.at || Date.now(), lu: of.f === w.f ? of.lu : undefined, why: of.why || '', ask: of.ask || 0, ch: of.ch || [] }; if (V.bad) this.dbg('filtre écrit sans les prix, ligne refusée au contrôle : ' + V.bad);
