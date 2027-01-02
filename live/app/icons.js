@@ -129,7 +129,7 @@
     ['.kpi>small', { 'Niveau': 'trophy', 'Temps': 'clock', 'Morts': 'skull', 'Maps': 'map', 'Dégâts': 'swords', 'Vie': 'heart', 'Survie': 'shield-check' }],
     ['.todo li>span', { 'Prochain point': 'circle-plus', 'Gemme': 'gem', 'Support': 'puzzle', 'Points oubliés': 'flag', 'Bonus': 'list-checks' }],
     ['.sk>small,.kp>small', { 'XP': 'activity', 'prochain': 'hourglass', 'niveaux': 'trending-up', 'mort': 'skull' }],
-    ['.pxs span', { 'Prix estimé': 'coins', 'Prix du marché': 'store' }],
+    ['.pxs span', { 'Prix estimé': 'coins', 'Prix du marché': 'store', 'Currency Exchange': 'coins', 'Trade entre joueurs': 'store' }],
     ['#app h3', { 'Stuff': 'shield', 'À faire': 'list-checks', 'Niveau selon': 'chart-line', 'Dégâts et vie': 'activity', 'Dégâts par': 'swords', 'Vie par': 'heart', 'Temps passé': 'clock', 'Où tu meurs': 'skull', 'Où gagner': 'trending-up', 'Note de': 'gauge', 'Comparaison': 'scale', 'Trade': 'store', 'Tes compétences': 'gem', 'Ordre': 'list-checks', 'Base': 'hammer', 'Préfixes': 'plus', 'Suffixes': 'plus', 'Craft en cours': 'activity', 'Étapes': 'route', 'Combos': 'swords', 'Ta session': 'clock', 'Feuille de route': 'route' }],
   ];
   const ownIcon = e => { for (const c of e.children) if (c.classList.contains('oi')) return true; return false; };
