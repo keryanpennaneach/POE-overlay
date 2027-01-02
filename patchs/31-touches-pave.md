@@ -16,10 +16,12 @@ Mesuré sous Linux, avec un jeu simulé qui met 40 ms à copier :
 | Ancien objet pris pour le nouveau | 12 fois sur 40 | jamais |
 
 ## Fichiers touchés
-- `live/core.js` : `askCopy` et `clipSoon`
+- `live/core.js` : `askCopy`, `takeClip`, `clipSoon` et `setupAlt`
 
 ## Risques
 - L'objet présent dans le presse-papiers est effacé au moment de la touche, puis remis si le jeu n'a rien copié. Un texte personnel n'est jamais effacé.
+- Deux touches à la suite (2 puis 1, Alt puis 2…) : la première relecture a trouvé qu'une touche pouvait être ignorée si l'écart était d'environ 0,75 s. C'est corrigé, et vérifié sur 11 600 suites de touches simulées : aucune n'est ignorée, et l'ancien texte est toujours remis si rien n'est copié. Avant ce changement, certains écarts en rataient déjà.
+- Une touche gardée enfoncée ne lance plus qu'une seule lecture.
 - Si le jeu met plus de 0,3 s à copier, on retombe sur l'ancien délai.
 
 ## Pas testé en jeu
