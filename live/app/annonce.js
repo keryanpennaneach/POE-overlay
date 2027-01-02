@@ -6,7 +6,7 @@
   const ELS = ['Fire', 'Cold', 'Lightning'];
   // une propriété → [[texte, couleur], ...] ; « {0} » marque la place d'une valeur
   function prop(p) {
-    const V = (p.values || []).map(v => [String(v[0]), COUL[v[1]] || 'b']), n = clean(p.name);
+    const V = (p.values || []).map(v => [clean(v[0]), COUL[v[1]] || 'b']), n = clean(p.name);
     if (/\{\d\}/.test(n)) return n.split(/(\{\d\})/).filter(Boolean).map(s => { const m = /^\{(\d)\}$/.exec(s); return m ? V[+m[1]] || ['', ''] : [s, '']; });
     if (!V.length) return [[n, '']];
     const vals = V.flatMap((v, i) => i ? [[', ', ''], v] : [v]); if (!n) return vals;
@@ -46,7 +46,7 @@
       + bloc(F.f.map(x => `<div class="anf">${esc(x)}</div>`).join(''))
       + (F.pr ? `<div class="anb anp">Prix : ${esc(F.pr)}</div>` : '');
   }
-  const API = { lire, html, attr };
+  const API = { lire: it => { try { return lire(it); } catch (e) { return null; } }, html, attr };   // une annonce inattendue perd sa fiche, pas la recherche
   if (typeof module !== 'undefined' && module.exports) { module.exports = API; return; }
   window.ANNONCE = API;
   let el = null, cur = '';

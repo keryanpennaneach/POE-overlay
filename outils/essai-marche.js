@@ -57,4 +57,5 @@ for (const x of ['Pain Twirl', 'Item Level: 79', 'Requires: Level 48 , 41 Dex', 
 A(!/<img/.test(ht) && !/total to/.test(ht));
 A.deepStrictEqual(AN.lire({ typeLine: 'X', explicitMods: [mo('+10% to all Elemental Resistances'), mo('+5% to Fire and Cold Resistances')] }).t, ['+15% total to Fire Resistance', '+15% total to Cold Resistance', '+40% total Elemental Resistance']);
 AN.html(AN.lire({ typeLine: 'X' })); A(AN.lire(null) === null && AN.attr({}) === '');
+A.equal(AN.lire({ typeLine: 'X', requirements: [null] }), null); A.equal(AN.lire({ typeLine: 'X', grantedSkills: [{ name: 'Grants Skill', values: [['Level 11 [Fire|Firebolt]', 0]] }] }).m[0][0][0], 'Grants Skill: Level 11 Firebolt');
 console.log('Fiche au survol : bon.');
