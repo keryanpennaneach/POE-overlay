@@ -987,6 +987,10 @@ function filtStart(text) { const i = text.lastIndexOf('LOG FILE OPENING'); if (i
 let fltStart = 0; setInterval(() => { if (closing || !fltCur) return; try { const f = (PZ().mem()[fltCur] || {}).filt; if (f && f.lu !== f.h && fltStart > (f.at || 0) && FL().ini().sel === f.f) return FL().loaded(); FL().check(); } catch (e) {} }, 15000);
 const bview = () => { try { return { posed: PZ().view(), fact: PZ().active(), fbase: cfg.filtBase || '', roles: cfg.gRole || {}, fstd: cfg.filtStd || {} }; } catch (e) { dbg('état des fichiers posés : ' + e.message); return {}; } };
 const bsend = m => { const P = { list: BST.list(), ...bview(), ...m }; for (const w of [gameWin, appWin, peek]) if (w && !w.isDestroyed()) w.webContents.send('builds', w === win ? P : { list: P.list, posed: P.posed, fact: P.fact, fbase: P.fbase, roles: P.roles, fstd: P.fstd }); };
+// bibliothèque commune : le lien d'un guide importé y part tout seul, sauf si la personne le coupe (biblio.js)
+const BB = new (require(path.join(BASE, 'biblio.js')).Biblio)({ file: path.join(app.getPath('userData'), 'biblio.json'), cfg: () => cfg, save, dbg, get: (u, o) => fetch(u, { ...o, signal: AbortSignal.timeout(NETMAX) }), out: m => { for (const w of [gameWin, appWin]) if (w && !w.isDestroyed()) w.webContents.send('biblio', m); } });
+ipcMain.on('biblio', (e, a, v) => { if (a === 'load') { BB.out(BB.view()); BB.load(); } else if (a === 'set') BB.set(!!v); else if (a === 'add') BB.add(v); });
+app.whenReady().then(() => setTimeout(() => BB.start(), 8000));
 let bWait = null;
 const bDirs = () => [app.getPath('downloads'), path.join(app.getPath('documents'), 'My Games', 'Path of Exile 2', 'BuildPlanner')];
 function bStop() { if (bWait) { clearInterval(bWait.t); bWait = null; } }
