@@ -13,7 +13,7 @@ Tu fais tout le travail GitHub toi-même, sans attendre qu'on te le demande : is
 - **Avant de réserver**, regarde toujours les titres des issues et des pull requests ouvertes, et les fichiers d'une pull request seulement si son sujet est proche du tien. Si le sujet est déjà pris, ou si les mêmes fichiers sont en cours de modification, dis-le à la personne avec le lien avant de commencer.
 - **Quand la personne raconte ce qui la gêne en jeu ou donne une idée** sans demander de le faire, transforme-la en issue avec le bon modèle, sans l'assigner. Si une issue en parle déjà, ajoute son retour en commentaire.
 - Pour une tâche, crée l'issue (ou prends celle qui existe), assigne-la au compte GitHub de la personne qui te fait travailler, puis commence.
-- Crée toujours ta branche depuis le dernier `origin/main`. Ensuite, ne le fusionne dans ta branche que s'il a changé un fichier que tu changes aussi, ou en cas de conflit.
+- Crée toujours ta branche depuis le dernier `origin/main`. Ensuite, ne le fusionne dans ta branche que s'il a changé un fichier que tu changes aussi, ou en cas de conflit. Une publication le reprend toujours.
 - Avant d'ajouter une fonction, cherche si elle existe déjà dans `live/`. Avant de contredire un choix de `DECISIONS.md`, demande.
 - Quand `main` apporte des changements dans les fichiers que tu modifies, relis les deux ensemble : une fusion sans conflit peut quand même casser l'overlay.
 - Ne pousse jamais sur `main`, même si GitHub l'accepte.

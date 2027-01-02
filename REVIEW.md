@@ -8,10 +8,10 @@ Le numéro de la pull request, son issue, et ce fichier. Pas d'explication de l'
 ## Courte ou complète
 **Complète** dès qu'un de ces points est vrai :
 - le changement touche un calcul, une note ou un conseil, le lancement ou la fermeture, les touches, la sauvegarde du stuff ou des réglages, les fichiers du jeu, ou un site contacté (poe.ninja, site de trade officiel, Mobalytics) ;
-- il touche `live/core.js`, `live/preload.js`, `outils/` ou `.github/` ;
+- il touche `live/core.js`, `live/preload.js`, `outils/`, `.github/` ou les règles de l'équipe (`CLAUDE.md`, `CONTRIBUTING.md`, `REVIEW.md`, `DECISIONS.md`) ;
 - il change plus de 120 lignes, sans compter les données générées ni la note de patch.
 
-**Courte** sinon : un texte, une couleur, une mise en page, une petite correction d'affichage. Le relecteur lit les lignes modifiées et ce qui les utilise, vérifie les points 1, 2, 4 et 5, et ne relance pas les essais que GitHub fait déjà.
+**Courte** sinon : un texte, une couleur, une mise en page, une petite correction d'affichage. Le relecteur lit les lignes modifiées et ce qui les utilise, vérifie les cinq points ci-dessous sur ces lignes, et ne relance pas les essais que GitHub fait déjà.
 
 En cas de doute, elle est complète. Le relecteur peut passer de courte à complète, jamais l'inverse.
 

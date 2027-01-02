@@ -77,7 +77,7 @@ Copie `patchs/MODELE.md` vers `patchs/<numéro de l'issue>-<sujet>.md`, par exem
 git fetch origin main
 comm -12 <(git diff --name-only HEAD...origin/main | sort) <(git diff --name-only origin/main...HEAD | sort)
 ```
-- **Rien ne s'affiche** : ne fusionne pas `main` dans ta branche. GitHub teste déjà ta pull request avec le `main` du moment.
+- **Rien ne s'affiche** : ne fusionne pas `main` dans ta branche. À chaque push, GitHub teste ta pull request avec le `main` du moment. S'il avance ensuite, les essais refaits sur `main` après la fusion prennent le relais.
 - **Un fichier s'affiche, ou GitHub signale un conflit** : lis les notes concernées, fusionne `main` dans ta branche et reteste.
 - **Une publication** reprend toujours le dernier `main`, sinon son zip serait incomplet.
 - En cas de conflit, garde le travail des deux. Si tu hésites, demande à l'auteur de l'autre partie.
@@ -92,9 +92,9 @@ Personne n'a besoin d'approuver. Claude fusionne lui-même quand ces trois point
 
 Lance la relecture dès l'ouverture, en même temps que les vérifications, sans attendre leur résultat. Elle est courte ou complète selon le risque : `REVIEW.md` dit laquelle.
 
-Juste avant de fusionner, refais le contrôle des fichiers en commun. S'il n'y en a pas, fusionne directement. S'il y en a, fusionne `main` dans ta branche et fais relire seulement cette reprise.
+Juste avant de fusionner, refais le contrôle des fichiers en commun. S'il n'y en a pas, fusionne directement, sauf pour une publication, qui reprend toujours `main`. S'il y en a, fusionne `main` dans ta branche et fais relire seulement cette reprise.
 
-**Les vérifications repassent sur `main` après chaque fusion.** Si elles échouent, on ne fusionne plus rien d'autre et on ne publie pas avant la réparation. Celui qui vient de fusionner s'en occupe.
+**Les vérifications repassent sur `main` après chaque fusion.** Si elles échouent, celui qui vient de fusionner les relance une fois. Si elles passent, l'essai est instable : il ouvre une issue « Problème » et le travail continue. Si elles échouent encore, on ne fusionne plus que la réparation, et on ne publie pas avant.
 
 Fusionne avec **Squash and merge**, puis supprime la branche.
 
