@@ -8,7 +8,7 @@
   // ---- fichier Build Planner : celui du guide, ou une seule version réunie quand le guide est découpé par niveaux ----
   function plan(B) {
     const S = B.parts, one = S.length === 1, b0 = S[0].b, ids = b0.skills.map(x => obj(x).id), rep = ids.length !== new Set(ids).size && b0.skills.every(x => iv(obj(x)));
-    const head = { name: (one ? b0.name : B.name) || B.name, author: b0.author || '', link: B.link || b0.link || '', ascendancy: S.map(x => x.b.ascendancy).find(Boolean) || '' };
+    const head = { name: (one ? b0.name : B.name) || B.name, author: b0.author || '', link: B.link || b0.link || '', ascendancy: S.filter(x => x.R[0] <= 100).map(x => x.b.ascendancy).reverse().find(Boolean) || '' };
     if (one && !rep) return { ...head, passives: b0.passives, skills: b0.skills, inventory_slots: b0.inventory_slots };
     const cut = (x, R) => { const q = iv(x) || [1, 100], a = Math.max(q[0], R[0]), z = Math.min(q[1], R[1]); return a <= z ? [a, z] : null; };
     const add = (L, a, z) => { L.push([a, z]); L.sort((x, y) => x[0] - y[0]); for (let i = 1; i < L.length;) if (L[i][0] <= L[i - 1][1] + 1) { L[i - 1][1] = Math.max(L[i - 1][1], L[i][1]); L.splice(i, 1); } else i++; };
@@ -69,7 +69,7 @@
       if (d) on(`d|${d}|${c}`, l, l); }
     const cut = k => { const L = T.get(k), o = []; for (let i = 1; i <= 101; i++) if (L[i] && !L[i - 1]) o.push([i, i]); else if (!L[i] && L[i - 1]) o[o.length - 1][1] = i - 1; return o; };
     const list = h => [...T.keys()].filter(k => k.startsWith(h + '|')).flatMap(k => cut(k).map(r => [...k.split('|').slice(1), ...r])).sort((a, b) => a[a.length - 2] - b[b.length - 2] || (a[0] < b[0] ? -1 : 1));
-    const lin = new Set(); for (const { b } of parts) for (const k of b.skills) for (const y of arr(obj(k).support_skills)) { const g = I.gems[tail(obj(y).id)]; if (g && g[1] === 'S' && g[3]) lin.add(g[0]); }
+    const lin = new Set(); for (const { b, R } of parts) if (R[0] <= 100) for (const k of b.skills) for (const y of arr(obj(k).support_skills)) { const g = I.gems[tail(obj(y).id)]; if (g && g[1] === 'S' && g[3]) lin.add(g[0]); }
     return { F: { w: list('w'), b: list('b'), d: list('d'), u, lin: [...lin], keep: [...keep] }, sup };
   }
   // build sans fichier importé (Ice Shot intégré, ou aucun build) : filtre d'après la fiche et la classe

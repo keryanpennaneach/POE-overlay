@@ -164,7 +164,7 @@
     }
     // guide par étapes : une pièce se porte jusqu'à la suivante, pas de trou au début d'un acte
     if (parts.length > 1) for (const k of new Set(G.map(x => x.id))) { const L = G.filter(x => x.id === k).sort((a, b) => a.from - b.from); L.forEach((x, i) => { const n = L.slice(i + 1).find(y => y.from > x.to); if (n && !L.some(y => y !== x && y.from <= x.to + 1 && y.to > x.to)) x.to = n.from - 1; }); }
-    const B = bandsOf(rows, unk, flat(slugT(E.link) + ' ' + E.title + ' ' + label)), A = ascOf(P, parts.map(p => String(p.b.ascendancy || '')).find(Boolean) || ''), T = P.filter(p => !/^Ascendancy/.test(p.id)), D = (window.ASCDATA || {})[A.id];
+    const B = bandsOf(rows, unk, flat(slugT(E.link) + ' ' + E.title + ' ' + label)), A = ascOf(P, parts.filter(p => p.R[0] <= 100).map(p => String(p.b.ascendancy || '')).reverse().find(Boolean) || ''), T = P.filter(p => !/^Ascendancy/.test(p.id)), D = (window.ASCDATA || {})[A.id];
     const src = [String(E.author || b0.author || '').slice(0, 40), /mobalytics\.gg/.test(E.link || '') ? 'Mobalytics' : ''].filter(Boolean).join(', ') || 'fichier .build', dated = parts.length > 1 || rows.some(r => r.dated) || rows.some(r => r.from > 1);
     const gear = ['arme', 'casque', 'torse', 'gants', 'bottes', 'amulette', 'ceinture', 'anneau1'], camp = gear.filter(s => pieceAt(G, s, 30)).length, end = gear.filter(s => pieceAt(G, s, 90)).length;
     const some = B.some(x => Object.keys(x.w).length), miss = [];
@@ -200,14 +200,16 @@
     if (!L.some(x => x.a) && L.filter(x => x.r).length < 2) { const l = L.filter(x => /level?l?ing|campaign|campagne/i.test(x.t)); if (l.length !== 1) return null; l[0].a = [1, 6]; }
     for (const x of L) {
       if (x.a) x.from = ACTLV[x.a[0]]; else if (x.r) { x.from = x.r[0]; x.top = x.r[1]; } else { end.push(x); continue; }
-      (x.from >= 65 ? end : camp).push(x);
+      camp.push(x);
     }
+    // plusieurs fichiers « 65-100 » : ce sont des choix pour les maps ; des tranches qui se suivent (65-80, 81-100) restent des étapes
+    const hi = camp.filter(x => x.from >= 65); if (hi.length && hi.length < camp.length && hi.some((x, j) => hi.some((y, i) => i !== j && x.from <= (y.top || 100) && y.from <= (x.top || 100)))) { for (const x of hi) { camp.splice(camp.indexOf(x), 1); end.push(x); } end.sort((a, b) => a.i - b.i); }
     camp.sort((a, b) => a.from - b.from);
     for (let k = 1; k < camp.length;) if (camp[k].from === camp[k - 1].from || camp[k - 1].top >= camp[k].from) out.push(...camp.splice(k, 1)); else k++;   // deux fichiers pour le même moment : le second reste un choix à part
     if (!camp.length || camp.length + end.length < 2) return null;
     const last = camp[camp.length - 1]; if (last.top === 100) out.push(...end.splice(0));
-    camp[0].from = 1; camp.forEach((x, k) => { x.to = k + 1 < camp.length ? camp[k + 1].from - 1 : end.length ? 64 : 100; });
-    end.forEach(x => { x.from = 65; x.to = 100; x.end = 1; });
+    camp[0].from = 1; camp.forEach((x, k) => { x.to = k + 1 < camp.length ? camp[k + 1].from - 1 : end.length ? Math.max(64, x.top || 0) : 100; }); const E0 = end.length ? last.to + 1 : 65;
+    end.forEach(x => { x.from = E0; x.to = 100; x.end = 1; });
     return camp.length + end.length < 2 ? null : { S: [...camp, ...end], out, e0: end.length ? camp.length : -1 };
   }
   function staged(E, Z, title) {
@@ -218,7 +220,7 @@
     const shown = (k, lv) => { let p = 0; return S.map((x, j) => {
       if (x.end && j !== (k >= e0 ? k : e0)) return part(x, NONE);
       let a = Math.max(x.from, p + 1), z = Math.max(x.to, a); if (j < k) z = Math.min(x.to, lv - (k - j)); else if (j === k) { a = Math.max(p + 1, Math.min(x.from, lv)); z = Math.max(x.to, lv); } if (j < k && z < x.from) return part(x, NONE); if (a > 100) return part(x, NONE); z = Math.min(100, z); p = z; return part(x, [a, z]); }); };
-    const auto = (act, lv, maps) => { if (e0 >= 0 && maps) return e0; let k = 0; S.forEach((x, j) => { if (!x.end && (x.a && act ? x.a[0] <= act : x.from <= lv)) k = j; });
+    const auto = (act, lv, maps) => { if (e0 >= 0 && maps && (S[e0].from <= 65 || lv >= S[e0].from)) return e0; let k = 0; S.forEach((x, j) => { if (!x.end && (x.a && act ? x.a[0] <= act : x.from <= lv)) k = j; });
       while (S[k + 1] && !S[k + 1].end && lv > S[k].to + 10) k++; return k; };   // journal incomplet : bien au-dessus de l'acte connu, le niveau parle
     const focus = (k, lv) => {
       k = Math.max(0, Math.min(S.length - 1, k | 0)); const e = k >= e0 ? k : e0, key = k + '|' + lv; if (B.key === key) return B; 
@@ -228,7 +230,8 @@
       // une gemme déjà taillée à une étape précédente n'est pas à refaire : chaque palier ne liste que ses nouveautés
       const had = new Set(); D.gems.forEach(g => { g.sid = 's'; g.g = g.g.filter(x => { const q = x[1] + '|' + (x[3] || ''); return !had.has(q) && had.add(q); }); });
       // changements de sorts d'une étape à l'autre : au début de l'acte
-      for (const l of Object.keys(D.swaps)) { const j = V.findIndex(v => v.R[0] === +l); if (j > 0 && S[j].a) D.swapat[l] = [S[j].a[0], 0]; }
+      // la coche tient à l'étape, pas au niveau affiché (il bouge avec le perso) ; l'alerte ne parle que de l'étape en cours
+      D.swapk = {}; for (const l of Object.keys(D.swaps)) { const j = V.findIndex(v => +l >= v.R[0] && +l <= v.R[1]), first = j > 0 && V[j].R[0] === +l; if (first && S[j].a) D.swapat[l] = [S[j].a[0], 0]; D.swapk[l] = { k: first ? 'e' + j : l, on: j === k, z: first ? 8 : 3 }; }
       const T = B.stageTree(k).map(p => p.id).filter(id => !/^Ascendancy/.test(id)), at = D.at; D.tree = [...new Set(T)]; D.at = l => ({ ...at(l), tree: D.tree });
       Object.assign(B, { data: D, stage: k, key }); if (B.fix) B.fix(B); return B;
     };

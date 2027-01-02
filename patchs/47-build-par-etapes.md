@@ -5,7 +5,7 @@
 - **Issue :** #47
 
 ## Ce qui change pour le joueur
-- Un guide Mobalytics découpé en fichiers (Act 1, Act 2, … maps, endgame) est importé d'un coup et forme un seul build. Les vraies variantes (Low Budget, Autobomber…) restent des choix séparés.
+- Un guide Mobalytics découpé en fichiers (Act 1, Act 2, … maps, endgame) est importé d'un coup et forme un seul build. Si le guide a aussi plusieurs versions d'endgame (Low Budget, High Budget…), elles deviennent des étapes au choix pour les maps. Un guide fait seulement de variantes, sans actes ni niveaux, garde ses choix séparés.
 - L'étape suit la progression : l'acte le plus avancé, puis les maps. Gemmes, arbre, stuff et conseils suivent l'étape.
 - Dans « Changer de build », la ligne « Étape » permet de choisir à la main. Le choix tient jusqu'à ce que le perso le dépasse ; « Revenir en automatique » l'efface.
 - Un seul filtre et un seul fichier Build Planner pour tous les actes, découpés par niveau. Il faut les choisir une fois en jeu.
@@ -15,6 +15,11 @@
 - Le fichier Build Planner posé par l'overlay n'est plus doublé en « (2) » quand le build change.
 
 Le clic sur « Download Build File » reste à faire à la main : les conditions de Mobalytics (section 8) interdisent le téléchargement par un logiciel.
+
+À savoir :
+- Un perso qui suivait déjà une version d'endgame précise repart sur la première : il faut rechoisir la sienne une fois.
+- Les gemmes cochées à la main sur un guide découpé sont à recocher.
+- Après un import, la fenêtre de l'appli revient au premier plan.
 
 ## Fichiers touchés
 `live/app/buildsheet.js` (réunion des étapes), `live/app/buildui.js` (étape suivie, boutons), `live/app/pose.js` (pas de trou entre deux pièces du guide), `live/app/renderer.js`, `live/app/filtreui.js`, `live/core.js` (actions « stage » et « move », réglage `gStep`), `live/poser.js`, `live/logchars.js`.

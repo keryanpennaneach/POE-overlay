@@ -119,7 +119,7 @@ function rmRows(s, info, n) {
   const S = info && info.zone && info.act.n === n ? runState(s, info) : null, rows = [];
   const fr = act.free ? R.s.findIndex(x => x[0] === act.free) : -1;
   const tips = ((window.TIPS || {})[window.BUILD_CUR] || (window.TIPS || {}).none || []).filter(x => x[1] === n).map(x => ({ i: x[2], l: x[3], t: 'c', k: 'tip|' + x[0], b: x[4], d: x[5] }));
-  for (const l in window.CAMPAIGN.SWAPS || {}) { const p = (window.CAMPAIGN.SWAPAT || window.SWAPAT || {})[l]; if (p && p[0] === n) tips.push({ i: p[1], l: +l, t: 's', k: 'sw|' + l, b: window.CAMPAIGN.SWAPS[l][0], d: '' }); }
+  for (const l in window.CAMPAIGN.SWAPS || {}) { const p = (window.CAMPAIGN.SWAPAT || window.SWAPAT || {})[l]; if (p && p[0] === n) tips.push({ i: p[1], l: +l, t: 's', k: 'sw|' + swKey(l), b: window.CAMPAIGN.SWAPS[l][0], d: '' }); }
   tips.sort((a, b) => a.l - b.l);
   R.s.forEach((st, i) => {
     for (const x of tips) if (x.i === i) rows.push({ ...x, ok: !!D[x.k], past: i <= far && lv >= x.l, due: lv >= x.l });
@@ -165,7 +165,7 @@ document.addEventListener('click', e => {
 
 // ---- build actif : l'overlay charge les données du build du perso en cours ----
 // un build importé donne un stuff et un arbre qui dépendent du niveau (data.at)
-const buildData = (B, lv) => { const D = { ...B.data, ...(B.data.at ? B.data.at(lv) : {}) }; return { GEMS: D.gems, REC: D.rec, REC_G: D.recG, SWAPS: D.swaps, SWAPAT: D.swapat || null, GUIDE_TREE: D.tree, GEAR: D.gear }; };
+const buildData = (B, lv) => { const D = { ...B.data, ...(B.data.at ? B.data.at(lv) : {}) }; return { GEMS: D.gems, REC: D.rec, REC_G: D.recG, SWAPS: D.swaps, SWAPAT: D.swapat || null, SWAPK: D.swapk || null, GUIDE_TREE: D.tree, GEAR: D.gear }; };
 function applyBuild(id, lv) {
   const BS = window.BUILDS || {}, key = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', B = BS[key]; window.OV_LV = lv || 1;
   if (B.focus) B.focus(window.BUILDUI ? window.BUILDUI.stageOf(B, window.OV_ST || S0, window.OV_LV) : B.auto(0, window.OV_LV), window.OV_LV); window.OV_STEP = B.stage || 0;
@@ -1457,7 +1457,7 @@ function viewed(s) {
 const viewState = (s, c) => ({ ...s, charName: c.name, charClass: c.cls, charLevel: c.lv, build: c.build || 'none', items: c.items, gems: c.gems, setup: c.setup, weap: c.weap || {}, done: c.done, stage: c.stage, squire: c.squire || {}, passives: c.passives, alloc: c.passives.filter(p => !/^Ascendancy/i.test(p)).length, speakers: c.sp || {}, pts: c.pts, born: c.born, zone: c.zone, pob: c.pob, wref: c.wref || {}, pobNodes: null, pobSup: null, diag: null, lastItem: null, newChar: null, charAsk: null, itemVal: {}, viewing: true });
 function withBuild(id, f, lv, stage) {
   const BS = window.BUILDS || {}, k = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', C = window.CAMPAIGN, keep = {}, cur = window.BUILD_CUR, lv0 = window.OV_LV, st0 = window.OV_STAGE;
-  const B = BS[k], k0 = B.stage, lk = window.OV_LV; if (B.focus && lv && lv !== lk) B.focus(B.auto(0, lv, lv >= 65), lv);   // perso regardé : étape d'après son niveau
+  const B = BS[k], k0 = B.stage, lk = window.OV_LV; if (B.focus && lv) B.focus(B.auto(0, lv, lv >= 65), lv);   // perso regardé : étape d'après son niveau
   const N = buildData(B, lv || 1); window.OV_LV = lv || 1; if (stage) window.OV_STAGE = stage;
   for (const x in N) { keep[x] = C[x]; C[x] = N[x]; } window.BUILD_CUR = k;
   try { return f(); } finally { if (B.focus) B.focus(k0, lk || 1); Object.assign(C, keep); window.BUILD_CUR = cur; window.OV_LV = lv0; window.OV_STAGE = st0; profNow(S0); }
@@ -1592,9 +1592,10 @@ const STAGE_INFO = {
 function stageSel(s) { const st = s.stage || 'camp'; return `<div class="stagesel" title="Étape du build : change les stats prioritaires, la note, le diagnostic et le craft">${STAGES.map(([k, n]) => `<button data-stage="${k}" class="${st === k ? 'on' : ''}">${n}</button>`).join('')}</div>`; }
 
 // alerte de changement de sort + combo du palier
+const swKey = l => ((window.CAMPAIGN.SWAPK || {})[l] || { k: l }).k;   // guide par étapes : la coche suit l'étape
 function swapNow(lv) {
   const SW = window.CAMPAIGN.SWAPS || {};
-  for (const k of Object.keys(SW)) { const n = +k; if (lv >= n - 1 && lv <= n + 3) { if (!((S0 && S0.done) || {})['sw|' + n]) return [n, SW[k]]; } }
+  for (const k of Object.keys(SW)) { const n = +k, K = (window.CAMPAIGN.SWAPK || {})[k]; if (K && !K.on) continue; if (lv >= n - 1 && lv <= n + (K ? K.z : 3)) { if (!((S0 && S0.done) || {})['sw|' + swKey(k)]) return [n, SW[k]]; } }
   return null;
 }
 let swOpen = false;
@@ -1602,7 +1603,7 @@ document.addEventListener('click', e => { if (!e.target.closest('[data-swopen]')
 function swapCard(lv, mini) {
   const w = swapNow(lv); if (!w) return '';
   const [n, [t, st]] = w, soon = lv < n;
-  return `<div class="swapw"><div class="swh"><span>⚠</span><b>${soon ? 'Au niveau ' + n : 'Niveau ' + n} : ${esc(t)}</b></div>${mini && !swOpen ? '' : `<ol>${st.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`}${mini ? `<button data-swopen="1" class="sw2">${swOpen ? 'Réduire' : 'Voir les étapes'}</button>` : ''}<button data-swapok="${n}">C'est fait</button></div>`;
+  return `<div class="swapw"><div class="swh"><span>⚠</span><b>${soon ? 'Au niveau ' + n : 'Niveau ' + n} : ${esc(t)}</b></div>${mini && !swOpen ? '' : `<ol>${st.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`}${mini ? `<button data-swopen="1" class="sw2">${swOpen ? 'Réduire' : 'Voir les étapes'}</button>` : ''}<button data-swapok="${swKey(n)}">C'est fait</button></div>`;
 }
 function bandOf(lv) { const GS = window.CAMPAIGN.GEMS; return GS.find(x => lv >= x.from && lv <= x.to) || GS[0]; }
 function comboList(L, col) { return L.map((c, i) => `<div><i style="color:${col}">${i + 1}</i><b>${esc(c[0])}</b>${c[1] ? `<span>${esc(c[1])}</span>` : ''}</div>`).join(''); }
