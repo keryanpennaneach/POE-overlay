@@ -602,6 +602,8 @@ function craftGo() {
     const end = r => { if (!lastItem || lastItem.at !== it.at) return; lastItem = { ...lastItem, trade: r }; send(); };
     priceRare(it).then(end).catch(e => end({ kind: 'err', err: e.message, at: Date.now() })); }
 }
+// le jeu copie souvent en moins de 50 ms : on regarde tôt, sans rien conclure tant que l'ancien texte est encore là
+function clipSoon() { try { const t = clipboard.readText(); if (numMode && numMode.kind === 'peek' && t && t !== clipBefore) pollClip(); } catch (e) {} }
 function pollClip() {
   let t = '';
   try { t = clipboard.readText(); } catch (e) { return; }
@@ -611,7 +613,7 @@ function pollClip() {
   if (PC.looksLikePlanner(t)) { state.sync = { kind: 'help', planner: true, at: Date.now() }; send(); return; }
   if (PC.looksLikeCode(t)) { syncFrom(t, false); return; }   // jamais écrit dans le journal
   if (/^Classe d.objet\s*:/m.test(t.slice(0, 200))) { state.badLang = true; send(); } else if (state.badLang && /^Item Class: /m.test(t.slice(0, 200))) { state.badLang = false; send(); }   // jeu en français : rien n'est lisible
-  if (numMode && numMode.kind === 'peek' && !(/^Item Class: /m.test(t) && /^Rarity: /m.test(t))) { numMode = null; if (clipBefore != null) { try { clipboard.writeText(clipBefore); lastClip = clipBefore; } catch (e) {} clipBefore = null; } return; }
+  if (numMode && numMode.kind === 'peek' && !(/^Item Class: /m.test(t) && /^Rarity: /m.test(t))) { if (t === clipBefore) return; numMode = null; if (clipBefore != null) { try { clipboard.writeText(clipBefore); lastClip = clipBefore; } catch (e) {} clipBefore = null; } return; }
   // journal : uniquement les objets du jeu, jamais le reste du presse-papiers
   if (/^Item Class: /m.test(t) && /^Rarity: /m.test(t) && t.length < 8000) dbg('COPIE (' + (numMode ? numMode.kind : 'ctrl+c') + ') :\n' + String(t).slice(0, 600) + '\n----');
   if (/^Item Class: /m.test(t) && /^Rarity: /m.test(t) && t.length < 8000) { const po = Date.now() - priceOnly < 1500; priceOnly = 0;
@@ -1257,6 +1259,17 @@ async function readAll(size) {
   finally { if (fh) fh.close().catch(() => {}); }
 }
 
+// touche du pavé : demande au jeu de copier l'objet survolé, puis regarde le presse-papiers de près au lieu d'attendre le prochain tour (0,5 s)
+// l'ancien objet est effacé avant : sinon il pouvait être pris pour le nouveau
+let heldClip = '', heldT = null;   // ancien objet à remettre si le jeu ne copie rien
+function takeClip() { clearTimeout(heldT); let t = ''; try { t = clipboard.readText(); } catch (e) {} t = t || heldClip || clipBefore || ''; heldClip = ''; clipBefore = null; return t; }
+function askCopy(mods) {
+  const old = takeClip(), item = /^Item Class: /m.test(old);
+  lastClip = item ? '' : old; if (item) try { clipboard.clear(); } catch (e) {}
+  const { uIOhook, UiohookKey } = (global.OV_REQUIRE || require)('uiohook-napi');
+  setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, mods); } catch (e) {} for (const ms of [30, 50, 70, 100, 150, 250]) setTimeout(pollClip, ms); }, 30);
+  if (item) { heldClip = old; heldT = setTimeout(() => { heldClip = ''; try { if (!clipboard.readText()) { clipboard.writeText(old); lastClip = old; } } catch (e) {} }, 800); }   // rien copié : on remet l'ancien
+}
 let altDown = false, ctrlDown = false, priceOnly = 0, numMode = null;
 function interactive() { return moveMode || altDown || appMode; }
 function applyMouse() { if (!gameWin || appMode) return; gameWin.setIgnoreMouseEvents(!interactive(), { forward: true }); }
@@ -1265,9 +1278,11 @@ function setupAlt() {
     const { uIOhook, UiohookKey } = (global.OV_REQUIRE || require)('uiohook-napi');
     const isAlt = e => e.keycode === UiohookKey.Alt || e.keycode === UiohookKey.AltRight;
     const isCtrl = e => e.keycode === UiohookKey.Ctrl || e.keycode === UiohookKey.CtrlRight;
+    const downAt = {};   // touche gardée enfoncée : Windows la répète, une seule copie suffit
     uIOhook.on('keydown', e => {
+      const rep = Date.now() - (downAt[e.keycode] || 0) < 1100; downAt[e.keycode] = Date.now();
       if (isAlt(e) && !altDown) { altDown = true; applyMouse(); send(); altOther = false; clearTimeout(peekTimer);
-        peekTimer = setTimeout(() => { if (!altDown || altOther || !poeFront() || fgName == null && appMode && win && win.isFocused()) return; try { clipBefore = clipboard.readText(); } catch (err) { clipBefore = null; } numMode = { kind: 'peek', at: Date.now() }; lastClip = ''; if (/^Item Class: /m.test(clipBefore || '')) try { clipboard.clear(); } catch (err) {} try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} setTimeout(pollClip, 90); setTimeout(pollClip, 220); setTimeout(() => { if (numMode && numMode.kind === 'peek') { numMode = null; try { if (clipBefore && !clipboard.readText()) { clipboard.writeText(clipBefore); lastClip = clipBefore; } } catch (err) {} clipBefore = null; } }, 700); }, 160); }
+        peekTimer = setTimeout(() => { if (!altDown || altOther || !poeFront() || fgName == null && appMode && win && win.isFocused()) return; clipBefore = takeClip(); numMode = { kind: 'peek', at: Date.now() }; lastClip = ''; if (/^Item Class: /m.test(clipBefore || '')) try { clipboard.clear(); } catch (err) {} try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} for (const ms of [30, 50, 70]) setTimeout(clipSoon, ms); setTimeout(pollClip, 90); setTimeout(pollClip, 220); heldT = setTimeout(() => { if (numMode && numMode.kind === 'peek') { numMode = null; try { if (clipBefore && !clipboard.readText()) { clipboard.writeText(clipBefore); lastClip = clipBefore; } } catch (err) {} clipBefore = null; } }, 700); }, 160); }
       else if (altDown && !isAlt(e)) altOther = true;
       if (isCtrl(e)) ctrlDown = true;
       // Pavé numérique (Verr. Num activé) : 1 équiper · 2 comparer · 3 prix · 4 équiper anneau 2 · 5 onglet · 6 masquer · 7 récompense de la zone faite · 8 onglet Stuff · 9 réglages
@@ -1275,15 +1290,16 @@ function setupAlt() {
       if (!hotOk()) return;   // pas dans Path of Exile : seul F6 marche
       if (appMode && win && win.isFocused()) return;
       const NUM = { [UiohookKey.Numpad1]: 'equip', [UiohookKey.Numpad2]: 'compare', [UiohookKey.Numpad3]: 'price', [UiohookKey.Numpad4]: 'equip2' };
+      if (rep && (NUM[e.keycode] || e.keycode === UiohookKey.NumpadMultiply || e.keycode === UiohookKey.D)) return;
       // bulle Alt affichée : 3 = prix chez les vendeurs, 4 = le marché s'ouvre quand Alt est relâché
       if (altDown && peekMode === 'peek' && peek && peek.isVisible() && lastItem && lastItem.peek && (e.keycode === UiohookKey.Numpad3 || e.keycode === UiohookKey.Numpad4)) {
         if (e.keycode === UiohookKey.Numpad3) { if (!lastItem.trade || !/^(wait|trade|exch)$/.test(lastItem.trade.kind)) { dbg('touche bulle : prix'); tradeFor(lastItem); } }
         else if (!openOnUp) { dbg('touche bulle : marché'); openOnUp = true; lastItem = { ...lastItem, mkt: true }; send(); }
         return;
       }
-      if (NUM[e.keycode]) { dbg('touche ' + NUM[e.keycode]); numMode = { kind: NUM[e.keycode], at: Date.now() }; lastClip = ''; setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} }, 30); }
+      if (NUM[e.keycode]) { dbg('touche ' + NUM[e.keycode]); numMode = { kind: NUM[e.keycode], at: Date.now() }; askCopy([UiohookKey.Ctrl]); }
       else if (e.keycode === UiohookKey.NumpadMultiply && altDown && peekMode === 'peek' && peek && peek.isVisible() && lastItem && lastItem.peek) { dbg('touche bulle : craft'); craftGo(); }
-      else if (e.keycode === UiohookKey.NumpadMultiply) { dbg('touche craft'); const held = altDown; numMode = { kind: 'craft', at: Date.now() }; lastClip = ''; setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, held ? [UiohookKey.Ctrl] : [UiohookKey.Ctrl, UiohookKey.Alt]); } catch (err) {} }, 30); }
+      else if (e.keycode === UiohookKey.NumpadMultiply) { dbg('touche craft'); const held = altDown; numMode = { kind: 'craft', at: Date.now() }; askCopy(held ? [UiohookKey.Ctrl] : [UiohookKey.Ctrl, UiohookKey.Alt]); }
       else if (e.keycode === UiohookKey.Numpad5) { if (win) win.webContents.send('tab'); }
       else if (e.keycode === UiohookKey.Numpad6) toggleWin();
       else if (e.keycode === UiohookKey.Numpad7) { if (win) win.webContents.send('show-tab', '#markzone'); }
@@ -1292,11 +1308,11 @@ function setupAlt() {
       else if (e.keycode === UiohookKey.Numpad0) setAppMode(!appMode);
       if (e.keycode === UiohookKey.D && (ctrlDown || e.ctrlKey)) {
         // Ctrl+D : on demande au jeu de copier l'objet survolé (Ctrl+C), puis on affiche son prix
-        priceOnly = Date.now(); lastClip = '';
-        setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} }, 30);
+        priceOnly = Date.now(); askCopy([UiohookKey.Ctrl]);
       }
     });
     uIOhook.on('keyup', e => {
+      delete downAt[e.keycode];
       if (isAlt(e) && altDown) { altDown = false; applyMouse(); send(); clearTimeout(peekTimer); if (openOnUp) { openOnUp = false; const it = lastItem; lastItem = { ...lastItem, mkt: false }; if (it) setTimeout(() => openMarket(it), 80); }
         // un prix demandé reste affiché quelques secondes après avoir relâché Alt
         if (peekMode === 'peek') { dragEnd(); const T = lastItem && lastItem.peek && !lastItem.craft && lastItem.trade; if (T) { const t0 = Date.now(), chk = () => { if (altDown || peekMode !== 'peek') return; const k = lastItem && lastItem.trade && lastItem.trade.kind; if (k === 'wait' && Date.now() - t0 < 15000) return setTimeout(chk, 400); peekHideT = setTimeout(() => { if (!altDown && peekMode === 'peek') peekHide(); }, 5000); }; chk(); } else peekHide(true); } }
