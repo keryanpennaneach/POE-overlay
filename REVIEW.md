@@ -5,6 +5,16 @@ Personne ne valide à la main : cette relecture et les vérifications automatiqu
 ## Ce qu'il reçoit
 Le numéro de la pull request, son issue, et ce fichier. Pas d'explication de l'auteur en plus : si le changement ne se comprend pas sans, c'est un problème à signaler.
 
+## Courte ou complète
+**Complète** dès qu'un de ces points est vrai :
+- le changement touche un calcul, une note ou un conseil, le lancement ou la fermeture, les touches, la sauvegarde du stuff ou des réglages, les fichiers du jeu, ou un site contacté (poe.ninja, site de trade officiel, Mobalytics) ;
+- il touche `live/core.js`, `live/preload.js`, `outils/`, `.github/` ou les règles de l'équipe (`CLAUDE.md`, `CONTRIBUTING.md`, `REVIEW.md`, `DECISIONS.md`) ;
+- il change plus de 120 lignes, sans compter les données générées ni la note de patch.
+
+**Courte** sinon : un texte, une couleur, une mise en page, une petite correction d'affichage. Le relecteur lit les lignes modifiées et ce qui les utilise, vérifie les cinq points ci-dessous sur ces lignes, et ne relance pas les essais que GitHub fait déjà.
+
+En cas de doute, elle est complète. Le relecteur peut passer de courte à complète, jamais l'inverse.
+
 ## Ce qu'il vérifie
 1. **Le but** : le changement fait ce que demande l'issue, et rien d'autre.
 2. **Les bugs** : il lit le code autour, pas seulement les lignes modifiées. Cas à penser : aucun build, perso neuf, sans Internet, objet inconnu, ancien `config.json`, mode appli et mode jeu.
@@ -21,4 +31,4 @@ Pour chaque problème : le fichier, la ligne, ce qui se passe en jeu, et comment
 Ne rien trouver est une bonne réponse : il n'invente pas de problème.
 
 ## Après
-L'auteur corrige les points bloquants, puis fait relire les corrections. Il publie le résultat en commentaire de la pull request : le commit relu, le verdict, les points trouvés et ce qui a été corrigé. Au bout de trois tours sans accord, il s'arrête et explique le désaccord à la personne.
+L'auteur corrige tous les points bloquants en une fois, puis fait relire les corrections, et elles seules. Il publie le résultat en commentaire de la pull request : le commit relu, courte ou complète, le verdict, les points trouvés et ce qui a été corrigé. Au bout de trois tours sans accord, il s'arrête et explique le désaccord à la personne.

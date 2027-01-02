@@ -5,6 +5,7 @@ const path = require('path');
 const BASE = global.OV_BASE || __dirname;
 const { LogChars, taken, codeAt } = require(path.join(BASE, 'logchars.js'));
 const PC = require(path.join(BASE, 'pobcode.js'));
+const PB = require(path.join(BASE, 'pobbuild.js'));
 const TC = require(path.join(BASE, 'tradecheck.js'));
 const MR = require(path.join(BASE, 'marche.js'));
 const BF = require(path.join(BASE, 'buildfile.js'));
@@ -579,7 +580,7 @@ function curPrices() { if (!prices.ok) return null; const o = {}; for (const n o
 let craftCur = null, craftCurAt = 0;
 function getCraftCur() { if (!prices.ok) return null; if (craftCurAt === prices.at && craftCur) return craftCur; const o = {}; for (const [k, v] of Object.entries(prices.byName)) if (/orb|essence|omen|scrap|whetstone|etcher|alloy|jawbone|collarbone| rib$| iron$| hide$| gold$|sanguar|bloodvial|verisium|catalyst|infuser|rune|soul core|idol|hinekora|prism$|mirror of|shard$|scroll of/.test(k)) o[k] = v * prices.exalted; craftCur = o; craftCurAt = prices.at; return o; }
 let sigA = '', sigB = '', sigAt = 0, sends = 0;
-function send(quiet) { if (!logDone) return; const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: weapOf(cfg.curChar), craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, squire: cfg.squire || {}, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null };
+function send(quiet) { if (!logDone) return; const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: weapOf(cfg.curChar), gstep: (cfg.gStep || {})[weapKey(cfg.curChar)] || null, craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, squire: cfg.squire || {}, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null };
   const B = JSON.stringify(P), A = JSON.stringify({ ...P, maps: P.maps.map(({ last, ...r }) => r), chars: P.chars && P.chars.map(({ last, ms, actMs, ...r }) => r) });
   if (quiet === 'log' && A === sigA && (B === sigB || Date.now() - sigAt < 10000)) return; sigA = A; sigB = B; sigAt = Date.now(); sends++;
   if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
@@ -998,7 +999,7 @@ function bAdd(file, loud) {
   let E = null; try { E = BF.read(file); } catch (e) { dbg('build illisible : ' + e.message); }
   if (!E) { if (loud) bsend({ st: 'bad' }); return false; }
   try { BST.add(E); } catch (e) { dbg('build non enregistré : ' + e.message); bsend({ st: 'bad' }); return true; }
-  bStop(); dbg('build ajouté : ' + E.id + ' (' + E.files.length + ' variante(s))'); bsend({ st: 'ok', id: E.id }); return true;
+  bStop(); dbg('build ajouté : ' + E.id + ' (' + E.files.length + ' variante(s))'); bsend({ st: 'ok', id: E.id }); if (appMode && appWin && !appWin.isDestroyed()) { if (appWin.isMinimized()) appWin.restore(); appWin.show(); } return true;
 }
 ipcMain.on('builds', async (e, a, v) => {
   if (a === 'list') return bsend({});
@@ -1014,7 +1015,17 @@ ipcMain.on('builds', async (e, a, v) => {
     try { if (a !== 'apply') { const o = PZ().mem()[D.id]; if (o) { o.key = ''; if (o.filt) o.filt.mode = 'ns'; } } if (a === 'apply') fltCur = D.id; if (FL().apply(D, cfg.filtBase, 'build')) { save(); bsend({}); } FL().send(); } catch (e) { dbg('build non posé : ' + e.message); } return;
   }
   if (a === 'role') { const id = String(v && v.id || ''), n = String(v && v.n || '').slice(0, 60), r = v && v.role === 'boss' ? 'boss' : 'main'; if (!/^g-[a-z0-9.-]+$/.test(id)) return; const R = cfg.gRole = cfg.gRole || {}; R[id] = { ...(R[id] || {}) }; if (n) R[id][r] = n; else delete R[id][r]; for (const k in cfg.setup || {}) delete cfg.setup[k][r]; buildReset(); save(); bsend({}); return send(); }
-  if (a === 'stop') { bStop(); return bsend({ st: '' }); }
+  // étape d'un guide découpé (Act 1, Act 2…) choisie à la main ; i = -1 : suivre de nouveau la progression
+  if (a === 'stage') { const id = String(v && v.id || ''), i = +(v && v.i), n = cfg.curChar; if (!n || (cfg.charBuild || {})[n] !== id || !/^g-[a-z0-9.-]+$/.test(id) || !(i >= -1 && i < 60)) return; const T = cfg.gStep = cfg.gStep || {}; if (i < 0) delete T[weapKey(n)]; else T[weapKey(n)] = { i, at: Math.max(0, +v.at || 0) }; buildReset(); save(); dbg('étape du build : ' + (i < 0 ? 'automatique' : i + 1)); return send(); }
+  // guide autrefois suivi acte par acte : les persos passent sur la fiche réunie, avec leurs choix
+  if (a === 'move') { const f = String(v && v.from || ''), t = String(v && v.to || ''); if (!fromActive(e) || !/^g-[a-z0-9.-]+$/.test(t) || !f.startsWith(t + '.v-')) return; cfg.charBuild = cfg.charBuild || {}; cfg.weap = cfg.weap || {};
+    for (const n in cfg.charBuild) if (cfg.charBuild[n] === f) { const w = cfg.weap[n + '|' + f]; if (w && !cfg.weap[n + '|' + t]) cfg.weap[n + '|' + t] = w; cfg.charBuild[n] = t; if (n === cfg.curChar) buildReset(); }
+    const R = cfg.gRole || {}; if (R[f] && !R[t]) R[t] = R[f]; save(); dbg('build réuni : ' + f + ' → ' + t); bsend({}); return send(); }
+  if (a === 'pob') {      // le code déjà copié, sauf si c'est celui du perso ; sinon on attend le prochain
+    let t = ''; try { t = clipboard.readText(); } catch (x) {} const x = PC.decode(t); if (x && (v === 'again' || codeId(x) !== cfg.lastCode)) return goalFrom(x);
+    bStop(); const W = goalWait = Date.now() + 10 * 60000; setTimeout(() => { if (goalWait === W) { goalWait = 0; bsend({ st: 'latepob' }); } }, W - Date.now()); return bsend({ st: x ? 'pobsame' : 'pobwait' });
+  }
+  if (a === 'stop') { goalWait = 0; bStop(); return bsend({ st: '' }); }
   if (a === 'del') { const id = String(v || ''); BST.del(id); for (const o of [cfg.charBuild || {}]) for (const n in o) if (o[n] === id || String(o[n]).startsWith(id + '.')) { o[n] = 'none'; if (n === cfg.curChar) buildReset(); } save(); bsend({ st: '' }); send(); }
 });
 // ---- fiche instantanée : Alt en jeu → copie de l'objet survolé → bulle à côté de la souris ----
@@ -1095,10 +1106,19 @@ function pobCompare() {
 }
 // ---- mise à jour du perso depuis un code Path of Building copié ----
 let syncWait = null;
+// un code copié peut aussi être un build à suivre : il est rangé avec les guides (pobbuild.js)
+let goalWait = 0; const codeId = x => require('crypto').createHash('sha1').update(x).digest('hex').slice(0, 12);
+function goalFrom(xml) {
+  goalWait = 0; syncWait = null; state.sync = null; let R = null; try { R = PB.read(xml, BASE); if (R) BST.add(R.E); } catch (e) { R = null; dbg('code PoB pris comme build : ' + e.message); }
+  if (!R) { bsend({ st: 'badpob' }); return send(); }
+  cfg.lastCode = codeId(xml); const G = cfg.gRole = cfg.gRole || {}; if (R.main && !G[R.E.id]) G[R.E.id] = { main: R.main }; save();
+  dbg('build ajouté depuis un code PoB : ' + R.E.id + ', ' + R.cls + ' niv ' + R.lv + ', ' + R.steps + ' étape(s)'); bsend({ st: 'ok', id: R.E.id }); send();
+}
 const passOf = (name, c) => taken((cfg.passFix || {})[name], c.passives, c.pAt);
 function syncFrom(text, manual) {
   const say = o => { state.sync = { at: Date.now(), ...o }; send(); };
   const xml = PC.decode(text), h = xml ? require('crypto').createHash('sha1').update(xml).digest('hex').slice(0, 12) : '';
+  if (xml && goalWait > Date.now()) return goalFrom(xml);      // la personne vient de dire « c'est le build que je suis »
   if (!manual && (!xml || h === cfg.lastCode)) return;      // code déjà pris (redémarrage) : on ne réécrit pas le perso
   if (!manual && !pobReady) { lastClip = ''; return; }       // moteur pas encore prêt : on réessaie tout seul
   if (!xml) { if (manual) say({ kind: 'help', link: PC.looksLikeLink(text), planner: PC.looksLikePlanner(text) }); return; }
@@ -1114,7 +1134,7 @@ function syncFrom(text, manual) {
     const M = PC.matches(r, { cls: state.charClass, lv: state.charLevel, passives: state.passives });
     dbg('code PoB lu : ' + (r.asc || r.class) + ' niv ' + r.level + ', ' + Object.keys(r.items || {}).length + ' pièces, ' + (r.skills || []).length + ' sorts, ' + (r.passives || []).length + ' passifs' + (M.ok ? '' : ' · différent : ' + M.why.join(', ')));
     if (M.ok) return syncApply(r, who);
-    syncWait = { r, who }; say({ kind: 'ask', at: Date.now(), cls: r.asc && r.asc !== 'None' ? r.asc : r.class, lv: r.level, me: { cls: state.charClass, lv: state.charLevel }, why: M.why });
+    syncWait = { r, who, xml }; say({ kind: 'ask', at: Date.now(), cls: r.asc && r.asc !== 'None' ? r.asc : r.class, lv: r.level, me: { cls: state.charClass, lv: state.charLevel }, why: M.why });
   });
 }
 function syncApply(r, who) {
@@ -1132,10 +1152,11 @@ function syncApply(r, who) {
 }
 ipcMain.on('sync-char', (e, a) => {
   if (a === 'yes') { if (syncWait && syncWait.who === cfg.curChar) { const w = syncWait; syncWait = null; syncApply(w.r, w.who); } else { state.sync = null; send(); } }
+  else if (a === 'goal') { if (syncWait && syncWait.xml) goalFrom(syncWait.xml); }
   else if (a === 'close') { syncWait = null; state.sync = null; send(); }
   else if (a === 'undo') { const O = cfg.syncOld; if (O && O.who === cfg.curChar) { cfg.items = O.items; cfg.gems = O.gems; cfg.setup = O.setup; if (O.fix) cfg.passFix[O.who] = O.fix; else if (cfg.passFix) delete cfg.passFix[O.who]; delete cfg.syncOld; state.diag = null; syncChar(); save(); state.sync = { kind: 'undone', at: Date.now() }; } else state.sync = null; send(); }
   else if (a === 'again') { let t = ''; try { t = clipboard.readText(); } catch (x) {} syncFrom(t, true); }
-  else {  // code tout juste copié : on le lit ; sinon on ouvre la page du perso, la personne y copie son code elle-même
+  else { goalWait = 0;  // code tout juste copié : on le lit ; sinon on ouvre la page du perso, la personne y copie son code elle-même
     let t = ''; try { t = clipboard.readText(); } catch (x) {}
     const xml = PC.decode(t); if (xml && require('crypto').createHash('sha1').update(xml).digest('hex').slice(0, 12) !== cfg.lastCode) return syncFrom(t, true);
     const ok = (cfg.ninja || {})[cfg.curChar]; shell.openExternal(PC.ninjaUrl(ok, cfg.curChar));

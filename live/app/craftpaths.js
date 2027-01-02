@@ -86,7 +86,7 @@
   }
 
   const cache = new Map();
-  const keyOf = (text, o) => [text, o.worn || '', o.lv, o.slot, window.OV_STAGE, window.BUILD_CUR, (o.pk || ''), o.market || '', o.soon || '', o.want ? JSON.stringify(o.want) : '', o.cap ?? '', o.total ?? '', o.manual ? 1 : 0, o.limit || 0].join('\u0001');
+  const keyOf = (text, o) => [text, o.worn || '', o.lv, o.slot, window.OV_STAGE, window.BUILD_CUR, (o.pk || ''), o.market || '', o.soon || '', o.want ? JSON.stringify(o.want) : '', o.cap ?? '', o.total ?? '', o.manual ? 1 : 0, o.limit || 0, o.first || ''].join('\u0001');
   const keep = (key, r) => { if (cache.size > 40) cache.clear(); cache.set(key, r); return r; };
   function plan(text, o) {
     o = o || {}; const key = keyOf(text, o); if (cache.has(key)) return cache.get(key);
@@ -116,6 +116,10 @@
     const v0 = val(start), mine = o.worn === text, ahead = !man && (mine || (goal > 0 && v0 >= goal)); if (ahead) goal = v0 * 1.25;
     const have0 = start.filter(l => l.good).length, big = o.total != null && o.total >= budgetOf(lv) * 5, need = man ? (big ? wn : Math.min(wn, Math.max(3, have0 + 1))) : big ? 4 : 3;
 
+    // le côté qui compte le plus (Craft en cours seulement) : somme des poids des stats visées qui manquent, ou le choix de la personne
+    const todo = Object.keys(want).map(k => I.by[k[0] + k.slice(2)]).filter(x => x && !start.some(l => l.o === x && isW(l.o, l.m))), imp = s => todo.filter(x => x.s === s).reduce((a, x) => a + (man ? Math.max(x.w, 7) : x.w), 0);
+    const key = !todo.length ? '' : todo.some(x => x.s === o.first) ? o.first : imp('S') >= imp('P') ? 'S' : 'P', kt = todo.filter(x => x.s === key), isK = (S, x) => S.L.some(l => (l.o === x && isW(l.o, l.m)) || (l.ess && l.s === x.s && l.good && l.o.fr === x.fr));
+
     // ---- simulation ----
     const room = S => S.rar === 'Magic' ? 1 : 3, cnt = (S, s) => S.L.filter(l => l.s === s).length;
     const has = (S, x) => S.L.some(l => l.o && l.o.g === x.g && l.s === x.s);
@@ -143,7 +147,7 @@
     // nombre d'exemplaires qu'une étape consomme ; une étape qui ferait dépasser le budget n'est jamais jouée
     const qty = (S, t, left) => { const q = t.k === 'forge' ? S.L.filter(l => !l.good && !l.des && !l.ess).length : t.k === 'up' ? S.L.filter(upOk).length : t.k === 'exalt' && !open(S).length ? 0 : 1; return q && isFinite(left) ? t.k === 'forge' || t.k === 'up' ? Math.min(q, Math.floor((left + 1e-9) / t.top)) || -1 : t.top <= left + 1e-9 ? 1 : -1 : q; };
     function* run(T) {
-      let win = 0, cost = 0, g = 0; const fin = [], use = T.map(() => 0);
+      let win = 0, cost = 0, g = 0, lost = 0, kg = 0; const fin = [], use = T.map(() => 0);
       for (let i = 0; i < N; i++) {
         if (i % 25 === 24) yield;
         const S = { rar, L: start.slice() }; let left = cap;
@@ -152,9 +156,9 @@
           const q = qty(S, t, left); if (!q) continue; if (q < 0) break;
           use[k]++; cost += q * t.cost; left -= q * t.top; DO[t.k](S, t, q);
         }
-        const v = val(S.L), n = S.L.filter(l => l.good).length; g += n; if (goal ? v >= goal : n >= need) win++; fin.push([v, S.L]);
+        const v = val(S.L), n = S.L.filter(l => l.good).length; g += n; if (goal ? v >= goal : n >= need) win++; if (start.some(l => l.good && !S.L.some(x => x.a === l.a))) lost++; kg += kt.filter(x => isK(S, x)).length; fin.push([v, S.L]);
       }
-      return { win: win / N, cost: cost / N, good: g / N, use: use.map(u => u / N), fin };
+      return { win: win / N, cost: cost / N, good: g / N, lose: lost / N, kg: kg / N, use: use.map(u => u / N), fin };
     }
 
     // ---- étapes ----
@@ -190,7 +194,18 @@
     const boneX = () => { const V = [{}]; const sd = ['P', 'S'].filter(s => cnt(S0, s) < 3); if (sd.length > 1) for (const s of sd) V.push({ side: s, omen: `Omen of ${s === 'P' ? 'Sinistral' : 'Dextral'} Necromancy` }); V.push({ echo: 1, omen: 'Omen of Abyssal Echoes' });
       if (/Jaw|Coll/.test(bone)) for (const k in LN) if (desP.some(d => d.lich === k && d.good)) V.push({ lich: k, omen: LN[k] }); return V.filter(v => !v.omen || price(v.omen).v <= bud * 0.5); };
     const fg = () => st('forge', mark, 'une marque par ligne inutile, puis reforge chez Varric (acte 1) : chacune devient une autre ligne au hasard, fixée pour toujours', { floor: gr('Mark').floor, stop: S => !S.L.some(l => !l.good && !l.des && !l.ess) });
+    // commencer par le côté le plus important : sans omen (essence), puis avec des omens qui choisissent le côté
+    const KN = key === 'P' ? 'Préfixes' : 'Suffixes', OS = (s, k) => `Omen of ${s === 'P' ? 'Sinistral' : 'Dextral'} ${k}`, kOk = S => cnt(S, key) >= 3 || kt.every(x => isK(S, x));
+    const exK = () => ({ ...exS(key), stop: S => kOk(S) || tooBad(limit)(S), hard: 0 }), bK = () => bn({ side: key, omen: OS(key, 'Necromancy'), stop: S => cnt(S, key) < 3 && (kOk(S) || bad(S) >= limit + 1) });
+    const pushK = (id, steps, risk) => push(id, `${KN} d'abord${id === 'omen' ? ', avec omens' : ''}`, steps, risk, stopTxt), sideOnly = 'L\'omen choisit le côté, pas la ligne : elle peut être inutile.';
     if (rar === 'Magic' || rar === 'Normal') {
+      if (key) {
+        const KE = start.some(l => l.ess) ? null : essFor(b, ilvl, I, isW).filter(e => kt.includes(e.o) && !has(S0, e.o) && topOf(e.n) <= cap && price(e.n).v <= bud).sort((a, c) => c.o.w - a.o.w || a.m.tier - c.m.tier)[0];
+        const sec = () => KE ? st('ess', KE.n, `passe en rare avec « ${KE.o.fr.toLowerCase()} » à coup sûr, un des ${KN.toLowerCase()} visés`, { e: KE }) : st('regal', gR.c, 'passe en rare, +1 ligne', { floor: gR.floor });
+        if (KE) pushK('prio', [...opening(), sec(), ...EX(3)], loseNone);
+        pushK('omen', [...opening(), sec(), exK(), exK(), ...EX(2)], `${loseNone} ${sideOnly}`);
+        if (canBone) pushK('omen', [...opening(), sec(), bK(), exK(), ...EX(2)], `${loseNone} ${sideOnly}`);
+      }
       push('eco', 'Pas cher', [...opening(), st('regal', 'Regal Orb', 'passe en rare, +1 ligne'), ...EX(1)], loseNone, 'Arrête après la Regal Orb si moins de 2 lignes sur 3 sont utiles.');
       if (best) push('sur', 'Ligne garantie', [...opening(), st('ess', best.n, `passe en rare avec « ${best.o.fr.toLowerCase()} » à coup sûr`, { e: best }), ...EX(3)], loseNone, stopTxt);
       const amb = [...opening(), best ? st('ess', best.n, `passe en rare avec « ${best.o.fr.toLowerCase()} » à coup sûr`, { e: best }) : st('regal', gR.c, 'passe en rare, +1 ligne', { floor: gR.floor }), ...(canBone ? [bn()] : []), ...(sideBest && (hi || lv >= 60) && (!isFinite(cap) || topOf(exS(sideBest).omen) <= cap * 0.35) ? [exS(sideBest)] : EX(1)), ...EX(1, { stop: tooBad(limit) }), ...(canForge ? [fg()] : [])];
@@ -208,6 +223,18 @@
       const OM = k => side && { side: side.s, omen: `Omen of ${side.s === 'P' ? 'Sinistral' : 'Dextral'} ${k}` }, both = k => [null, OM(k)].filter((o, i) => !i || (o && price(o.omen).v <= bud * 0.5));
       // on n'enlève une ligne que si la chance de toucher une mauvaise est bonne
       const risky = sd => S => { const Z = off(S, sd), n = Z.filter(l => !l.good).length; return !n || n / Z.length < 0.5; }, sN = side ? `un ${sname(side.s)}` : 'une ligne', keepR = 'Arrête dès que tes bonnes lignes sont plus nombreuses que les mauvaises.';
+      if (key) {
+        const kb = sb.find(x => x.s === key), ot = key === 'P' ? 'S' : 'P', obad = start.some(l => l.s === ot && !l.frac && !l.good), fr = 3 - cnt(S0, key), fill = () => free ? EX(Math.min(free, 2), { stop: S => !open(S).length || tooBad(limit)(S) }) : [], risk1 = 'Une ligne du côté choisi saute au hasard, même une bonne.';
+        const SK = man || start.some(l => l.ess) ? null : strongFor(b, ilvl).filter(e => kt.some(x => x.fr === e.o.fr) && price(e.n).v <= bud && topOf(e.n) <= cap).sort((a, c) => c.o.w - a.o.w || price(a.n).v - price(c.n).v)[0];
+        const sS = x => st('strong', SK.n, `enlève ${x ? `un ${sname(x.side)}` : 'une ligne'} au hasard et ajoute « ${SK.o.fr.toLowerCase()} », un ${sname(key)}`, { ...x, e: SK });
+        if (SK) pushK('prio', [sS(), ...fill()], 'La ligne enlevée est au hasard, même une bonne.');
+        if (fr && b0 < limit) pushK('omen', [...Array.from({ length: Math.min(2, fr) }, exK), ...fill()], `${loseNone} ${sideOnly}`);
+        if (canBone && (fr ? b0 < limit : !risky(key)({ L: start }))) pushK('omen', [bK(), ...(fr > 1 ? [exK()] : []), ...fill()], fr ? `${loseNone} ${sideOnly}` : risk1);
+        if (kb.b && !risky(key)({ L: start })) { const H = () => st('chaos', gr('Chaos').c, `remplace un ${sname(key)} au hasard`, { side: key, omen: OS(key, 'Erasure'), floor: gr('Chaos').floor, stop: risky(key) }); pushK('omen', [H(), H(), ...(fr ? [exK()] : []), ...fill()], risk1); }
+        if (SK && fr && obad) pushK('omen', [sS({ side: ot, omen: OS(ot, 'Crystallisation') }), ...(fr > 1 ? [exK()] : []), ...fill()], `Un ${sname(ot)} saute au hasard, même un bon. Tes ${KN.toLowerCase()} ne risquent rien.`);
+      }
+      // plus de stat à viser mais de mauvaises lignes : un omen pour n'échanger que le côté le plus raté
+      if (!key && wn && bAll) { const ws = sb.filter(x => x.b && x.b / x.n >= 0.5).sort((a, c) => c.b / c.n - a.b / a.n)[0]; if (ws) push('omen', 'Avec des omens', [1, 2].map(() => st('chaos', gr('Chaos').c, `remplace un ${sname(ws.s)} au hasard`, { side: ws.s, omen: OS(ws.s, 'Erasure'), floor: gr('Chaos').floor, stop: risky(ws.s) })), ws.b === ws.n ? 'Seul le côté raté est touché, mais la nouvelle ligne est au hasard.' : `Un ${sname(ws.s)} saute au hasard, même un bon.`, keepR); }
       if (bAll) {
         for (const o of both('Annulment')) { const A = () => st('annul', 'Orb of Annulment', `enlève ${o ? sN : 'une ligne'} au hasard`, { ...o, stop: risky(o && o.side) }), E1 = () => st('exalt', exN, 'remplace par une ligne au hasard', { ...gEx, stop: S => !open(S).length || S.L.length >= Math.max(k0, 4) }); push('annul', 'Enlever puis remplacer', [A(), E1(), A(), E1()], 'L\'Annulment peut enlever une bonne ligne.', keepR); }
         const cg = gr('Chaos'), low = Math.min(...start.filter(l => !l.frac).map(l => l.m ? l.m.l : 1)), lowBad = start.filter(l => !l.frac && (l.m ? l.m.l : 1) === low).every(l => !l.good);
@@ -225,10 +252,16 @@
       const r = yield* run(p.steps); Object.assign(p, r); p.approx = p.steps.some((t, i) => r.use[i] > 0 && (unk.has(t.c) || unk.has(t.omen) || !price(t.c).ok));
       // regroupe les étapes identiques
       const M = []; p.steps.forEach((t, i) => { const q = M[M.length - 1]; if (q && q.c === t.c && q.omen === t.omen) { q.max++; q.avg += r.use[i]; } else M.push({ ...t, max: 1, avg: r.use[i] }); }); p.show = M.filter(t => t.avg > 0.02); if (p.show[0]) p.show[0].q = Math.max(1, qty({ ...S0, rar }, p.show[0], cap));
-      p.util = p.win + (big ? 1.2 : 0.3) * p.good / (man ? Math.max(1, wn) : 6) - (man ? 0.12 : 0.3) * p.cost / bud;
+      p.util = p.win + (big ? 1.2 : 0.3) * p.good / (man ? Math.max(1, wn) : 6) - (man ? 0.12 : 0.3) * p.cost / bud + (kt.length ? 0.15 * p.kg / kt.length : 0);
     }
-    const byId = {}; for (const p of paths) if (p.show.length && (!byId[p.id] || p.util > byId[p.id].util)) byId[p.id] = p;
-    const top = Object.values(byId).sort((a, c) => c.util - a.util).slice(0, 5), seen = new Set(), good1 = paths.filter(p => { if (!top.includes(p)) return false; const k = p.show.map(t => t.c + t.max).join(); if (seen.has(k)) return false; seen.add(k); return true; });
+    // avec omens : gardé si un omen sert vraiment et si le prix reste raisonnable quand aucun budget n'est donné
+    const keepK = p => p.id !== 'omen' || (p.show.some(t => t.omen) && (isFinite(cap) || p.cost <= bud * 3));
+    const byId = {}; for (const p of paths) if (p.show.length && keepK(p) && (!byId[p.id] || p.util > byId[p.id].util)) byId[p.id] = p;
+    // mêmes étapes sous deux noms : une seule fois ; les deux chemins « côté important d'abord » restent toujours dans la liste
+    const seen = new Set(), own = p => p.id === 'prio' || p.id === 'omen', uniq = paths.filter(p => byId[p.id] === p).sort((a, c) => own(c) - own(a)).filter(p => { const k = p.show.map(t => t.c + t.max + (t.omen || '')).join(); if (seen.has(k)) return false; seen.add(k); return true; });
+    const rest = uniq.filter(p => !own(p)).sort((a, c) => c.util - a.util).slice(0, 5 - uniq.filter(own).length), good1 = paths.filter(p => uniq.includes(p) && (own(p) || rest.includes(p)));
+    // prix du premier omen, seulement si c'est bien le prix qui empêche ce chemin
+    const omK = paths.filter(p => p.id === 'omen'), om1 = Math.min(Infinity, ...omK.map(p => (p.steps.find(t => t.omen) || { top: Infinity }).top)), dear = isFinite(cap) ? om1 > cap : omK.some(p => p.show.some(t => t.omen) && p.cost > bud * 3), omenNeed = dear && !good1.some(p => p.show.some(t => t.omen)) ? om1 : 0;
     const rec = good1.slice().sort((a, c) => c.util - a.util)[0];
     // ---- verdict ----
     const bw = worn && atk ? U.baseDps(worn) : 0, bn0 = atk ? U.baseDps(text) : 0, weak = bw && bn0 && bn0 < bw * 0.9 ? Math.round((1 - bn0 / bw) * 100) : 0;
@@ -242,7 +275,7 @@
     else if (!rec) { no = 1; title = 'Rien à faire de rentable'; why = 'Toutes ses lignes sont prises et aucune n\'est vraiment mauvaise.'; }
     else if (mine && o.soon) { no = 1; title = 'Garde tes orbes'; why = `Ton guide change d'arme au niveau ${o.soon}.`; }
     else if (weak && rec.win < 0.35) { no = 1; title = 'Ne le craft pas'; why = `Sa base fait ${weak} % de dégâts en moins que celle de ton arme.`; }
-    else if (man && Math.max(...good1.map(p => p.win)) < 0.07) { no = 1; title = 'Presque aucune chance'; why = `Même avec le meilleur chemin, tu obtiens rarement ${need} de ces stats. Vises-en moins, ou accepte un tier plus bas.`; }
+    else if (man && !big && Math.max(...good1.map(p => p.win)) < 0.07) { no = 1; title = 'Presque aucune chance'; why = `Même avec le meilleur chemin, tu obtiens rarement ${need} de ces stats. Vises-en moins, ou accepte un tier plus bas.`; }
     else if (rec.win < 0.15 && ahead) { no = 1; title = mine ? 'Garde-le comme ça' : 'Porte-le comme ça'; why = 'Le crafter apporterait rarement un vrai gain.'; }
     else if (!man && rec.win < (big ? 0.03 : 0.15)) { no = 1; title = 'Ne le craft pas'; why = allBad ? 'Aucune de ses lignes n\'aide ton build : repars d\'une autre base.' : goal ? 'Même bien crafté, il passe rarement devant ta pièce.' : `Même bien crafté, il a rarement ${need} lignes utiles.`; if (isFinite(cap) && !allBad) why = why.replace('Même bien crafté', 'Avec ce budget'); }
     else if (mk && per > mk * 1.3) { no = 1; title = 'Achète plutôt'; why = `Il faut en moyenne ${nf(per)} ex pour réussir, et le marché propose mieux dès ${nf(mk)} ex.`; }
@@ -251,7 +284,7 @@
     else { title = 'Pari possible'; why = `Chemin conseillé : ${rec.name.toLowerCase()}.${isFinite(cap) ? '' : ` Ne dépasse pas ${nf(Math.max(1, rec.cost * 1.5))} ex.`}`; }
     if (!no && start.some(l => l.frac && !l.good)) why += ' Une ligne inutile y est fixée pour toujours : il ne sera jamais parfait.';
     const sh = shareOf(S0, ['P', 'S'].filter(s => cnt(S0, s) < 3));
-    return { no, title, why, broke, needEx, rar, ilvl, lines: start, g0, k0, paths: good1.map(p => ({ ...p, rec: p === rec })), rec, share: sh, goal: goal > 0, man, need, wn, limit, b0, ahead, mine, per, wear: ahead || mine || (man && g0 >= wn) || g0 >= 3, market: mk, sell: atk && rar === 'Magic' && ilvl >= 75 && start.some(l => l.m && l.m.tier === 1 && /increased Physical Damage$/.test(l.txt)), base: b };
+    return { no, title, why, broke, needEx, key, kn: kt.length, capped: isFinite(cap), omenNeed: isFinite(omenNeed) ? omenNeed : 0, rar, ilvl, lines: start, g0, k0, paths: good1.map(p => ({ ...p, rec: p === rec })), rec, share: sh, goal: goal > 0, man, need, wn, limit, b0, ahead, mine, per, wear: ahead || mine || (man && g0 >= wn) || g0 >= 3, market: mk, sell: atk && rar === 'Magic' && ilvl >= 75 && start.some(l => l.m && l.m.tier === 1 && /increased Physical Damage$/.test(l.txt)), base: b };
   }
 
   const odds = p => p >= 0.9 ? 'presque toujours' : p >= 0.6 ? `environ ${Math.round(p * 10)} fois sur 10` : p >= 0.42 ? 'environ 1 fois sur 2' : p >= 0.28 ? 'environ 1 fois sur 3' : p >= 0.17 ? 'environ 1 fois sur 5' : p >= 0.07 ? 'environ 1 fois sur 10' : 'presque jamais';
@@ -264,7 +297,10 @@
   const stepsHtml = p => `<ol>${p.show.map(t => `<li><b>${t.max > 1 ? `1 à ${t.max} × ` : ''}${esc(t.c)}</b>${t.omen ? `<u>+ ${esc(t.omen)}</u>` : ''}<p>${esc(t.why)}</p></li>`).join('')}</ol>
       <p class="cstop"><b>Quand arrêter</b>${esc(p.keep)}</p><p class="crisk"><b>Risque</b>${esc(p.risk)}</p>`;
   // page Craft : une seule façon choisie à la fois, c'est elle qui allume les currencies du plan
-  const waysHtml = (R, sel, f) => `<div class="cpaths ways">${verdict(R)}${(R.paths || []).map(p => `<div class="cpath${p === sel ? ' best' : ''}"><button data-cway="${p.id}" aria-pressed="${p === sel}"><b>${esc(p.name)}</b>${p.rec && !R.no ? '<em>conseillé</em>' : ''}<i>${costOf(p, f)}</i><span>${oddsOf(R, p)}</span></button>${p === sel ? stepsHtml(p) : ''}</div>`).join('')}${footOf(R)}</div>`;
+  // risque mesuré sur les 500 essais : perdre une ligne déjà bonne
+  const loseOf = (R, p) => !R.g0 ? ['ok', 'aucune bonne ligne à perdre'] : p.lose < 0.02 ? ['ok', 'tes bonnes lignes restent'] : [p.lose < 0.25 ? 'mid' : 'ko', `tu perds une bonne ligne ${p.lose < 0.07 ? 'moins d\'1 fois sur 10' : `environ ${Math.round(p.lose * 10)} fois sur 10`}`];
+  const factsHtml = (R, p) => { const [c, t] = loseOf(R, p); return `<span class="cfacts"><u class="${c}">Risque : ${t}</u>${R.kn ? `<u>${R.key === 'P' ? 'Préfixes' : 'Suffixes'} visés : ${String(Math.round(p.kg * 10) / 10).replace('.', ',')} sur ${R.kn} en moyenne</u>` : ''}${p.show.some(t => t.omen) ? '<u class="om">avec omens</u>' : ''}</span>`; };
+  const waysHtml = (R, sel, f) => `<div class="cpaths ways">${verdict(R)}${(R.paths || []).map(p => `<div class="cpath${p === sel ? ' best' : ''}"><button data-cway="${p.id}" aria-pressed="${p === sel}"><b>${esc(p.name)}</b>${p.rec && !R.no ? '<em>conseillé</em>' : ''}<i>${costOf(p, f)}</i><span>${oddsOf(R, p)}</span>${factsHtml(R, p)}</button>${p === sel ? stepsHtml(p) : ''}</div>`).join('')}${R.omenNeed ? `<p class="cnote">Pas de chemin avec omens ici : il faudrait au moins ${f ? f(R.omenNeed) : nf(R.omenNeed) + ' ex'} pour le premier, c'est trop pour ton ${R.capped ? 'budget' : 'niveau'}.</p>` : ''}${footOf(R)}</div>`;
   const linesHtml = R => R.lines.length ? `<ul class="cplines">${R.lines.map(l => `<li class="${l.good ? 'ok' : 'ko'}"><i>${l.s === 'P' ? 'Préfixe' : 'Suffixe'}</i><span>${esc(l.txt)}</span><em>${l.good ? 'utile' : l.o && l.o.w >= WMIN ? 'trop petit' : 'inutile'}</em></li>`).join('')}</ul>` : '';
   const footOf = R => { const P = R.paths || []; return P.length ? `<p class="cfoot">${R.share && R.share[2] ? `${R.share[1]} tirages utiles sur ${R.share[2]} possibles pour la prochaine ligne. ` : ''}Le jeu ne publie pas les vraies chances : ici chaque ligne possible a la même, donc les meilleures sont en réalité plus rares.${P.some(p => p.approx) ? ' « ~ » : un prix manque, valeur approchée.' : ''}</p>` : ''; };
   const verdict = R => `<div class="adv2 ${R.no ? 'no' : R.rec && R.rec.win >= 0.45 ? 'go' : 'mid'}"><small>CRAFT</small><b>${esc(R.title)}</b>${R.why ? `<p>${esc(R.why)}</p>` : ''}${R.sell ? '<p>Une arme bleue avec ce préfixe au meilleur tier se vend parfois plus cher telle quelle : regarde son prix avant.</p>' : ''}</div>`;
@@ -341,8 +377,9 @@
       push('Hinekora\'s Lock', 'montre le résultat de la prochaine currency avant de l\'utiliser', { opt: 1 });
       if (inf && q >= 20) push(inf, 'jusqu\'à 10 de qualité en plus, avec un risque de corrompre l\'objet', { opt: 1, risk: 1 });
       if (R.rar === 'Rare') push('Divine Orb', 'multiplie chaque ligne par 0,78 à 1,22, puis bloque l\'objet', { omen: 'Omen of Sanctification', opt: 1, risk: 1 });
-      push('Vaal Orb', 'toujours en dernier : rien, une ligne changée, un enchantement ou une socket. Ensuite, plus de craft normal', { opt: 1, risk: 1 });
     }
+    // corruption : toujours la toute dernière étape, jamais comptée dans les chemins ; résultats possibles selon le type d'objet
+    push('Vaal Orb', 'corrompt l\'objet, résultat au hasard', { opt: 1, risk: 1, last: 1, outs: ['rien ne change', R.rar === 'Normal' ? '' : '1 à 3 lignes sont remplacées au hasard, même tes meilleures', 'un enchantement de corruption s\'ajoute', rs === 'armour' || rs === 'weapon' ? 'une socket s\'ajoute, même au-delà du maximum' : rs === 'wand' || rs === 'staff' ? 'la qualité monte' : ''].filter(Boolean) });
     return { out, opt };
   }
   window.CRAFTP = { price: (n, P) => priceIn(P || null)(n), finish, runeFx, strongFor, plan, planAsync, html, waysHtml, potential, targets, findBase, info: (n, ilvl) => { const b = baseBy[String(n || '').toLowerCase()]; return b && window.NOTE ? baseInfo(b, ilvl) : null; } };

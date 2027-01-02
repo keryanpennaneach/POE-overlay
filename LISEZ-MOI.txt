@@ -33,6 +33,10 @@ TON BUILD MOBALYTICS
 Si le guide n'a pas ce bouton, demande un fichier .build à la personne qui t'a
 donné l'overlay. Ce que le fichier ne dit pas est affiché comme manquant.
 
+TON SKILL TREE
+L'onglet Skill tree suit tes points tout seul. Pour suivre un build poe.ninja ou Path of Building :
+clique sur « Suivre un code PoB », puis copie son code (« Copy PoB code »). Un lien ne suffit pas.
+
 METTRE A JOUR
 Lance toujours l'overlay avec LANCER.bat : il cherche la dernière version et
 l'installe tout seul. Sans Internet, il lance la version que tu as déjà.

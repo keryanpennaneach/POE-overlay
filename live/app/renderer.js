@@ -95,10 +95,12 @@ function glanceCard(s, info) {
 document.addEventListener('click', e => { const g = e.target.closest('[data-gl]'); if (!g || !S0) return; e.stopPropagation(); const k = g.dataset.gl, on = g.classList.contains('ok'); window.ov.toggleDone(k, on ? 0 : Date.now()); }, true);
 // petites pastilles : résistance trop basse, prochain passif, achat du moment
 function glancePills(s, info) {
-  const B = s.pob && s.pob.base, z = info && info.zone, out = [];
+  const B = s.pob && s.pob.base, B0 = (window.BUILDS || {})[window.BUILD_CUR], z = info && info.zone, out = [];
   if (B && z && z.b && !bossSeen(s, z)) { const tip = bossTip(z.b); EL.filter(([, re]) => re.test(tip)).forEach(([k, , n, key]) => { const v = window.NOEUDS.res(B, k), cap = k === 'chaos' ? 30 : 75; if (v < cap - 15) out.push(`<span class="pl bad">⚠ Rés. ${n} <b>${v} %</b> / ${cap}</span>`); }); }
   const N = s.pobNodes, n = N && ((N.guide || [])[0] || (N.dps || [])[0]);
-  if (n) out.push(`<span class="pl">Passif : <b>${esc(n.name)}</b>${n.dps > 0.5 ? ` <em>+${n.dps.toFixed(0)} % dégâts</em>` : n.ehp > 0.5 ? ` <em>+${n.ehp.toFixed(0)} % survie</em>` : ''}</span>`);
+  let t = null; try { t = window.SKTREE && window.SKTREE.next(s, B0); } catch (e) { console.error('skill tree', e); }
+  if (t) out.push(`<span class="pl">Passif : <b>${esc(t.n)}</b>${t.p > 1 ? ` <em>dans ${t.p} points</em>` : ''}</span>`);      // le build choisi passe devant le calcul
+  else if (n) out.push(`<span class="pl">Passif : <b>${esc(n.name)}</b>${n.dps > 0.5 ? ` <em>+${n.dps.toFixed(0)} % dégâts</em>` : n.ehp > 0.5 ? ` <em>+${n.ehp.toFixed(0)} % survie</em>` : ''}</span>`);
   return out.length ? `<div class="pls">${out.join('')}</div>` : '';
 }
 // ---- feuille de route : zones + conseils dans l'ordre, à cocher ----
@@ -119,7 +121,7 @@ function rmRows(s, info, n) {
   const S = info && info.zone && info.act.n === n ? runState(s, info) : null, rows = [];
   const fr = act.free ? R.s.findIndex(x => x[0] === act.free) : -1;
   const tips = ((window.TIPS || {})[window.BUILD_CUR] || (window.TIPS || {}).none || []).filter(x => x[1] === n).map(x => ({ i: x[2], l: x[3], t: 'c', k: 'tip|' + x[0], b: x[4], d: x[5] }));
-  for (const l in window.CAMPAIGN.SWAPS || {}) { const p = (window.CAMPAIGN.SWAPAT || window.SWAPAT || {})[l]; if (p && p[0] === n) tips.push({ i: p[1], l: +l, t: 's', k: 'sw|' + l, b: window.CAMPAIGN.SWAPS[l][0], d: '' }); }
+  for (const l in window.CAMPAIGN.SWAPS || {}) { const p = (window.CAMPAIGN.SWAPAT || window.SWAPAT || {})[l]; if (p && p[0] === n) tips.push({ i: p[1], l: +l, t: 's', k: 'sw|' + swKey(l), b: window.CAMPAIGN.SWAPS[l][0], d: '' }); }
   tips.sort((a, b) => a.l - b.l);
   R.s.forEach((st, i) => {
     for (const x of tips) if (x.i === i) rows.push({ ...x, ok: !!D[x.k], past: i <= far && lv >= x.l, due: lv >= x.l });
@@ -165,10 +167,11 @@ document.addEventListener('click', e => {
 
 // ---- build actif : l'overlay charge les données du build du perso en cours ----
 // un build importé donne un stuff et un arbre qui dépendent du niveau (data.at)
-const buildData = (B, lv) => { const D = { ...B.data, ...(B.data.at ? B.data.at(lv) : {}) }; return { GEMS: D.gems, REC: D.rec, REC_G: D.recG, SWAPS: D.swaps, SWAPAT: D.swapat || null, GUIDE_TREE: D.tree, GEAR: D.gear }; };
+const buildData = (B, lv) => { const D = { ...B.data, ...(B.data.at ? B.data.at(lv) : {}) }; return { GEMS: D.gems, REC: D.rec, REC_G: D.recG, SWAPS: D.swaps, SWAPAT: D.swapat || null, SWAPK: D.swapk || null, GUIDE_TREE: D.tree, GEAR: D.gear }; };
 function applyBuild(id, lv) {
   const BS = window.BUILDS || {}, key = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', B = BS[key]; window.OV_LV = lv || 1;
-  const tag = key + (B.data.at ? '|' + window.OV_LV : ''); if (window.__bId === tag) return; window.__bId = tag;
+  if (B.focus) B.focus(window.BUILDUI ? window.BUILDUI.stageOf(B, window.OV_ST || S0, window.OV_LV) : B.auto(0, window.OV_LV), window.OV_LV); window.OV_STEP = B.stage || 0;
+  const tag = key + (B.data.at ? '|' + window.OV_LV + '|' + window.OV_STEP : ''); if (window.__bId === tag) return; window.__bId = tag;
   Object.assign(window.CAMPAIGN, buildData(B, window.OV_LV));
   window.BUILD_CUR = key; try { pobGuideSent = false; } catch (e) {} try { appCache.main = null; appCache.nav = null; } catch (e) {}
 }
@@ -286,7 +289,7 @@ function render(s) {
 // toutes les gemmes du guide dans l'ordre, chaque entrée a sa clé (les doublons comptent à part)
 function gemList() {
   const out = []; let i = 0;
-  window.CAMPAIGN.GEMS.forEach((st, si) => orderGems(st.g).forEach((g, j) => out.push({ k: `gem|${si}|${g[1]}|${g[3] || ''}`, n: g[1], t: g[2], on: g[3] || '', from: st.from, to: st.to, i: ++i })));
+  window.CAMPAIGN.GEMS.forEach((st, si) => orderGems(st.g).forEach((g, j) => out.push({ k: `gem|${st.sid || si}|${g[1]}|${g[3] || ''}`, n: g[1], t: g[2], on: g[3] || '', from: st.from, to: st.to, i: ++i })));
   return out;
 }
 // une gemme d'un ancien palier remplacée depuis (Lightning Arrow au niveau 29…) n'est plus à tailler
@@ -407,7 +410,7 @@ function renderStats(s) {
 // Elle suit l'acte le plus avancé que le perso a atteint, pas la zone où il marche : revenir en arrière ne change pas ses résistances.
 const actOf = {}; ACTS.forEach(a => { for (const z of [a.town, ...a.zones.map(x => x.z)]) { const k = norm(z); actOf[k] = Math.min(actOf[k] || 99, a.n); } });
 function resPen(s) {
-  if (Math.max(s.top || 0, s.areaLevel || 1) >= 65) return -60;
+  if (Math.max(s.top || 0, /^Hideout/i.test(s.areaId || "") ? 0 : s.areaLevel || 1) >= 65) return -60;
   const act = Math.max(1, ...[...(s.zones || []), s.zone || ''].map(z => actOf[norm(z)] || 0));
   return -10 * (Math.min(6, act) - 1);
 }
@@ -786,7 +789,7 @@ window.FILTUI && !PEEK && window.FILTUI.onChange(() => { if (S0 && S0.keys) rend
 window.BUILDUI && window.BUILDUI.onNew(() => { window.__bId = null; if (!S0 || !S0.keys) return; applyBuild(S0.build, S0.charLevel); if (!PEEK) render(S0); });
 // autre arme (build, palier ou perso changé) : les filtres du marché dans l'appli suivent aussi
 let weapSeen = '';
-window.ov.onState(st => { window.OV_N = ((st.pob || {}).base || {}).N || null; window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st);
+window.ov.onState(st => { window.OV_ST = st; window.OV_N = ((st.pob || {}).base || {}).N || null; window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st);
   const P = window.OV_PROF || {}, k = [st.charName, st.build, P.arme, P.off, P.kind, P.el].join('|'); if (weapSeen && k !== weapSeen && META && TV['type_filters.category']) fillFromSlot(appSel, st); weapSeen = k; });
 setInterval(() => { if (!S0 || !S0.keys || PEEK) return; if (document.hidden) pobSync(S0, S0.charLevel || 1); else render(S0); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !PEEK && S0 && S0.keys) render(S0); });
@@ -842,7 +845,7 @@ let budget = { n: 10, c: 'Exalted Orb' }, budCur = ''; try { const o = localStor
 const budBar = () => window.BUD ? `<div class="mkbud">${window.BUD.field('marche', budget, { c: budCur, label: 'Budget max par objet' })}<small>${budget ? 'Respecté dans toutes les recherches au marché.' : 'Sans budget, les plus chères sortent en premier.'}</small></div>` : '';
 const onBud = e => { const r = window.BUD && window.BUD.read(e); if (!r || r.id !== 'marche') return; budget = r.b; budCur = r.c; try { localStorage.setItem('budgetMarche', JSON.stringify({ b: budget, c: budCur })); } catch (x) {} document.querySelectorAll('.mkbud').forEach(x => { x.outerHTML = budBar(); }); appCache.main = null; if (S0) renderApp(S0, S0.charLevel || 1); };
 document.addEventListener('change', onBud); document.addEventListener('click', onBud);
-const APP_PAGES = [['dash', 'Tableau de bord'], ['stuff', 'Équipement'], ['gems', 'Gemmes'], ['tree', 'Ascendance'], ['craft', 'Craft'], ['filt', 'Filtre'], ['camp', 'Campagne']];
+const APP_PAGES = [['dash', 'Tableau de bord'], ['stuff', 'Équipement'], ['gems', 'Gemmes'], ['sktree', 'Skill tree'], ['tree', 'Ascendance'], ['craft', 'Craft'], ['filt', 'Filtre'], ['camp', 'Campagne']];
 const nf = v => v == null ? '—' : Math.abs(v) >= 100 ? Math.round(v).toLocaleString('fr-FR') : (+v).toFixed(1).replace('.0', '');
 const RAR = { Normal: 'normal', Magic: 'magic', Rare: 'rare', Unique: 'unique' };
 // fiche d'objet façon jeu : en-tête à la couleur de la rareté, propriétés, puis stats avec leur tier
@@ -1414,7 +1417,9 @@ function todoList(s, lv) {
   const GL = gemList(), GD = gemDone(s, GL), nx = nextGem(GL, GD, lv);
   const N = s.pobNodes, g = N && (N.guide || [])[0], best = s.pobSup && (s.pobSup.list || []).filter(x => x.dps > 0.5)[0];
   const todo = [];
-  if (g) todo.push(['Prochain point', g.name, g.dps > 0.05 ? `+${g.dps.toFixed(1)} % dégâts` : g.ehp > 0.05 ? `+${g.ehp.toFixed(1)} % survie` : '']);
+  let t = null; try { t = window.SKTREE && window.SKTREE.next(s, (window.BUILDS || {})[window.BUILD_CUR]); } catch (e) { console.error('skill tree', e); }
+  if (t) todo.push(['Prochain point', t.n, t.p > 1 ? `dans ${t.p} points` : '']);
+  else if (g) todo.push(['Prochain point', g.name, g.dps > 0.05 ? `+${g.dps.toFixed(1)} % dégâts` : g.ehp > 0.05 ? `+${g.ehp.toFixed(1)} % survie` : '']);
   if (nx) todo.push(['Gemme à tailler', nx.n, nx.on ? 'pour ' + nx.on : '']);
   if (best) todo.push(['Support conseillé', best.name, `+${best.dps.toFixed(1)} % dégâts`]);
   let miss = 0, chk = 0; ACTS.forEach(a => a.zones.forEach((z, zi) => (z.r || []).forEach((r, j) => { const st = rstatus(s, a, zi, z, j); if (st === 'miss' || st === 'missf') SURE(r) ? miss++ : chk++; })));
@@ -1446,7 +1451,7 @@ const day = t => new Date(t).toLocaleDateString('fr-FR', { day: 'numeric', month
 
 // ---- perso regardé (null = celui en jeu) ----
 let viewName = null, viewAct = null;
-const VIEWP = ['dash', 'stuff', 'gems', 'tree'];
+const VIEWP = ['dash', 'stuff', 'gems', 'sktree', 'tree'];
 function viewed(s) {
   const L = s.chars || [], a = L.find(c => c.active), an = a ? a.name : null;
   if (an !== viewAct) { viewAct = an; viewName = null; }     // tu changes de perso en jeu : on revient sur lui
@@ -1456,9 +1461,10 @@ function viewed(s) {
 const viewState = (s, c) => ({ ...s, charName: c.name, charClass: c.cls, charLevel: c.lv, build: c.build || 'none', items: c.items, gems: c.gems, setup: c.setup, weap: c.weap || {}, done: c.done, stage: c.stage, squire: c.squire || {}, passives: c.passives, alloc: c.passives.filter(p => !/^Ascendancy/i.test(p)).length, speakers: c.sp || {}, pts: c.pts, born: c.born, zone: c.zone, pob: c.pob, wref: c.wref || {}, pobNodes: null, pobSup: null, diag: null, lastItem: null, newChar: null, charAsk: null, itemVal: {}, viewing: true });
 function withBuild(id, f, lv, stage) {
   const BS = window.BUILDS || {}, k = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', C = window.CAMPAIGN, keep = {}, cur = window.BUILD_CUR, lv0 = window.OV_LV, st0 = window.OV_STAGE;
-  const N = buildData(BS[k], lv || 1); window.OV_LV = lv || 1; if (stage) window.OV_STAGE = stage;
+  const B = BS[k], k0 = B.stage, lk = window.OV_LV; if (B.focus && lv) B.focus(B.auto(0, lv, lv >= 65), lv);   // perso regardé : étape d'après son niveau
+  const N = buildData(B, lv || 1); window.OV_LV = lv || 1; if (stage) window.OV_STAGE = stage;
   for (const x in N) { keep[x] = C[x]; C[x] = N[x]; } window.BUILD_CUR = k;
-  try { return f(); } finally { Object.assign(C, keep); window.BUILD_CUR = cur; window.OV_LV = lv0; window.OV_STAGE = st0; profNow(S0); }
+  try { return f(); } finally { if (B.focus) B.focus(k0, lk || 1); Object.assign(C, keep); window.BUILD_CUR = cur; window.OV_LV = lv0; window.OV_STAGE = st0; profNow(S0); }
 }
 const viewBar = (s, c) => appPage === 'dash' ? '' : `<div class="vbar"><span>Tu regardes <b>${esc(c.name)}</b></span><button data-vback="1">Revenir à ${esc(s.charName || 'mon perso en jeu')}</button></div>`;
 // en lecture seule : seuls la navigation et les onglets répondent
@@ -1590,9 +1596,10 @@ const STAGE_INFO = {
 function stageSel(s) { const st = s.stage || 'camp'; return `<div class="stagesel" title="Étape du build : change les stats prioritaires, la note, le diagnostic et le craft">${STAGES.map(([k, n]) => `<button data-stage="${k}" class="${st === k ? 'on' : ''}">${n}</button>`).join('')}</div>`; }
 
 // alerte de changement de sort + combo du palier
+const swKey = l => ((window.CAMPAIGN.SWAPK || {})[l] || { k: l }).k;   // guide par étapes : la coche suit l'étape
 function swapNow(lv) {
   const SW = window.CAMPAIGN.SWAPS || {};
-  for (const k of Object.keys(SW)) { const n = +k; if (lv >= n - 1 && lv <= n + 3) { if (!((S0 && S0.done) || {})['sw|' + n]) return [n, SW[k]]; } }
+  for (const k of Object.keys(SW)) { const n = +k, K = (window.CAMPAIGN.SWAPK || {})[k]; if (K && !K.on) continue; if (lv >= n - 1 && lv <= n + (K ? K.z : 3)) { if (!((S0 && S0.done) || {})['sw|' + swKey(k)]) return [n, SW[k]]; } }
   return null;
 }
 let swOpen = false;
@@ -1600,7 +1607,7 @@ document.addEventListener('click', e => { if (!e.target.closest('[data-swopen]')
 function swapCard(lv, mini) {
   const w = swapNow(lv); if (!w) return '';
   const [n, [t, st]] = w, soon = lv < n;
-  return `<div class="swapw"><div class="swh"><span>⚠</span><b>${soon ? 'Au niveau ' + n : 'Niveau ' + n} : ${esc(t)}</b></div>${mini && !swOpen ? '' : `<ol>${st.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`}${mini ? `<button data-swopen="1" class="sw2">${swOpen ? 'Réduire' : 'Voir les étapes'}</button>` : ''}<button data-swapok="${n}">C'est fait</button></div>`;
+  return `<div class="swapw"><div class="swh"><span>⚠</span><b>${soon ? 'Au niveau ' + n : 'Niveau ' + n} : ${esc(t)}</b></div>${mini && !swOpen ? '' : `<ol>${st.map(x => `<li>${esc(x)}</li>`).join('')}</ol>`}${mini ? `<button data-swopen="1" class="sw2">${swOpen ? 'Réduire' : 'Voir les étapes'}</button>` : ''}<button data-swapok="${swKey(n)}">C'est fait</button></div>`;
 }
 function bandOf(lv) { const GS = window.CAMPAIGN.GEMS; return GS.find(x => lv >= x.from && lv <= x.to) || GS[0]; }
 function comboList(L, col) { return L.map((c, i) => `<div><i style="color:${col}">${i + 1}</i><b>${esc(c[0])}</b>${c[1] ? `<span>${esc(c[1])}</span>` : ''}</div>`).join(''); }
@@ -1672,7 +1679,7 @@ function appJeuPage(s) {
   return `<div class="jeu2"><section class="jz"><h3>${esc(s.zone || 'En attente du jeu…')}</h3><div class="gamecopy">${z}</div></section><section class="ja"><h3>Feuille de route${S ? `<small>niv. ${lv} · vise ${esc(S.R.lv)}</small>` : ''}</h3>${roadmap(s, info)}</section><button class="jmore" data-jmore="1">${jMore ? '▴ Masquer' : '▾ Combos et session'}</button>${more}</div>`;
 }
 function renderApp(s, lv) {
-  const P = { dash: appDash, stuff: appStuff, gems: appGems, tree: appTree, camp: appCamp, filt: s2 => window.FILTUI ? window.FILTUI.page(s2) : '', jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
+  const P = { dash: appDash, stuff: appStuff, gems: appGems, sktree: s2 => window.SKTREE ? window.SKTREE.render(s2, (window.BUILDS || {})[window.BUILD_CUR]) : '<p class="wait">Arbre indisponible</p>', tree: appTree, camp: appCamp, filt: s2 => window.FILTUI ? window.FILTUI.page(s2) : '', jeu: () => '<div class="jeuhost"><p class="cnote">Les onglets du mode jeu (Zone, Acte, Gemmes, Stuff, Stats), comme en jeu.</p></div>', craft: s2 => window.CRAFTUI ? window.CRAFTUI.render(s2) : '<p class="wait">Craft indisponible</p>', stats: s2 => `<div class="prog full">${renderStats(s2)}</div>` }[appPage] || appDash;
   // on ne réécrit l'écran que si son contenu a changé : sinon les clics en cours sont perdus
   const V = appJeu ? null : viewed(s), vs = V && VIEWP.includes(appPage) ? viewState(s, V) : null;
   const nav = `<div class="brand"><b>${esc(s.charName || 'Aucun perso')}</b><span>${esc(buildName())} · niveau ${lv}</span></div>` + APP_PAGES.map(([id, n]) => `<button data-ap="${id}" class="${appPage === id && !appJeu ? "on" : ""}">${n}${id === 'filt' && window.FILTUI && window.FILTUI.dot() ? '<i class="fldot"></i>' : ''}</button>`).join('') + `<button data-sync="go" class="setb syb" title="Ouvre ta page poe.ninja : clique sur Copy PoB code, l\'overlay lit le reste">${s.sync && s.sync.kind === 'busy' ? 'Lecture du code…' : syncOld(s) ? `⚠ Mon perso sur poe.ninja (code du niv. ${s.syncLv})` : '⟳ Mon perso sur poe.ninja'}</button>` + '<button data-bf="show" class="setb" title="Choisir un build, ou en ajouter un depuis Mobalytics">◆ Changer de build</button>' + '<button data-moveon="1" class="setb" title="Déplacer l\'overlay, taille, transparence">⚙ Réglages <kbd>F8</kbd></button><button data-ap="#exit" class="exit" title="Échap ou 0">← Jeu</button><button data-quit="1" class="quit" title="Ferme l\'overlay">✕ Quitter</button>';
@@ -1689,6 +1696,7 @@ function renderApp(s, lv) {
   appCache.main = html; appCache.res = null;
   $('appMain').innerHTML = html;
   if (appPage === 'stuff') mountTf(s);
+  if (appPage === 'sktree' && !appJeu && window.SKTREE) window.SKTREE.mount($('appMain'));
   $('appMain').classList.toggle('ro', !!vs);
 }
 const appCache = {};
@@ -1703,7 +1711,7 @@ function syncCard(s) {
   const y = s.sync; if (!y || y.kind === 'busy') return ''; const X = '<button data-sync="close">Fermer</button>';
   const box = (c, t, d, b) => `<div class="syn ${c}"><b>${t}</b>${d ? `<p>${d}</p>` : ''}<div>${b}</div></div>`;
   if (y.kind === 'ok') return box('go', 'Perso mis à jour', `${y.items} pièces, ${y.skills} sorts, ${y.sup} supports, ${y.pass} passifs.${y.me > y.lv ? ` Le code date du niveau ${y.lv}, tu es ${y.me} : refais-en un si ton stuff a changé.` : ''}`, (s.syncUndo ? '<button data-sync="undo">Annuler</button>' : '') + X);
-  if (y.kind === 'ask') return box('warn', 'Ce code ne ressemble pas à ton perso', `Code : ${esc(y.cls)} niveau ${y.lv}. Toi : ${esc(y.me.cls || '?')} niveau ${y.me.lv || '?'}.${y.why.length === 1 && y.why[0] === 'passifs' ? ' Les passifs sont différents.' : ''}`, '<button data-sync="close">Ignorer</button><button data-sync="yes">Remplacer quand même</button>');
+  if (y.kind === 'ask') return box('warn', 'Ce code ne ressemble pas à ton perso', `Code : ${esc(y.cls)} niveau ${y.lv}. Toi : ${esc(y.me.cls || '?')} niveau ${y.me.lv || '?'}.${y.why.length === 1 && y.why[0] === 'passifs' ? ' Les passifs sont différents.' : ''}`, '<button data-sync="goal">C\'est le build que je suis</button><button data-sync="yes">C\'est mon perso, remplacer</button><button data-sync="close">Ignorer</button>');
   if (y.kind === 'undone') return box('', 'Ancien perso remis', '', X);
   if (y.kind === 'err') return box('warn', 'Rien n\'a changé', esc(y.err), X);
   const R = gemStale(s), scan = R.length ? `<br>Pas encore dans le classement de la ligue ? Survole ${R.map(esc).join(' et ')} + <kbd>1</kbd> en jeu, c'est suffisant.` : '<br>Le site ne montre que les persos du classement de la ligue.';
