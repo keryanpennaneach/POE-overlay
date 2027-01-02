@@ -1311,6 +1311,7 @@ function setupAlt() {
     uIOhook.on('keydown', e => {
       const rep = Date.now() - (downAt[e.keycode] || 0) < 1100; downAt[e.keycode] = Date.now();
       if (keyAsk && keyAsk.wait) { if (!isAlt(e) && !isCtrl(e) && !/^(Shift|Meta)/.test(NAME[e.keycode] || '')) keyTake(NAME[e.keycode], e, e.keycode); return; }
+      if (keyUp === e.keycode) return;   // touche tout juste choisie, encore enfoncée
       if (e.keycode === UiohookKey.AltRight) altGr = true;
       if (isAlt(e) && !altDown) { altDown = true; applyMouse(); send(); altOther = false; clearTimeout(peekTimer);
         peekTimer = setTimeout(() => { if (!altDown || altOther || !poeFront() || fgName == null && appMode && win && win.isFocused()) return; clipBefore = takeClip(); numMode = { kind: 'peek', at: Date.now() }; lastClip = ''; if (/^Item Class: /m.test(clipBefore || '')) try { clipboard.clear(); } catch (err) {} try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} for (const ms of [30, 50, 70]) setTimeout(clipSoon, ms); setTimeout(pollClip, 90); setTimeout(pollClip, 220); heldT = setTimeout(() => { if (numMode && numMode.kind === 'peek') { numMode = null; try { if (clipBefore && !clipboard.readText()) { clipboard.writeText(clipBefore); lastClip = clipBefore; } } catch (err) {} clipBefore = null; } }, 700); }, 160); }

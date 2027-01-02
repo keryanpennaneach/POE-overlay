@@ -10,7 +10,7 @@
   const SIGN = { Multiply: '*', Add: '+', Subtract: '-', Decimal: '.', Divide: '/' }, NAV = { Insert: 'Inser', Home: 'Début', End: 'Fin', PageUp: 'Page préc.', PageDown: 'Page suiv.' };
   const combo = (n, ctrl, shift) => (ctrl ? 'Ctrl+' : '') + (shift ? 'Shift+' : '') + n;
   // une touche du pavé marche aussi quand Ctrl ou Maj est enfoncé, sauf si la combinaison a sa propre action
-  const find = (keys, n, ctrl, shift) => { const has = k => (ACTS.find(a => keys[a[0]] === k) || [])[0]; return has(combo(n, ctrl, shift)) || (/^Numpad/.test(n) && has(combo(n, ctrl)) || /^Numpad/.test(n) && has(n)) || null; };
+  const find = (keys, n, ctrl, shift) => { const has = k => (ACTS.find(a => keys[a[0]] === k) || [])[0]; return has(combo(n, ctrl, shift)) || !/^F\d+$/.test(n || '') && has(combo(n, ctrl)) || /^Numpad/.test(n || '') && has(n) || null; };
   // la touche peut-elle servir pour cette action ? { key } ou { err }
   function check(id, n, ctrl, shift, keys) {
     const pad = /^Numpad(\d|Multiply|Add|Subtract|Decimal|Divide)$/.test(n || ''), f = /^F\d+$/.test(n || ''), car = /^[A-Z0-9]$/.test(n || '');
@@ -20,6 +20,7 @@
     if (car && !ctrl) return { err: 'Ajoute Ctrl : seule, cette touche se déclencherait quand tu écris.' };
     if (car && /[CV]/.test(n)) return { err: `Ctrl+${n} sert déjà à copier et coller.` };
     if (!pad && !f && !car && !NAV[n]) return { err: 'Choisis le pavé numérique, F1 à F12, ou Ctrl et une lettre.' };
+    if (shift && !pad && /^(equip|compare|price|craft)/.test(id)) return { err: 'Sans Maj pour celle-ci : le jeu pourrait ne pas copier l\'objet.' };
     const key = combo(n, ctrl, shift && !pad), o = ACTS.find(a => a[0] !== id && keys[a[0]] === key);
     return o ? { err: `${label(key, 1)} sert déjà à « ${o[2]} ».` } : { key };
   }
