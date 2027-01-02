@@ -10,6 +10,10 @@ foreach ($d in $joueur, $serveur) {
 }
 Copy-Item -LiteralPath (Join-Path $depot 'installation') -Destination $joueur -Recurse
 git -C $serveur init -q
+# publier.py lit l'historique pour ecrire la page Nouveautes : il lui faut un commit.
+git -C $serveur -c core.autocrlf=false add live outils mise-a-jour LISEZ-MOI.txt
+git -C $serveur -c user.name=essai -c user.email=essai@example.com commit -q -m essai
+if ($LASTEXITCODE) { throw 'git commit a echoue' }
 python (Join-Path $serveur 'outils/publier.py') 99.0
 if ($LASTEXITCODE) { throw 'publier.py a echoue' }
 [IO.File]::WriteAllText((Join-Path $joueur 'outils/depot.txt'), 'http://127.0.0.1:8765')

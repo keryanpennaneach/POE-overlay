@@ -13,7 +13,7 @@ Pour l'équipe : `outils/publier.py` écrit cette page à chaque publication, de
 ## Fichiers touchés
 - `live/app/nouveautes.js` (données) et `live/app/news.js` (page), nouveaux
 - `live/app/index.html`, `live/app/renderer.js`, `live/app/icons.js`, `live/app/theme.css` : le bouton et la page
-- `outils/publier.py`, `patchs/MODELE.md`, `CONTRIBUTING.md`
+- `outils/publier.py`, `outils/essai-maj.ps1`, `patchs/MODELE.md`, `CONTRIBUTING.md`
 
 ## Risques
 - Les versions 1.0 à 1.12 n'avaient pas de notes : leur texte est écrit à la main d'après les commits, tous attribués à keryanpennaneach.

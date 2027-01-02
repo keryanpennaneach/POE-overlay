@@ -274,7 +274,7 @@ body.appmode #winb,body.appmode #appTop button,body.appmode #appTop input,body.a
 #winb .r,body.maxed #winb .a{display:none}body.maxed #winb .r{display:block}
 #appNav{overflow-y:auto;scrollbar-width:none}
 .news{display:grid;gap:12px;max-width:900px}.news>details{background:var(--s1);border:1px solid var(--hl);border-radius:16px;padding:14px 18px}.news summary{cursor:pointer;color:var(--t3);font-size:13px}.news summary b{font-size:17px;color:var(--t1);margin-right:8px}
-.news h4{margin:14px 0 4px;font-size:13px;color:var(--ok)}.news h4.c{color:var(--g)}.news ul{list-style:none;margin:0;padding:0}.news li{display:flex;justify-content:space-between;gap:18px;padding:5px 0;font-size:14px;line-height:1.45;color:var(--t2)}.news li small{flex:none;font-size:12.5px;color:var(--t3)}
+#app .news h4{margin:14px 0 4px;font-size:13px;color:var(--ok)}#app .news h4.c{color:var(--g)}.news ul{list-style:none;margin:0;padding:0}.news li{display:flex;justify-content:space-between;gap:18px;padding:5px 0;font-size:14px;line-height:1.45;color:var(--t2)}.news li small{flex:none;font-size:12.5px;color:var(--t3)}
 @media (max-width:1050px){
   body.appmode #app{grid-template-columns:184px minmax(0,1fr)}#appMain{padding:2px 16px 18px}#appTop{padding:14px 16px 10px;gap:8px}#appTop h2{font-size:20px}#appTop h2+span{display:none}
   #appTop .stagesel button{padding:6px 9px;font-size:12px}#appTop .mswitch{width:156px}#appTop .mswitch i{width:75px}#appTop .mswitch.j i{transform:translateX(75px)}#appTop .stagesel{margin-left:0}
