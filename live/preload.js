@@ -36,7 +36,7 @@ contextBridge.exposeInMainWorld('ov', {
   unpin: s => ipcRenderer.send('unpin', s),
   clearGems: () => ipcRenderer.send('clear-gems'),
   setBase: b => ipcRenderer.send('set-base', b),
-  quit: () => ipcRenderer.send('quit'),
+  keyAsk: id => ipcRenderer.send('key-ask', id), quit: () => ipcRenderer.send('quit'),
   craftSim: q => ipcRenderer.send('craft-sim', q), refreshPrices: () => ipcRenderer.send('refresh-prices'),
   builds: (a, v) => ipcRenderer.send('builds', a, v), onBuilds: fn => ipcRenderer.on('builds', (e, m) => fn(m)),
   filtre: (a, v) => ipcRenderer.send('filtre', a, v), onFiltre: fn => ipcRenderer.on('filtre', (e, m) => fn(m)),

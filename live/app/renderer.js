@@ -218,7 +218,7 @@ function render(s) {
   if (!act && s.areaId) { const m = s.areaId.match(/^G(\d)/); if (m) act = ACTS[+m[1] - 1]; }
   $('zone').textContent = s.zone || 'En attente du jeu…';
   $H('badges').html = [act ? 'Acte ' + act.n : '', s.areaLevel ? 'Zone ' + s.areaLevel : '', s.charLevel ? 'Perso ' + s.charLevel : ''].filter(Boolean).map(x => `<span class="bd">${x}</span>`).join('') +
-    (s.logOk ? '' : '<span class="bd warn">Client.txt introuvable (F8)</span>') + (s.badLang ? '<span class="bd warn">⚠ Mets le jeu en anglais</span>' : '') + (swapNow(s.charLevel || 1) ? '<span class="bd warn">⚠ Change de sort</span>' : '') + (s.sync && Date.now() - s.sync.at < 60000 ? (s.sync.kind === 'ok' ? '<span class="bd">✓ Perso mis à jour</span>' : s.sync.kind === 'ask' ? '<span class="bd warn">⚠ Code d\'un autre perso ? (F8)</span>' : '') : '') + (syncOld(s) ? '<span class="bd warn">⚠ Recopie ton code poe.ninja</span>' : gemStale(s).length ? `<span class="bd">Scanne ${gemStale(s).map(esc).join(' et ')} (+1)</span>` : '') + (priceOld(s) ? '<span class="bd warn">⚠ Prix à mettre à jour (F8)</span>' : '');
+    (s.logOk ? '' : '<span class="bd warn">Client.txt introuvable (<kbd>F8</kbd>)</span>') + (s.badLang ? '<span class="bd warn">⚠ Mets le jeu en anglais</span>' : '') + (swapNow(s.charLevel || 1) ? '<span class="bd warn">⚠ Change de sort</span>' : '') + (s.sync && Date.now() - s.sync.at < 60000 ? (s.sync.kind === 'ok' ? '<span class="bd">✓ Perso mis à jour</span>' : s.sync.kind === 'ask' ? '<span class="bd warn">⚠ Code d\'un autre perso ? (<kbd>F8</kbd>)</span>' : '') : '') + (syncOld(s) ? '<span class="bd warn">⚠ Recopie ton code poe.ninja</span>' : gemStale(s).length ? `<span class="bd">Scanne ${gemStale(s).map(esc).join(' et ')} (+<kbd>1</kbd>)</span>` : '') + (priceOld(s) ? '<span class="bd warn">⚠ Prix à mettre à jour (<kbd>F8</kbd>)</span>' : '');
   { const ph = '<button class="prb" data-bf="show">◆ Changer de build</button>' + syncBtn(s) + priceBtn(s) + syncCard(s); if (ph !== prLast) { $('prSet').innerHTML = ph; prLast = ph; } }
   let h = '';
   const GC = glanceCard(s, info);
@@ -1063,7 +1063,7 @@ function appStuffMine(s, lv, rec) {
   return `<div class="eq2 ${rec ? 'recmode' : ''}">
     <section class="cur"><h3>${esc(selName)} ${rec ? 'conseillé' : 'porté'}</h3>${detail}</section>
     <section class="dollwrap">${rec ? '' : `<nav class="wsets"><span>Armes</span>${[1, 2].map(n => `<button data-wset="${n}" class="${ws === n ? 'on' : ''}">Set ${n}</button>`).join('')}<small>${ws === 2 ? 'Les armes que tu scannes vont dans le set 2. Reviens au set 1 après.' : canDual(P0) ? '<kbd>1</kbd> main principale, <kbd>4</kbd> main secondaire' : ''}</small></nav>`}<div class="doll2">${cells}</div>${pobSummary(s, true)}</section>
-    ${rec ? '' : `<section class="cmpcol"><h3>Comparaison</h3>${li && li.compare && Date.now() - li.at < 600000 ? appCompare(s, items, li, lv) : '<p class="empty-note">En jeu : survole un objet et appuie sur 2</p>'}${searchBox()}</section>
+    ${rec ? '' : `<section class="cmpcol"><h3>Comparaison</h3>${li && li.compare && Date.now() - li.at < 600000 ? appCompare(s, items, li, lv) : '<p class="empty-note">En jeu : survole un objet et appuie sur <kbd>2</kbd></p>'}${searchBox()}</section>
     <section class="ts"><h3>Trade</h3>${budBar()}<div id="tsHost"></div><div id="tsRes">${tsResults(s)}</div></section>`}</div>`;
 }
 // ---- recherche trade : même formulaire que le site officiel, construit à partir de ses propres listes ----
@@ -1396,7 +1396,7 @@ document.addEventListener('click', e => { if (e.target.closest('[data-mkurl]') &
 function diagCard(s) {
   const PR = profNow(s);
   const ally = PR.sq || PR.kind === 'm';
-  if (ally && !((s.pob || {}).ally > 0)) return `<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">${s.pob ? 'Le moteur ne trouve pas encore de dégâts pour ton allié. Survole sa compétence en jeu et appuie sur 1, puis choisis-la avec le bouton Packs de la page Gemmes. Certains alliés ne sont pas calculables : dans ce cas, aucun chiffre n\'est affiché.' : 'Calcul en cours…'}</p></section>`;
+  if (ally && !((s.pob || {}).ally > 0)) return `<section class="diag"><h3>Où gagner des dégâts</h3><p class="empty-note">${s.pob ? 'Le moteur ne trouve pas encore de dégâts pour ton allié. Survole sa compétence en jeu et appuie sur <kbd>1</kbd>, puis choisis-la avec le bouton Packs de la page Gemmes. Certains alliés ne sont pas calculables : dans ce cas, aucun chiffre n\'est affiché.' : 'Calcul en cours…'}</p></section>`;
   if (!ally && (!PR.kind || !PR.arme || (!PR.main && !(((window.BUILDS || {})[window.BUILD_CUR] || {}).data || {}).diag))) return '';
   const D = s.diag; if (D) diagSeen = 1;
   const lv0 = s.charLevel || 1, key0 = lv0 + '|' + window.NOEUDS.sig(PR.N) + PR.arme + PR.off + PR.kind + PR.el + (ally ? JSON.stringify([s.pob.main, (s.squire || {}).sk, PR.sq]) : '') + '|' + Object.entries({ ...s.items, ...(PR.sq ? window.ALLY.st(s).items : {}) }).map(([k, t]) => k + String(t).length + String(t).slice(0, 60)).sort().join('|');
@@ -1516,7 +1516,7 @@ function dashBody(s, c) {
     ${c.active || c.fresh ? '' : `<p class="isme"><button data-setchar="${esc(c.name)}">Je joue ${esc(c.name)} en ce moment</button></p>`}`;
 }
 function miniDoll(s, c) {
-  const I = c.items || {}; if (!Object.keys(I).length) return `<p class="empty-note">${c.active ? 'Pas encore de stuff : en jeu, survole chaque pièce et appuie sur 1.' : 'Aucun stuff enregistré. Joue ce perso et appuie sur 1 sur chaque pièce.'}</p>`;
+  const I = c.items || {}; if (!Object.keys(I).length) return `<p class="empty-note">${c.active ? 'Pas encore de stuff : en jeu, survole chaque pièce et appuie sur <kbd>1</kbd>.' : 'Aucun stuff enregistré. Joue ce perso et appuie sur <kbd>1</kbd> sur chaque pièce.'}</p>`;
   const { parseItem } = window.ITEMS;
   return `<div class="doll2 mini">${DOLL.map(([id, label, gc, gr]) => { const t = I[id], it = t ? parseItem(t) : null, rar = t ? (t.match(/^Rarity: (\w+)/m) || [])[1] : '', ic = it ? iconOf(s, it, rar) : '', lab = id === 'arme' ? 'Arme' : id === 'carquois' ? 'Main gauche' : label;
     return `<div class="slot ${it ? RAR[rar] || '' : 'empty'} ${ic ? 'img' : ''}" style="grid-column:${gc};grid-row:${gr}" ${it ? `data-tip="${esc(it.name)}|${esc(it.base && it.base !== it.name ? it.base : lab)}"` : ''}>${ic ? `<img src="${esc(ic)}" alt="">` : it ? `<b>${esc(it.name)}</b>` : `<span>${lab}</span>`}</div>`; }).join('')}</div>`;

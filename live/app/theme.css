@@ -269,6 +269,7 @@ body.appmode #app{grid-template-columns:232px 1fr;background:radial-gradient(110
 .tabs,.bd,.pl{background:linear-gradient(var(--fill),var(--fill)),rgba(20,20,23,var(--cardA))}
 /* ---- fenêtre libre : on tire l'appli par le haut, les boutons restent cliquables ---- */
 body.appmode #appTop,body.appmode #appNav .brand{-webkit-app-region:drag}
+#kbSet{display:grid;gap:5px;padding-top:8px}.kbr{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:13px}#kbSet .kbr button{min-width:92px;padding:4px 9px}#kbSet button.on{border-color:var(--g);color:var(--g)}#kbSet small{color:var(--t3)}#kbSet small.ko{color:#ff8d7e}
 body.appmode #winb,body.appmode #appTop button,body.appmode #appTop input,body.appmode #appTop select,body.appmode #appTop a,body.appmode #bfx .bfb{-webkit-app-region:no-drag}
 #winb button{color:#d9d9de}#winb svg{width:13px;height:13px}
 #winb .r,body.maxed #winb .a{display:none}body.maxed #winb .r{display:block}
