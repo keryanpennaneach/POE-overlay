@@ -3,6 +3,7 @@
 - **Auteur :** login GitHub
 - **Date :** JJ/MM/AAAA
 - **Issue :** #numéro
+- **Type :** ajout, correction ou équipe (un seul mot ; « équipe » = rien ne change pour le joueur)
 - **Répare :** lien vers la note du patch réparé (enlève cette ligne sinon)
 
 ## Ce qui change pour le joueur
