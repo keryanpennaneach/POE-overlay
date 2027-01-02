@@ -44,5 +44,5 @@ A.deepEqual(V.q.query.stats[0].filters.map(f => f.value.min), [25, 20]);
 // 11. prix des joueurs à l'unité, en exalts : 299 sur une pile de 23 est un prix à l'unité, 7200 sur une pile de 20 est celui de la pile
 const pi = (amount, currency, n) => ({ item: { stackSize: n }, listing: { price: { amount, currency } } });
 const X = RE.piles([pi(299, 'exalted', 23), pi(7200, 'exalted', 20), pi(17, 'chaos', 1)], P, 360); near(X.first, 299); near(X.ex, 360);
-A.deepEqual(RE.verdict(360, 400), { pct: 11, side: 'ce' }); A.equal(RE.verdict(360, 365).side, 'egal'); A.equal(RE.verdict(360, 300).side, 'trade'); A.equal(RE.piles([], P, 360), null);
+A.deepEqual(RE.verdict(360, 400), { pct: 11, side: 'ce' }); A.equal(RE.verdict(360, 365).side, 'egal'); A.equal(RE.verdict(360, 300).side, 'trade'); A.equal(RE.verdict(0.05, 1), null); A.equal(RE.piles([], P, 360), null);
 console.log('Marché : tout est bon.');

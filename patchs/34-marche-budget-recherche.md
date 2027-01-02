@@ -20,6 +20,7 @@ Nouveaux : `live/recherche.js`, `outils/essai-marche.js`. Modifiés : `live/core
 - Une recherche avec peu de résultats coûte jusqu'à 3 recherches de plus sur la limite du site (300 par 6 heures). `limite.js` les compte et attend si besoin.
 - Le site convertit avec ses propres taux. On lui demande 25 % de marge, puis on trie au taux de poe.ninja : si son taux est encore plus éloigné, une annonce peut manquer.
 - Sans taux poe.ninja, l'overlay ne convertit plus et l'écrit : avec un budget en exalted, le site de trade compare les prix lui-même ; dans une autre currency, seules les annonces de cette currency sortent.
+- Sous 0,1 exalted l'unité, les deux prix s'affichent mais sans conseil : le site ne dit pas si un prix vaut pour la pile ou pour l'unité.
 - Les jewels n'ont pas de mod principal reconnu : toutes leurs lignes sont demandées, puis une de moins.
 - Le prix entre joueurs vient des annonces « en personne » de vendeurs connectés. Les offres à moins de 70 % du Currency Exchange ne sont pas demandées : presque toutes des leurres (1 exalted le divine). Un vrai prix aussi bas serait donc manqué. La page d'échange du site demande un compte connecté : l'overlay ne s'en sert pas.
 

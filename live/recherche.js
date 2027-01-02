@@ -55,7 +55,8 @@ function piles(R, P, ce) {
 }
 // trade : prix entre joueurs, ce : Currency Exchange, en exalts pour une unité
 function verdict(ce, trade) {
-  if (!(ce > 0) || !(trade > 0)) return null; const d = (trade / ce - 1) * 100;
+  if (!(ce >= 0.1) || !(trade > 0)) return null;   // sous 0,1 exalted, les prix affichés sont trop ambigus pour conseiller
+  const d = (trade / ce - 1) * 100;
   return { pct: Math.round(Math.abs(d)), side: Math.abs(d) < 5 ? 'egal' : d > 0 ? 'ce' : 'trade' };   // side : là où c'est le moins cher
 }
 module.exports = { PAYE, nom, enEx, MARGE, sansTaux, dans, r2, LEURRE, prixOuvert, etapes, piles, verdict };
