@@ -27,6 +27,7 @@ ConPrintf = function() end
 
 dofile("HeadlessWrapper.lua")
 io.read = realRead
+local swept
 local json = require("dkjson")
 
 local function reply(t) io.stdout:write(json.encode(t), "\n"); io.stdout:flush() end
@@ -161,8 +162,23 @@ function calcLib.canGrantedEffectSupportActiveSkill(e, sk)
 end
 
 local nodeByName
+-- même classe et mêmes passifs que la dernière fois : on garde l'arbre (les trois quarts du temps) et on vide seulement objets et gemmes
+local kept, keptKey
+local function reuse(req)
+	local key = not req.ally and (req.class or "Ranger") .. "|" .. table.concat(req.passives or {}, ",") or nil
+	local same = key and kept == build and keptKey == key
+	kept, keptKey = nil, key   -- remis à la fin du calcul : après une erreur, on repart de zéro
+	if not same then return false end
+	wipeGlobalCache()
+	local IT, ST = build.itemsTab, build.skillsTab
+	for _, s in pairs(IT.slots) do if not s.nodeId then s:SetSelItemId(0) end end
+	wipeTable(IT.items); wipeTable(IT.itemOrderList)
+	ST:SetDisplayGroup(); wipeTable(ST.socketGroupList); ST:ResetUndo()
+	return true
+end
 local function doBuild(req)
-	newBuild()
+	local same = reuse(req)
+	if not same then newBuild() end
 	build.characterLevel = req.level or 1
 	build.characterLevelAutoMode = false
 	local spec = build.spec
@@ -175,8 +191,10 @@ local function doBuild(req)
 		local id = nodeByName[n]
 		if id then table.insert(hashes, id) else table.insert(missing, n) end
 	end
-	spec:ImportFromNodeList(req.class or "Ranger", nil, nil, 0, hashes, {}, {}, {})
-	spec:BuildAllDependsAndPaths()
+	if not same then
+		spec:ImportFromNodeList(req.class or "Ranger", nil, nil, 0, hashes, {}, {}, {})
+		spec:BuildAllDependsAndPaths()
+	end
 	for slot, text in pairs(req.items or {}) do
 		local item = new("Item"):Item(text)
 		if item and item.base then
@@ -245,6 +263,7 @@ local function doBuild(req)
 	for _, n in pairs(spec.allocNodes) do add(n) end
 	-- un nœud pris mais détaché du reste (un passif manque dans le journal) compte quand même
 	for _, id in ipairs(hashes) do add(spec.nodes[id]) end
+	kept = keptKey and build or nil
 	return { ok = true, base = pick(o), tree = tree, set = setOfGroup(build.skillsTab.socketGroupList[build.mainSocketGroup]), ally = o.ovAlly, squire = sq, allyLost = allyLost, missing = missing, groups = #build.skillsTab.socketGroupList, main = main, all = all }
 end
 
@@ -394,6 +413,7 @@ local function doImport(req)
 		local l = ml.range and itemLib.applyRange(ml.line, ml.range) or ml.line
 		for x in l:gmatch("[^\n]+") do table.insert(o, { l = x, p = ml.prefix, s = ml.suffix, c = ml.custom, d = ml.desecrated, f = ml.fractured, k = ml.crafted, r = ml.rune }) end end end return o end
 	if not req.xml:find("<PathOfBuilding2?[ >]") then return { ok = false, err = "xml" } end
+	kept = nil   -- l'import remplace l'arbre et les réglages : le calcul suivant repart de zéro
 	loadBuildFromXML(req.xml, "import")
 	if not build or not build.itemsTab then return { ok = false, err = "build" } end
 	local res = { ok = true, level = build.characterLevel, class = build.spec.curClassName, asc = build.spec.curAscendClassName, items = {}, skills = {}, passives = {} }
@@ -450,4 +470,6 @@ for line in io.lines() do
 	if not ok then res = { ok = false, err = tostring(res) } end
 	res.id = (json.decode(line) or {}).id
 	reply(res)
+	-- premier calcul envoyé : on rend la mémoire du chargement, puis on la rend plus tôt que le réglage d'origine de PoB (400)
+	if not swept and res.ok then swept = true; collectgarbage("setpause", 130); collectgarbage() end
 end
