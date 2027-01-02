@@ -9,7 +9,7 @@ const PB = require(path.join(BASE, 'pobbuild.js'));
 const TC = require(path.join(BASE, 'tradecheck.js'));
 const MR = require(path.join(BASE, 'marche.js'));
 const BF = require(path.join(BASE, 'buildfile.js'));
-const ECH = require(path.join(BASE, 'app', 'echange.js'));
+const ECH = require(path.join(BASE, 'app', 'echange.js')), AN = require(path.join(BASE, 'app', 'annonce.js'));
 const PL = require(path.join(BASE, 'bulle.js'));
 const OV_ROOT = global.OV_ROOT || require('path').join(require('electron').app.getPath('documents'), 'Overlay Deadeye');
 // ---- une seule instance : si un ancien overlay est figé, on le ferme ----
@@ -369,7 +369,7 @@ function tradeJsonToText(it) {
 }
 const iconCache = {}; let testRaw = false;   // essai : note une annonce brute
 async function evalCands(results, slot) {
-  const cands = (results || []).filter(Boolean).map(r => { const it = r.item, p = r.listing.price || {}; if (it.icon && it.rarity !== 'Unique' && !/Unique/.test(it.frameType || '')) iconCache[(it.baseType || '').toLowerCase()] = it.icon; return { text: tradeJsonToText(it), name: it.name || it.typeLine, base: it.baseType, rarity: it.rarity, icon: it.icon, price: p, ex: RE.enEx(p, prices), wide: r._w, whisper: r.listing.whisper, seller: r.listing.account && r.listing.account.name, sec: (r.listing.price || {}).type === '~b/o' || !!r.listing.fee }; });
+  const cands = (results || []).filter(Boolean).map(r => { const it = r.item, p = r.listing.price || {}; if (it.icon && it.rarity !== 'Unique' && !/Unique/.test(it.frameType || '')) iconCache[(it.baseType || '').toLowerCase()] = it.icon; return { text: tradeJsonToText(it), fiche: AN.lire(it), name: it.name || it.typeLine, base: it.baseType, rarity: it.rarity, icon: it.icon, price: p, ex: RE.enEx(p, prices), wide: r._w, whisper: r.listing.whisper, seller: r.listing.account && r.listing.account.name, sec: (r.listing.price || {}).type === '~b/o' || !!r.listing.fee }; });
   if (testRaw) { testRaw = false; const it = ((results || [])[0] || {}).item || {}; dbg('TEST annonce brute ' + JSON.stringify({ ...it, icon: undefined, extended: undefined }).slice(0, 3500)); dbg('TEST annonce lue ' + JSON.stringify((cands[0] || {}).text) + ' | portée ' + JSON.stringify(wornOf(slot))); }
   // chaque candidat passe dans Path of Building : vrai gain de dégâts et de survie
   const pct = (a, c) => c ? ((a || 0) / c - 1) * 100 : 0;
