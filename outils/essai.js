@@ -55,7 +55,11 @@ app.on('will-quit', () => { if (!fini) { erreurs.add('l\'overlay s\'est fermé t
 if (POB) fs.symlinkSync(path.resolve(POB), path.join(TMP, 'pob'), 'junction');
 
 // Le clavier global n'existe que sous Windows : les touches ne sont pas testées ici.
-const clavier = { uIOhook: { on() {}, start() {}, stop() {} }, UiohookKey: {} };
+// On joue seulement des appuis inventés, pour vérifier le choix des raccourcis.
+const ecoute = {}, copies = [];
+const TOUCHE = { Escape: 1, Ctrl: 29, C: 46, G: 34, D: 32, E: 18, F6: 64, F7: 65, F8: 66, Numpad2: 80, Numpad8: 72, AltRight: 3640, Alt: 56 };
+const clavier = { uIOhook: { on(n, f) { ecoute[n] = f; }, start() {}, stop() {}, keyTap(c) { copies.push(c); } }, UiohookKey: TOUCHE };
+const appuyer = async (n, ctrlKey = false) => { const e = { keycode: TOUCHE[n], ctrlKey, shiftKey: false, altKey: false }; ecoute.keydown(e); await pause(60); ecoute.keyup(e); await pause(400); };
 global.OV_ROOT = TMP; global.OV_BASE = LIVE;
 global.OV_REQUIRE = n => n === 'uiohook-napi' ? clavier : require(n);
 require(path.join(LIVE, 'core.js'));
@@ -142,6 +146,16 @@ app.whenReady().then(async () => {
   await parcourir(jeu, 'Jeu', '#tabs b:not([hidden])', `document.querySelector('.pane.on').innerText.trim().length > 20`);
   await js(jeu, `document.getElementById('setBtn').click()`);
   if (await attendre('les réglages', () => js(jeu, `document.getElementById('p-set').classList.contains('on')`))) vus.push('Réglages');
+  // Raccourcis : une touche prise ou une lettre seule est refusée, Ctrl+G remplace la touche 2 et l'affichage suit.
+  const choisir = async (id, n, ctrl) => { await js(jeu, `document.querySelector('[data-kb=${id}]').click()`); await pause(200); await appuyer(n, ctrl); return js(jeu, `(document.querySelector('#kbSet .ko') || {}).textContent || document.querySelector('[data-kb=${id}]').textContent`); };
+  const copie = async (n, ctrl) => { copies.length = 0; await appuyer(n, ctrl); return copies.length; };
+  const essais = [/déjà/.test(await choisir('compare', 'Numpad8')), /Ctrl/.test(await choisir('compare', 'E')), /F1/.test(await choisir('move', 'Numpad2')), await copie('Numpad2') === 1,
+    await choisir('compare', 'G', true) === 'Ctrl+G', await copie('G', true) === 1, await copie('G') === 0, await copie('Numpad2') === 0, await js(jeu, `document.getElementById('keys').innerText.includes('Ctrl+G')`),
+    await choisir('compare', 'Escape') === 'Ctrl+G', await choisir('move', 'F7') === 'F7'];
+  await js(jeu, `document.querySelector('[data-kb="#reset"]').click()`); await pause(300);
+  essais.push(await js(jeu, `document.querySelector('[data-kb=compare]').textContent === '2 du pavé' && !document.getElementById('keys').innerText.includes('Ctrl')`), await copie('Numpad2') === 1);
+  if (essais.every(Boolean)) vus.push('raccourcis'); else erreurs.add('raccourcis : ' + JSON.stringify(essais));
+  if (process.env.ESSAI_IMAGE) { await js(jeu, `(() => { const d = document.getElementById('kbSet').parentElement; d.open = true; d.scrollIntoView(); document.querySelector('[data-kb=compare]').click(); })()`); await pause(600); fs.writeFileSync(process.env.ESSAI_IMAGE + '-touches.png', (await jeu.webContents.capturePage()).toPNG()); await appuyer('Escape'); }
   await js(jeu, `document.getElementById('done').click()`);
 
   // Mode appli : chaque page du menu.

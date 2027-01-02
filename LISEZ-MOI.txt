@@ -13,7 +13,7 @@ envoyée : Informations complémentaires > Exécuter quand même.
 AVANT DE JOUER
 - Mets le jeu en ANGLAIS : l'overlay lit les textes du jeu en anglais.
 - Mets le jeu en fenêtré sans bordure.
-- Il faut un pavé numérique, avec Verr. Num allumé.
+- Les touches d'origine sont sur le pavé numérique, avec Verr. Num allumé.
 
 PREMIER LANCEMENT
 - L'overlay cherche le jeu tout seul (Steam ou version autonome).
@@ -54,6 +54,8 @@ Alt maintenu sur un objet : verdict rapide
    Alt + * : suivre le craft de l'objet   Glisse la bulle par son titre pour la
    déplacer (F8 > Bulle Alt pour revenir près de la souris)
 F6 masquer   F8 réglages
+Pour changer une touche : F8 > Raccourcis clavier. Sans pavé numérique, prends
+F1 à F12, ou Ctrl et une lettre.
 
 LA FENETRE DE L'APPLI
 Tire-la par le haut pour la déplacer, par les bords pour changer sa taille.

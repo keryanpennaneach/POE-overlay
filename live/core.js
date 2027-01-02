@@ -32,16 +32,17 @@ const DEFAULT_LOGS = [
   'C:\\Program Files (x86)\\Grinding Gear Games\\Path of Exile 2\\logs\\Client.txt',
   'D:\\SteamLibrary\\steamapps\\common\\Path of Exile 2\\logs\\Client.txt',
 ];
+const TOUCHES = require(path.join(BASE, 'app', 'touches.js'));
 let cfg = {
   logPath: '', step: 0, x: null, y: null, w: 340, h: 380, opacity: 0.92,
-  keys: { toggle: 'F6', move: 'F8', tab: 'F9', pin: 'F10', pin2: 'Shift+F10' }, items: {}, gems: {}, baseAttr: null, done: {},
+  keys: { ...TOUCHES.DEF }, items: {}, gems: {}, baseAttr: null, done: {},
 };
 // réglages abîmés (coupure de courant, disque plein) : on reprend la copie du dernier lancement réussi, au lieu de repartir de zéro et d'écraser le stuff
 const CFGB = path.join(path.dirname(CFG), 'config.copie.json'); let cfgFrom = '';
 for (const f of [CFG, CFGB]) try {
   const c = JSON.parse(fs.readFileSync(f, 'utf8')), obj = x => !!x && typeof x === 'object' && !Array.isArray(x); if (!obj(c)) throw 0;
   for (const k of ['keys', 'items', 'gems', 'done', 'setup', 'maps', 'chars', 'deaths', 'icons', 'hist', 'charBuild']) if (k in c && !obj(c[k])) delete c[k];
-  cfg = { ...cfg, ...c, keys: { ...cfg.keys, ...c.keys } }; cfgFrom = f;
+  cfg = { ...cfg, ...c, keys: TOUCHES.clean(c.keys) }; cfgFrom = f;
   if (f === CFG) try { fs.copyFileSync(CFG, CFGB); } catch (e) {} break;
 } catch (e) { if (f === CFG && !cfgFrom && fs.existsSync(CFG)) try { fs.copyFileSync(CFG, path.join(path.dirname(CFG), 'config.abime.json')); } catch (err) {} }
 let savedCfg = '';
@@ -587,7 +588,7 @@ function curPrices() { if (!prices.ok) return null; const o = {}; for (const n o
 let craftCur = null, craftCurAt = 0;
 function getCraftCur() { if (!prices.ok) return null; if (craftCurAt === prices.at && craftCur) return craftCur; const o = {}; for (const [k, v] of Object.entries(prices.byName)) if (/orb|essence|omen|scrap|whetstone|etcher|alloy|jawbone|collarbone| rib$| iron$| hide$| gold$|sanguar|bloodvial|verisium|catalyst|infuser|rune|soul core|idol|hinekora|prism$|mirror of|shard$|scroll of/.test(k)) o[k] = v * prices.exalted; craftCur = o; craftCurAt = prices.at; return o; }
 let sigA = '', sigB = '', sigAt = 0, sends = 0;
-function send(quiet) { if (!logDone) return; const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: weapOf(cfg.curChar), gstep: (cfg.gStep || {})[weapKey(cfg.curChar)] || null, craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, items: cfg.items, squire: cfg.squire || {}, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null };
+function send(quiet) { if (!logDone) return; const P = { ...state, peekFix: !!cfg.peekFix, cmpMoved: !!cfg.cmpAt, weap: weapOf(cfg.curChar), gstep: (cfg.gStep || {})[weapKey(cfg.curChar)] || null, craftCur: getCraftCur(), priceInfo: priceInfo(), sync: state.sync, league: LEAGUE(), wref: wrefs(), hid: Object.keys(HID()), syncLv: (cfg.syncLv || {})[cfg.curChar] || 0, syncUndo: !!(cfg.syncOld && cfg.syncOld.who === cfg.curChar), appMode, appMax: !!(appMode && appWin && !appWin.isDestroyed() && appWin.isMaximized()), alpha: cfg.alpha, zoom: cfg.zoom || 1, step: cfg.step, moveMode, logPath: cfg.logPath, keys: cfg.keys, keyAsk, items: cfg.items, squire: cfg.squire || {}, alloc: state.alloc, speakers: state.speakers, deaths: cfg.deaths || {}, tsearch: state.tsearch, diag: state.diag, stage: cfg.stage || 'camp', icons: cfg.icons || {}, trade: state.trade, itemVal: state.itemVal, cur: curPrices(), maps: Object.values(cfg.maps || {}).sort((a, b) => b.start - a.start).slice(0, 60).map(({ seen, ...r }) => r), curMap: curMap && cfg.maps && cfg.maps[curMap] ? cfg.maps[curMap].start : 0, exPerDiv: prices.exalted, gems: cfg.gems, setup: cfg.setup || {}, lastSkill: cfg.lastSkill, baseAttr: cfg.baseAttr, lastItem, altDown, wide, done: cfg.done || {}, pricesAt: prices.at, pricesOk: prices.ok , build: (cfg.charBuild || {})[cfg.curChar] ?? null, curChar: cfg.curChar || null, chars: appMode ? charList() : null, newChar: state.newChar || null };
   const B = JSON.stringify(P), A = JSON.stringify({ ...P, maps: P.maps.map(({ last, ...r }) => r), chars: P.chars && P.chars.map(({ last, ms, actMs, ...r }) => r) });
   if (quiet === 'log' && A === sigA && (B === sigB || Date.now() - sigAt < 10000)) return; sigA = A; sigB = B; sigAt = Date.now(); sends++;
   if (win && !win.isDestroyed()) win.webContents.send('state', P); if (peek && !peek.isDestroyed()) peek.webContents.send('state', { ...P, chars: null, isPeek: true }); }
@@ -1280,46 +1281,70 @@ function askCopy(mods) {
 let altDown = false, ctrlDown = false, priceOnly = 0, numMode = null;
 function interactive() { return moveMode || altDown || appMode; }
 function applyMouse() { if (!gameWin || appMode) return; gameWin.setIgnoreMouseEvents(!interactive(), { forward: true }); }
+// choix d'une touche dans les réglages : la prochaine touche appuyée est retenue, et aucun raccourci ne part pendant ce temps
+let keyAsk = null, keyAskT = null, keyUp = null;
+// la touche choisie ne sert qu'une fois relâchée (ou après 2 s, si Windows n'a pas dit qu'elle l'était)
+function keyFree(code) { keyUp = code; setTimeout(() => { if (keyUp === code) { keyUp = null; registerKeys(fgLvl() < 2); } }, 2000); }
+function keyEnd(ask) { clearTimeout(keyAskT); keyAsk = ask || null; if (!keyUp) registerKeys(fgLvl() < 2); send(); }
+function keyTake(name, e, code) {
+  const id = keyAsk.id;
+  if (name === 'Escape') return keyEnd();
+  let r = { key: '' }; if (!/^(Backspace|Delete)$/.test(name || '') || TOUCHES.FIXE.includes(id)) r = TOUCHES.check(id, name, e.ctrlKey, e.shiftKey, cfg.keys);
+  if (r.err) { keyFree(code); return keyEnd({ id, err: r.err }); }
+  cfg.keys = { ...cfg.keys, [id]: r.key }; for (const a in fkeyFallback) delete fkeyFallback[a];
+  dbg('raccourci choisi : ' + id + ' = ' + (r.key || 'aucun')); save(); keyFree(code); keyEnd();
+}
+ipcMain.on('key-ask', (e, id) => {
+  if (id === '#reset') { cfg.keys = { ...TOUCHES.DEF }; for (const a in fkeyFallback) delete fkeyFallback[a]; save(); keyUp = null; return keyEnd(); }
+  if (!(id in TOUCHES.DEF)) return;
+  clearTimeout(keyAskT); keyUp = null; keyAsk = { id, wait: true }; globalShortcut.unregisterAll(); send();
+  keyAskT = setTimeout(() => keyEnd({ id, err: 'Aucune touche reçue.' }), 10000);
+});
 function setupAlt() {
   try {
     const { uIOhook, UiohookKey } = (global.OV_REQUIRE || require)('uiohook-napi');
     const isAlt = e => e.keycode === UiohookKey.Alt || e.keycode === UiohookKey.AltRight;
     const isCtrl = e => e.keycode === UiohookKey.Ctrl || e.keycode === UiohookKey.CtrlRight;
+    const NAME = {}; for (const n in UiohookKey) NAME[UiohookKey[n]] = NAME[UiohookKey[n]] || n;
+    let altGr = false;   // AltGr envoie aussi Ctrl : écrire @ ou € ne doit rien déclencher
     const downAt = {};   // touche gardée enfoncée : Windows la répète, une seule copie suffit
     uIOhook.on('keydown', e => {
       const rep = Date.now() - (downAt[e.keycode] || 0) < 1100; downAt[e.keycode] = Date.now();
+      if (keyAsk && keyAsk.wait) { if (!isAlt(e) && !isCtrl(e) && !/^(Shift|Meta)/.test(NAME[e.keycode] || '')) keyTake(NAME[e.keycode], e, e.keycode); return; }
+      if (e.keycode === UiohookKey.AltRight) altGr = true;
       if (isAlt(e) && !altDown) { altDown = true; applyMouse(); send(); altOther = false; clearTimeout(peekTimer);
         peekTimer = setTimeout(() => { if (!altDown || altOther || !poeFront() || fgName == null && appMode && win && win.isFocused()) return; clipBefore = takeClip(); numMode = { kind: 'peek', at: Date.now() }; lastClip = ''; if (/^Item Class: /m.test(clipBefore || '')) try { clipboard.clear(); } catch (err) {} try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} for (const ms of [30, 50, 70]) setTimeout(clipSoon, ms); setTimeout(pollClip, 90); setTimeout(pollClip, 220); heldT = setTimeout(() => { if (numMode && numMode.kind === 'peek') { numMode = null; try { if (clipBefore && !clipboard.readText()) { clipboard.writeText(clipBefore); lastClip = clipBefore; } } catch (err) {} clipBefore = null; } }, 700); }, 160); }
       else if (altDown && !isAlt(e)) altOther = true;
       if (isCtrl(e)) ctrlDown = true;
-      // Pavé numérique (Verr. Num activé) : 1 équiper · 2 comparer · 3 prix · 4 équiper anneau 2 · 5 onglet · 6 masquer · 7 récompense de la zone faite · 8 onglet Stuff · 9 réglages
-      { const fk = Object.keys(UiohookKey).find(n => /^F\d+$/.test(n) && UiohookKey[n] === e.keycode); if (fk) { const acc = (e.shiftKey ? 'Shift+' : '') + fk; if (fkeyFallback[acc] && (acc === cfg.keys.toggle || hotOk())) { fkeyFallback[acc](); return; } } }
+      // Les touches et leurs actions sont dans app/touches.js. Le pavé demande Verr. Num.
+      { const fk = NAME[e.keycode]; if (/^F\d+$/.test(fk || '')) { const acc = (e.ctrlKey ? 'Ctrl+' : '') + (e.shiftKey ? 'Shift+' : '') + fk; if (fkeyFallback[acc] && (acc === cfg.keys.toggle || hotOk())) { fkeyFallback[acc](); return; } } }
       if (!hotOk()) return;   // pas dans Path of Exile : seul F6 marche
       if (appMode && win && win.isFocused()) return;
-      const NUM = { [UiohookKey.Numpad1]: 'equip', [UiohookKey.Numpad2]: 'compare', [UiohookKey.Numpad3]: 'price', [UiohookKey.Numpad4]: 'equip2' };
-      if (rep && (NUM[e.keycode] || e.keycode === UiohookKey.NumpadMultiply || e.keycode === UiohookKey.D)) return;
+      const act = TOUCHES.find(cfg.keys, NAME[e.keycode], (ctrlDown || e.ctrlKey) && !altGr, e.shiftKey);
+      if (!act || rep && /^(equip|compare|price|craft)/.test(act)) return;
       // bulle Alt affichée : 3 = prix chez les vendeurs, 4 = le marché s'ouvre quand Alt est relâché
-      if (altDown && peekMode === 'peek' && peek && peek.isVisible() && lastItem && lastItem.peek && (e.keycode === UiohookKey.Numpad3 || e.keycode === UiohookKey.Numpad4)) {
-        if (e.keycode === UiohookKey.Numpad3) { if (!lastItem.trade || !/^(wait|trade|exch)$/.test(lastItem.trade.kind)) { dbg('touche bulle : prix'); tradeFor(lastItem); } }
+      if (altDown && peekMode === 'peek' && peek && peek.isVisible() && lastItem && lastItem.peek && (act === 'price' || act === 'equip2')) {
+        if (act === 'price') { if (!lastItem.trade || !/^(wait|trade|exch)$/.test(lastItem.trade.kind)) { dbg('touche bulle : prix'); tradeFor(lastItem); } }
         else if (!openOnUp) { dbg('touche bulle : marché'); openOnUp = true; lastItem = { ...lastItem, mkt: true }; send(); }
         return;
       }
-      if (NUM[e.keycode]) { dbg('touche ' + NUM[e.keycode]); numMode = { kind: NUM[e.keycode], at: Date.now() }; askCopy([UiohookKey.Ctrl]); }
-      else if (e.keycode === UiohookKey.NumpadMultiply && altDown && peekMode === 'peek' && peek && peek.isVisible() && lastItem && lastItem.peek) { dbg('touche bulle : craft'); craftGo(); }
-      else if (e.keycode === UiohookKey.NumpadMultiply) { dbg('touche craft'); const held = altDown; numMode = { kind: 'craft', at: Date.now() }; askCopy(held ? [UiohookKey.Ctrl] : [UiohookKey.Ctrl, UiohookKey.Alt]); }
-      else if (e.keycode === UiohookKey.Numpad5) { if (win) win.webContents.send('tab'); }
-      else if (e.keycode === UiohookKey.Numpad6) toggleWin();
-      else if (e.keycode === UiohookKey.Numpad7) { if (win) win.webContents.send('show-tab', '#markzone'); }
-      else if (e.keycode === UiohookKey.Numpad8) { if (win) { reveal(); win.webContents.send('show-tab', 'stuff'); } }
-      else if (e.keycode === UiohookKey.Numpad9) setMove(!moveMode);
-      else if (e.keycode === UiohookKey.Numpad0) setAppMode(!appMode);
-      if (e.keycode === UiohookKey.D && (ctrlDown || e.ctrlKey)) {
-        // Ctrl+D : on demande au jeu de copier l'objet survolé (Ctrl+C), puis on affiche son prix
+      if (/^(equip2?|compare|price)$/.test(act)) { dbg('touche ' + act); numMode = { kind: act, at: Date.now() }; askCopy([UiohookKey.Ctrl]); }
+      else if (act === 'craft' && altDown && peekMode === 'peek' && peek && peek.isVisible() && lastItem && lastItem.peek) { dbg('touche bulle : craft'); craftGo(); }
+      else if (act === 'craft') { dbg('touche craft'); const held = altDown; numMode = { kind: 'craft', at: Date.now() }; askCopy(held ? [UiohookKey.Ctrl] : [UiohookKey.Ctrl, UiohookKey.Alt]); }
+      else if (act === 'next') { if (win) win.webContents.send('tab'); }
+      else if (act === 'hide') toggleWin();
+      else if (act === 'done') { if (win) win.webContents.send('show-tab', '#markzone'); }
+      else if (act === 'stuff') { if (win) { reveal(); win.webContents.send('show-tab', 'stuff'); } }
+      else if (act === 'set') setMove(!moveMode);
+      else if (act === 'app') setAppMode(!appMode);
+      else if (act === 'price2') {
+        // on demande au jeu de copier l'objet survolé (Ctrl+C), puis on affiche son prix
         priceOnly = Date.now(); askCopy([UiohookKey.Ctrl]);
       }
     });
     uIOhook.on('keyup', e => {
-      delete downAt[e.keycode];
+      delete downAt[e.keycode]; if (e.keycode === UiohookKey.AltRight) altGr = false;
+      if (keyUp === e.keycode) { keyUp = null; registerKeys(fgLvl() < 2); }
       if (isAlt(e) && altDown) { altDown = false; applyMouse(); send(); clearTimeout(peekTimer); if (openOnUp) { openOnUp = false; const it = lastItem; lastItem = { ...lastItem, mkt: false }; if (it) setTimeout(() => openMarket(it), 80); }
         // un prix demandé reste affiché quelques secondes après avoir relâché Alt
         if (peekMode === 'peek') { dragEnd(); const T = lastItem && lastItem.peek && !lastItem.craft && lastItem.trade; if (T) { const t0 = Date.now(), chk = () => { if (altDown || peekMode !== 'peek') return; const k = lastItem && lastItem.trade && lastItem.trade.kind; if (k === 'wait' && Date.now() - t0 < 15000) return setTimeout(chk, 400); peekHideT = setTimeout(() => { if (!altDown && peekMode === 'peek') peekHide(); }, 5000); }; chk(); } else peekHide(true); } }
@@ -1366,19 +1391,20 @@ function fgWatch() {
     const cp = fgProc = require('child_process').spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { windowsHide: true });
     cp.on('error', e => { fgName = null; dbg('fenêtre active indisponible : ' + e.message); });
     let buf = '';
-    cp.stdout.on('data', d => { fgMiss = 0; buf += d.toString(); let i; while ((i = buf.indexOf('\n')) >= 0) { const n = buf.slice(0, i).trim(); buf = buf.slice(i + 1); const lvl = () => poeFront() ? 2 : hotOk() ? 1 : 0, was = lvl(); fgName = n; const now = lvl(); if (was !== now) registerKeys(now < 2); } });
+    cp.stdout.on('data', d => { fgMiss = 0; buf += d.toString(); let i; while ((i = buf.indexOf('\n')) >= 0) { const n = buf.slice(0, i).trim(); buf = buf.slice(i + 1); const was = fgLvl(); fgName = n; const now = fgLvl(); if (was !== now) registerKeys(now < 2); } });
     cp.on('exit', () => { fgName = null; if (!closing) setTimeout(fgWatch, Math.min(300000, 5000 * 2 ** fgMiss++)); });
     dbg('surveillance de la fenêtre active lancée');
   } catch (e) { dbg('fenêtre active indisponible : ' + e.message); }
 }
 const poeFront = () => fgName == null || /pathofexile/i.test(fgName);       // inconnu = on laisse marcher
 const hotOk = () => poeFront() || /overlay deadeye|electron/i.test(fgName || '');
+const fgLvl = () => poeFront() ? 2 : hotOk() ? 1 : 0;
 function registerKeys(onlyToggle) {
-  globalShortcut.unregisterAll();
+  globalShortcut.unregisterAll(); if (keyAsk && keyAsk.wait || keyUp) return;
   const k = cfg.keys;
   // après un redémarrage auto, l'ancienne instance peut encore tenir la touche : on réessaie
   // si Windows refuse la touche (déjà prise), on l'écoute quand même via le hook clavier
-  const reg = (acc, fn) => { let ok = false; try { ok = globalShortcut.register(acc, fn); } catch (e) {} if (!ok) fkeyFallback[acc] = fn; else delete fkeyFallback[acc]; dbg('raccourci ' + acc + (ok ? ' ok' : ' → hook clavier')); };
+  const reg = (acc, fn) => { if (!acc) return; let ok = false; try { ok = globalShortcut.register(acc, fn); } catch (e) {} if (!ok) fkeyFallback[acc] = fn; else delete fkeyFallback[acc]; dbg('raccourci ' + acc + (ok ? ' ok' : ' → hook clavier')); };
   reg(k.toggle, toggleWin);
   if (hotOk()) reg(k.move, () => setMove(!moveMode));   // dans le jeu et dans l'overlay
   if (onlyToggle) return;   // ailleurs : seul F6 (masquer / afficher) reste actif

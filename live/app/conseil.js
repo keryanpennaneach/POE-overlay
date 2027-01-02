@@ -29,7 +29,7 @@
   function value(c) {   // en exalts ; le prix du marché passe devant l'estimation
     if (c.mk != null) return { ex: c.mk, mk: 1 }; const p = c.price; return p && p.kind === 'ok' ? { ex: p.ex * (p.stack > 1 ? p.stack : 1), one: p.ex } : null;
   }
-  const unknown = c => c.tried === 'wait' ? 'recherche du prix en cours' : c.tried === 'none' ? 'aucune annonce semblable au marché' : c.price === null || c.price === undefined ? 'les prix ne sont pas encore chargés' : 'prix inconnu, appuie sur 3';
+  const unknown = c => c.tried === 'wait' ? 'recherche du prix en cours' : c.tried === 'none' ? 'aucune annonce semblable au marché' : c.price === null || c.price === undefined ? 'les prix ne sont pas encore chargés' : 'prix inconnu, appuie sur ' + window.TOUCHES.now('price');
   function sell(c, v) { return A('vendre', 'À vendre', `${v.mk ? 'Le marché en demande' : 'Il vaut environ'} ${ex(v.ex)} ex.`); }
 
   function gear(c) {
