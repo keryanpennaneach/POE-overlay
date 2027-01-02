@@ -111,6 +111,7 @@ app.whenReady().then(async () => {
 
   // La fenêtre cachée a d'anciennes données (sans ces bottes) : elle ne doit pas relancer les calculs à la place de celle du jeu.
   const calculs = () => fs.readFileSync(path.join(TMP, 'debug.txt'), 'utf8').split('calcul demandé').length - 1;
+  if (POB) for (let i = 0; i < 60 && !(P.pob && P.pob.ok); i++) await pause(1000);   // sur un PC lent, le moteur démarre tard et le même calcul est redemandé : on compte après
   await pause(6000);
   const avant = calculs();
   await pause(11000);
