@@ -99,7 +99,7 @@
     const g = avec ? window.ECH.gives(CUR.text) : {}, v = k => window.NOEUDS.isDead(base.N, k) ? 100 : P.after[k] + (g[k] || 0);
     return { ...base, FireResist: v('fire'), ColdResist: v('cold'), LightningResist: v('light') };
   }
-  const opt = s => { const sl = slotFor(s); return { ...(window.CP_OPT ? window.CP_OPT(s, sl) : { lv: s.charLevel || 1 }), res: resFor(s, true), want: CUR.want, manual: !CUR.auto, limit: CUR.limit, ...(M => M.b ? { cap: M.left || 0, total: M.total || 0 } : {})(money(s)) }; };
+  const opt = s => { const sl = slotFor(s); return { ...(window.CP_OPT ? window.CP_OPT(s, sl) : { lv: s.charLevel || 1 }), res: resFor(s, true), want: CUR.want, manual: !CUR.auto, limit: CUR.limit, first: CUR.first || '', ...(M => M.b ? { cap: M.left || 0, total: M.total || 0 } : {})(money(s)) }; };
   const srcTxt = () => !CUR.auto ? 'Stats choisies par toi.' : CUR.guide ? 'Stats conseillées par ton guide.' : 'Ton guide ne dit rien pour cette pièce : stats proposées d\'après la note des objets.';
 
   function readItem(text) {
@@ -127,7 +127,7 @@
     const got = new Set(rows.filter(r => r.ok).map(r => r.k)), W = Object.entries(CUR.want).map(([k, t]) => ({ k, t, s: k[0], o: I.by[k[0] + k.slice(2)], got: got.has(k) })).filter(w => w.o);
     const miss = W.filter(w => !w.got), way = R && (R.paths.find(p => p.id === CUR.way) || (R.no ? null : R.paths.find(p => p.rec))) || null, t0 = way && way.show[0]; let next, stop = 1;
     const F = R && R.base ? window.CRAFTP.finish(CUR.text, R, opt(s)) : { out: [], opt: [] }, wear = R && (R.wear || (W.length && !miss.length)), fin = wear ? F.out.find(x => !x.over) : null;
-    const endTxt = F.opt.length ? 'Ton objet est fini, porte-le. Des étapes risquées restent possibles, voir le plan complet.' : 'Ton objet est fini, porte-le.';
+    const endTxt = F.opt.length ? 'Ton objet est fini, porte-le. Le reste est facultatif et risqué, comme la corruption.' : 'Ton objet est fini, porte-le.';
     if (M.wait) next = `Le prix de ${M.c} n'est pas encore chargé : je ne peux pas vérifier ton budget. Actualise les prix, ou choisis Exalted.`;
     else if ((it.corrupted || it.locked) && F.out.length && !F.out[0].over) next = { c: F.out[0].c, o: '', why: F.out[0].why + (F.out[0].fx ? ` (${F.out[0].fx})` : ''), keep: '', fin: 1 };
     else if (it.corrupted || it.locked) next = `Objet ${it.corrupted ? 'corrompu' : it.locked} : le craft normal est terminé.` + (F.opt.length ? ' Il reste des étapes risquées, voir le plan complet.' : '');
@@ -163,32 +163,44 @@
       ${V.miss.length ? `<div class="clm"><h4>Stats à viser</h4><ul>${V.miss.map(w => `<li><i>${w.s}</i>${esc(w.o.fr)}</li>`).join('')}</ul></div><p class="cnote">${srcTxt()} À changer dans la page Craft.</p>` : ''}${valLine(s)}${nextHtml(V.next)}${V.M.left != null ? `<p class="cnote">Budget : reste ${esc(V.M.f(V.M.left))}.</p>` : ''}${KEY}</div>`;
   }
   // stats à viser, modifiables sur place
+  // CUR.edit : stats changées mais pas encore appliquées { want, first } ; rien ne se recalcule avant « Actualiser »
+  const draft = () => CUR.edit || { want: CUR.want, first: CUR.first || '' };
+  const STALE = '<p class="cstale">Tu as changé les stats visées : clique sur « Actualiser » pour recalculer.</p>';
   function aims(V) {
+    const D = draft(), on = !!CUR.edit, lines = (V.R && V.R.lines) || [], W = Object.entries(D.want).map(([k, t]) => ({ k, t, s: k[0], o: V.I.by[k[0] + k.slice(2)], got: lines.some(l => l.o && l.m && l.s + '|' + l.o.g === k && l.m.tier <= t) })).filter(w => w.o);
     const label = (s, o) => { const d = V.I.G.filter(x => x.s === s && x.fr === o.fr).length > 1; return o.fr + (d ? ` · ${o.L[0].x.replace(/\([^)]*\)|\d+(?:\.\d+)?/g, '#')}` : ''); };
-    const groups = (s, keep) => V.I.G.filter(o => o.s === s && (s + '|' + o.g === keep || CUR.want[s + '|' + o.g] == null)).sort((a, c) => c.w - a.w || a.fr.localeCompare(c.fr));
-    const side = s => { const L = V.W.filter(w => w.s === s);
+    const groups = (s, keep) => V.I.G.filter(o => o.s === s && (s + '|' + o.g === keep || D.want[s + '|' + o.g] == null)).sort((a, c) => c.w - a.w || a.fr.localeCompare(c.fr));
+    const side = s => { const L = W.filter(w => w.s === s);
       return `<div class="aimside"><h4>${s === 'P' ? 'Préfixes' : 'Suffixes'}</h4>${L.map(w => `<div class="aim${w.got ? ' got' : ''}"><select data-tg="${esc(w.k)}" title="Changer de stat">${groups(s, w.k).map(o => `<option value="${esc(s + '|' + o.g)}" ${o === w.o ? 'selected' : ''}>${esc(label(s, o))}</option>`).join('')}</select><select data-tt="${esc(w.k)}" title="Tier minimum accepté">${w.o.L.map(m => `<option value="${m.tier}" ${m.tier === w.t ? 'selected' : ''}>T${m.tier} ou mieux${range(m.x) ? ` · ${esc(range(m.x))}` : ''}</option>`).join('')}</select><button data-tdel="${esc(w.k)}" title="Ne plus viser cette stat">✕</button></div>`).join('')}
         ${L.length < 3 ? `<select class="aimadd" data-tadd="${s}"><option value="">Ajouter un ${s === 'P' ? 'préfixe' : 'suffixe'}</option>${groups(s).map(o => `<option value="${esc(s + '|' + o.g)}">${esc(label(s, o))}</option>`).join('')}</select>` : ''}</div>`; };
-    return `<details class="aims" ${isOpen('aims') ? 'open' : ''}><summary><h3>Stats à viser</h3><span>${V.W.map(w => `<em class="${w.got ? 'got' : ''}">${esc(w.o.fr)}</em>`).join('') || 'aucune'}</span></summary><p class="cnote">${srcTxt()} Change ce que tu veux, le reste se recalcule.</p>${side('P')}${side('S')}${CUR.auto ? '' : '<button class="creset" data-creset="1">Reprendre les stats conseillées</button>'}</details>`;
+    return `<details class="aims" ${isOpen('aims') ? 'open' : ''}><summary><h3>Stats à viser</h3><span>${W.map(w => `<em class="${w.got ? 'got' : ''}">${esc(w.o.fr)}</em>`).join('') || 'aucune'}</span></summary><p class="cnote">${srcTxt()} Change ce que tu veux, puis clique sur « Actualiser ».</p><label class="cfirst">Commencer par <select data-tfirst="1">${[['', `Automatique${!on && !D.first && V.R && V.R.key ? ` (${V.R.key === 'P' ? 'préfixes' : 'suffixes'})` : ''}`], ['P', 'Les préfixes'], ['S', 'Les suffixes']].map(([v, t]) => `<option value="${v}" ${v === D.first ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${side('P')}${side('S')}${on ? `<div class="capply"><button class="cgo" data-capply="1">Actualiser</button><button class="cund" data-cundo="1">Annuler mes changements</button></div>` : ''}${CUR.auto ? '' : '<button class="creset" data-creset="1">Reprendre les stats conseillées</button>'}</details>`;
   }
   const isOpen = c => { const e = document.querySelector('.craftv2 details.' + c); return !!(e && e.open); };
   // la seule chose à faire maintenant, avec ce que la dernière currency a donné
   function nowCard(V) {
-    const n = V.next, L = CUR.last, use = x => { const r = V.rows.find(r => r.txt === x); return r && (r.ok || r.use) ? 'utile' : 'inutile'; };
+    const n = V.next, L = CUR.last, use = x => { const r = V.rows.find(r => r.txt === x); return r && (r.ok || r.use) ? 'utile' : 'inutile'; }, old = CUR.edit ? STALE : '';
     const got = L && (L.plus.length || L.minus.length) ? `<p class="clast"><b>Vient de changer</b>${L.plus.map(x => `<span class="${use(x) === 'utile' ? 'ok' : 'ko'}">+ ${esc(x)} (${use(x)})</span>`).join('')}${L.minus.map(x => `<span class="gone">− ${esc(x)}</span>`).join('')}</p>` : '';
-    if (typeof n === 'string') return `<section class="cnow end">${got}<h3>À faire maintenant</h3><p class="cend">${esc(n)}</p></section>`;
+    if (typeof n === 'string') return `<section class="cnow end">${old}${got}<h3>À faire maintenant</h3><p class="cend">${esc(n)}</p></section>`;
     const p = V.way, pic = x => window.CURI && window.CURI.has(x) ? window.CURI.html(x) : '';
-    return `<section class="cnow">${got}<h3>À faire maintenant</h3><div class="cdo">${pic(n.c)}${n.o ? pic(n.o) : ''}<div><b class="nopic">${esc(n.c)}</b>${n.o ? `<small>avec <span class="nopic">${esc(n.o)}</span> actif dans ton inventaire</small>` : ''}</div></div>
+    return `<section class="cnow">${old}${got}<h3>À faire maintenant</h3><div class="cdo">${pic(n.c)}${n.o ? pic(n.o) : ''}<div><b class="nopic">${esc(n.c)}</b>${n.o ? `<small>avec <span class="nopic">${esc(n.o)}</span> actif dans ton inventaire</small>` : ''}</div></div>
       <p class="cwhy">${esc(n.why[0].toUpperCase() + n.why.slice(1))}.</p>${costLine(n, V.M)}${n.fin ? '' : `<p class="cstop"><b>Quand arrêter</b>${esc(n.keep)}</p>`}<p class="cthen">Puis survole l'objet et appuie sur <kbd>*</kbd> : l'étape suivante dépend de ce qui tombe.</p></section>`;
   }
-  const finHtml = V => { const li = x => `<li><b>${esc(x.c)}</b>${x.omen ? `<u>+ ${esc(x.omen)}</u>` : ''}${x.over ? '<em>hors budget</em>' : ''}<p>${esc(x.why)}${x.fx ? ` (${esc(x.fx)})` : ''}</p></li>`; return `${V.F.out.length ? `<div class="cfin"><h4>Une fois les lignes finies</h4><ol>${V.F.out.map(li).join('')}</ol></div>` : ''}${V.F.opt.length ? `<div class="cfin"><h4>En option, à tes risques</h4><ul>${V.F.opt.map(li).join('')}</ul></div>` : ''}`; };
+  const finHtml = V => { const li = x => `<li><b>${esc(x.c)}</b>${x.omen ? `<u>+ ${esc(x.omen)}</u>` : ''}${x.over ? '<em>hors budget</em>' : ''}<p>${esc(x.why)}${x.fx ? ` (${esc(x.fx)})` : ''}</p></li>`; return `${V.F.out.length ? `<div class="cfin"><h4>Une fois les lignes finies</h4><ol>${V.F.out.map(li).join('')}</ol></div>` : ''}${(Z => Z.length ? `<div class="cfin"><h4>En option, à tes risques</h4><ul>${Z.map(li).join('')}</ul></div>` : '')(V.F.opt.filter(x => !x.last))}`; };
+  // la corruption : dernière étape, facultative, jamais dans « À faire maintenant »
+  function corrHtml(V) {
+    const x = V.F.opt.find(x => x.last); if (!x) return ''; const done = V.wear && !V.fin && !V.miss.length, pic = window.CURI && window.CURI.has(x.c) ? window.CURI.html(x.c) : '';
+    return `<details class="ccorr" ${done || isOpen('ccorr') ? 'open' : ''}><summary><h3>Dernière étape, facultative : corrompre</h3></summary><p class="cwarn"><b>Attention, c'est sans retour.</b> Le résultat est au hasard et l'objet ne peut presque plus être modifié ensuite.</p>
+      <div class="cdo">${pic}<div><b class="nopic">${esc(x.c)}</b><small>${x.est ? 'prix estimé, ' : ''}environ ${esc(V.M.f(x.cost))}${x.over ? ', hors budget' : ''}. Pas compté dans le coût des chemins.</small></div></div>
+      <p>Une de ces choses arrive, sans que tu choisisses :</p><ul>${x.outs.map(t => `<li>${esc(t[0].toUpperCase() + t.slice(1))}.</li>`).join('')}</ul>
+      <p class="cnote">${done ? 'Ton objet est prêt : tu peux le porter tel quel.' : 'Pas maintenant : finis d\'abord les lignes, la qualité et les sockets.'} Ne corromps que si tu as une pièce de rechange ou si tu acceptes de perdre celle-ci.</p></details>`;
+  }
   function render(s) {
     if (!window.CRAFTP || !current(s)) return `<div class="craft craftv2 vide"><section class="clivebox"><h3>Craft en cours</h3><p class="cvide">Choisis l'objet à crafter dans le jeu : survole-le et appuie sur <kbd>*</kbd> (pavé numérique), ou maintiens <kbd>Alt</kbd> dessus et clique sur « Craft en cours ».</p><p class="cnote">Il arrive ici avec les stats conseillées par ton guide et les façons de le crafter.</p></section></div>`;
     const V = view(s);
     const card = `<b class="cname ${{ Magic: 'magic', Rare: 'rare' }[V.it.rar] || ''}">${esc(nameOf(CUR.text))}</b><small class="cinfo">Niveau d'objet ${CUR.ilvl}</small><ul>${V.rows.map(mrow).join('') || '<li><i></i><span>Aucune ligne pour l\'instant</span><b></b></li>'}</ul>`;
     return `<div class="craft craftv2"><section class="clivebox"><div class="ctop"><h3>Craft en cours</h3><button class="creset" data-cend="1">Retirer cet objet</button></div>${budBar(V)}
         ${window.CRAFTB.html(s, V.show, card, '', V.R && V.R.base)}${chips(V)}${valLine(s)}</section>
-      <div class="cright">${nowCard(V)}${V.it.corrupted || V.it.locked ? '' : aims(V)}<details class="cways" ${isOpen('cways') ? 'open' : ''}><summary><h3>Plan complet et autres façons</h3></summary>${V.R ? window.CRAFTP.waysHtml(V.R, V.way, nowF(V)) : '<p class="cnote">Calcul impossible pour cet objet.</p>'}${finHtml(V)}</details></div></div>`;
+      <div class="cright">${nowCard(V)}${V.it.corrupted || V.it.locked ? '' : aims(V)}<details class="cways" ${isOpen('cways') ? 'open' : ''}><summary><h3>Plan complet et autres façons</h3></summary>${V.R ? window.CRAFTP.waysHtml(V.R, V.way, nowF(V)) : '<p class="cnote">Calcul impossible pour cet objet.</p>'}${finHtml(V)}</details>${corrHtml(V)}</div></div>`;
   }
   function setBud(e, s) {
     const b = B() && B().read(e); if (b && b.id === 'craft') { CUR.budget = b.b; CUR.budc = b.c; }
@@ -198,20 +210,23 @@
   }
   function onInput(e, redraw) {
     const d = e.target.dataset, v = e.target.value; if (!CUR) return; if (setBud(e, last)) return redraw();
-    const mid = k => { const o = window.CRAFTP.info(CUR.base, CUR.ilvl).by[k[0] + k.slice(2)]; return o && o.L.length ? o.L[Math.min(o.L.length - 1, Math.floor(o.L.length / 2))].tier : 1; }, W = { ...CUR.want };
-    if (d.tg) { const N = {}; for (const k in W) N[k === d.tg ? v : k] = k === d.tg ? mid(v) : W[k]; CUR.want = N; }
-    else if (d.tt) CUR.want = { ...W, [d.tt]: +v };
-    else if (d.tadd) { if (!v) return; CUR.want = { ...W, [v]: mid(v) }; }
+    const mid = k => { const o = window.CRAFTP.info(CUR.base, CUR.ilvl).by[k[0] + k.slice(2)]; return o && o.L.length ? o.L[Math.min(o.L.length - 1, Math.floor(o.L.length / 2))].tier : 1; }, D = draft(), W = { ...D.want }, put = (want, first = D.first) => { CUR.edit = { want, first }; };
+    if (d.tg) { const N = {}; for (const k in W) N[k === d.tg ? v : k] = k === d.tg ? mid(v) : W[k]; put(N); }
+    else if (d.tt) put({ ...W, [d.tt]: +v });
+    else if (d.tadd) { if (!v) return; put({ ...W, [v]: mid(v) }); }
+    else if (d.tfirst) put(W, v);
     else return;
-    CUR.auto = false; if (last) setLimit(last); save(); redraw();
+    save(); redraw();
   }
   function onClick(e, s, redraw) {
     if (!CUR) return false; const del = e.target.closest('[data-tdel]'), way = e.target.closest('[data-cway]');
     const tb = e.target.closest('[data-btab]'); if (tb) { window.CRAFTB.tab(tb.dataset.btab); redraw(); return true; }
 if (setBud(e, s)) { redraw(); return true; }
     if (way) { CUR.way = way.dataset.cway; save(); redraw(); return true; }
-    if (del) { const W = { ...CUR.want }; delete W[del.dataset.tdel]; CUR.want = W; CUR.auto = false; setLimit(s); }
-    else if (e.target.closest('[data-creset]')) { CUR.auto = true; fill(s); setLimit(s); }
+    if (del) { const D = draft(), W = { ...D.want }; delete W[del.dataset.tdel]; CUR.edit = { want: W, first: D.first }; }
+    else if (e.target.closest('[data-capply]')) { if (!CUR.edit) return false; const same = a => JSON.stringify(Object.entries(a).sort()); if (same(CUR.edit.want) !== same(CUR.want)) CUR.auto = false; CUR.want = CUR.edit.want; CUR.first = CUR.edit.first; CUR.edit = null; CUR.way = ''; setLimit(s); }
+    else if (e.target.closest('[data-cundo]')) CUR.edit = null;
+    else if (e.target.closest('[data-creset]')) { CUR.auto = true; CUR.edit = null; CUR.first = ''; fill(s); setLimit(s); }
     else if (e.target.closest('[data-cend]')) { ended = CUR.at; CUR = null; }
     else return false;
     save(); redraw(); return true;

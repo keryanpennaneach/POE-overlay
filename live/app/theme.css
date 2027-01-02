@@ -392,6 +392,13 @@ cu-n.px cu-i{width:1.35em;height:1.35em;margin:-.3em .15em -.3em 0;vertical-alig
 .wsets small{font-size:12px;flex:1 1 160px;min-width:0}
 .oslots p{margin:4px 0;font-size:13px;color:var(--t2)}.oslots b{color:inherit;font-weight:650}
 .rtree{font-size:13px;color:var(--t2);margin:12px 0 0}
+
+/* craft : bouton Actualiser, risque de chaque chemin, corruption en dernier */
+.cstale{margin:0 0 10px;padding:8px 12px;border-radius:10px;background:var(--gs);color:var(--g);font-size:13px}
+.craft .cfirst{display:flex;flex-direction:row;align-items:center;gap:10px;margin:10px 0 0;font-size:13px;color:var(--t2)}.craft .cfirst select{flex:1;min-width:0}
+.capply{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:14px 0 6px}.capply .cgo{border:0;border-radius:10px;padding:9px 20px;background:var(--g);color:#16120a;font:650 14px Inter,sans-serif;cursor:pointer}.capply .cund{border:0;background:none;color:var(--t2);font-size:13px;cursor:pointer;text-decoration:underline}
+.ways .cpath>button>.cfacts{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:12px}.cfacts u{text-decoration:none;color:var(--t2)}.cfacts u.ok{color:var(--ok)}.cfacts u.mid{color:var(--g)}.cfacts u.ko{color:#ff8d7e}.cfacts u.om{color:#c9b3ff}
+.ccorr{border-radius:14px;padding:12px 14px;border:1px solid rgba(255,110,90,.28);background:rgba(255,110,90,.05)}.ccorr>summary{cursor:pointer}.ccorr>summary h3{display:inline;margin:0}.ccorr p{margin:10px 0;font-size:13px;color:var(--t2)}.ccorr .cwarn{color:#ffb3a7}.ccorr .cwarn b{color:#ff8d7e}.ccorr ul{margin:0;padding-left:20px}.ccorr li{padding:3px 0;font-size:13px;color:var(--t2)}
 /* onglet Skill tree */
 .skt{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px;align-items:start}
 .sktw{position:relative;height:calc(100vh - 130px);min-height:420px;background:var(--s0);border:1px solid var(--hl);border-radius:18px;overflow:hidden}
