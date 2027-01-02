@@ -61,11 +61,6 @@ function runState(s, info) {
   if (hi < 0 && ROUTE[here] != null) { hi = -1; R.s.forEach((st, i) => { const r = ROUTE[norm(st[0])]; if (r != null && r <= ROUTE[here]) hi = i; }); hi = hi >= 0 ? hi + 0.5 : -1; }
   return { n, R, hi, zs };
 }
-function runRewardKeys(n, st) {
-  const act = ACTS.find(a => a.n === n), Z = [st[0], ...(st[4] || [])].map(norm), out = [];
-  if (act) act.zones.forEach(z => { if (Z.includes(norm(z.z))) (z.r || []).forEach((r, j) => out.push(rkey(act, z, j))); });
-  return out;
-}
 function iciCard(s, info) {
   const S = runState(s, info); if (!S || !info?.zone) return '';
   const { R, hi } = S, i = Math.floor(hi), st = Number.isInteger(hi) ? R.s[hi] : null, nx = R.s[Number.isInteger(hi) ? hi + 1 : Math.ceil(hi)];
@@ -171,7 +166,6 @@ document.addEventListener('click', e => {
 // ---- build actif : l'overlay charge les données du build du perso en cours ----
 // un build importé donne un stuff et un arbre qui dépendent du niveau (data.at)
 const buildData = (B, lv) => { const D = { ...B.data, ...(B.data.at ? B.data.at(lv) : {}) }; return { GEMS: D.gems, REC: D.rec, REC_G: D.recG, SWAPS: D.swaps, SWAPAT: D.swapat || null, GUIDE_TREE: D.tree, GEAR: D.gear }; };
-const guideSrc = () => ((window.BUILDS || {})[window.BUILD_CUR] || {}).src || 'aucun guide choisi';
 function applyBuild(id, lv) {
   const BS = window.BUILDS || {}, key = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', B = BS[key]; window.OV_LV = lv || 1;
   const tag = key + (B.data.at ? '|' + window.OV_LV : ''); if (window.__bId === tag) return; window.__bId = tag;
@@ -528,16 +522,6 @@ function searchList(s) {
     ...[...new Set([P.arme, P.off])].filter(c => c && c !== 'none').map(c => [F[c], '"' + w(c) + '"']), ...SEARCH.slice(1)];
 }
 function searchBox() { return '<div class="srch" title="Clic = copié, puis Ctrl+V dans la recherche du vendeur ou du coffre"><b>🔍 Recherche vendeur</b><div>' + searchList(S0).map(([n, q]) => `<button data-q="${esc(q)}">${esc(n)}</button>`).join('') + '</div></div>'; }
-function nodeCard(s) {
-  const N = s.pobNodes; if (!N) return '';
-  const f = x => `${x.dps > 0.05 ? `<b class="p">+${x.dps.toFixed(1)} % dégâts</b>` : ''}${x.ehp > 0.05 ? ` <b class="p">+${x.ehp.toFixed(1)} % survie</b>` : ''}`;
-  const g = (N.guide || [])[0], d = (N.dps || [])[0], e = (N.ehp || [])[0];
-  let h = '<div class="ncard"><small>PROCHAIN POINT DE PASSIF</small>';
-  if (g) h += `<div class="nr"><span>Guide :</span><b>${esc(g.name)}</b>${g.dist > 1 ? `<i>${g.dist} pts</i>` : ''} ${f(g)}</div>`;
-  if (d && (!g || d.id !== g.id)) h += `<div class="nr"><span>Max dégâts :</span><b>${esc(d.name)}</b><i>${d.dist} pt${d.dist > 1 ? 's' : ''}</i> ${f(d)}</div>`;
-  if (e && (!g || e.id !== g.id)) h += `<div class="nr"><span>Max survie :</span><b>${esc(e.name)}</b><i>${e.dist} pt${e.dist > 1 ? 's' : ''}</i> ${f(e)}</div>`;
-  return h + '</div>';
-}
 // prix du marché : la moins chère des annonces actuelles, la même que sur le site
 const mktNote = T => `${T.mk.ex ? `soit ${esc(T.mk.ex)} · ` : ''}${T.total >= 1e5 ? 'plus de 100 000' : nf(T.total)} annonce${T.total > 1 ? 's' : ''}${T.loose && !T.hadForge ? ' un peu moins proches' : ''} · ${new Date(T.at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
 const mktIso = T => T.mk.next ? `annonce isolée, la suivante à ${esc(T.mk.next)}` : '';
@@ -724,7 +708,7 @@ const planAt = { k: '', v: undefined };   // le plan de craft se calcule juste a
 function bubblePlan(s, li, slot, worn) {
   const k = [li.at, s.charLevel, s.build, (s.priceInfo || {}).at, worn || ''].join('|'); if (planAt.k === k) return planAt.v;
   planAt.k = k; planAt.v = undefined;
-  setTimeout(() => { if (planAt.k !== k) return; let r = null; try { r = window.CRAFTP ? window.CRAFTP.plan(li.text, cpOpt(s, slot, worn)) : null; } catch (e) { console.error('conseil craft', e); } planAt.v = r; if (S0 && S0.lastItem && S0.lastItem.at === li.at) renderPeek(S0); }, 40);
+  setTimeout(async () => { if (planAt.k !== k) return; let r = null; try { r = window.CRAFTP ? await window.CRAFTP.planAsync(li.text, cpOpt(s, slot, worn), () => planAt.k === k) : null; } catch (e) { console.error('conseil craft', e); } if (planAt.k !== k) return; planAt.v = r; if (S0 && S0.lastItem && S0.lastItem.at === li.at) renderPeek(S0); }, 40);
   return undefined;
 }
 // niveau où le build demande cet objet par son nom (0 = jamais)
@@ -1045,19 +1029,6 @@ function appCompare(s, items, li, lv) {
 }
 const EQV = s => `<nav class="eqview">${[['mine', 'Mon stuff'], ['diag', 'À améliorer'], ['rec', 'Conseillé'], ...(window.ALLY && window.ALLY.st(s).show ? [['sq', 'Squire']] : [])].map(([k, n]) => `<button data-eqv="${k}" class="${eqView === k ? 'on' : ''}">${n}</button>`).join('')}</nav>`;
 function appStuff(s, lv) { if (eqView === 'sq' && window.ALLY && window.ALLY.st(s).show) return EQV(s) + (s.viewing ? '' : budBar() + mkNote(s)) + window.ALLY.page(s, lv, { score: scoreOf, mk: id => mkBtn(s, id, 'smk') }); return EQV(s) + (eqView === 'diag' ? appDiag(s) : appStuffMine(s, lv, eqView === 'rec')); }
-// stuff conseillé : même poupée que ton stuff, en grand, avec les stats à prioriser pour l'étape choisie
-function recDoll(s, lv) {
-  const { parseItem, SLOTS } = window.ITEMS, R = window.CAMPAIGN.REC, cur = s.stage || 'camp', blank = parseItem('Item Class: Rings\nRarity: Rare\nX\nY');
-  const cells = DOLL.map(([id, label, gc, gr]) => {
-    const k = id === 'anneau2' ? 'anneau1' : id, r = (R[cur] || {})[k] || ['', '', ''], f = (SLOTS.find(x => x[0] === id) || [])[2];
-    const t = (s.items || {})[id], it = t ? parseItem(t) : null;
-    const want = f ? f(blank, lv) : [], have = it && f ? f(it, lv) : null;
-    const stats = want.map((c, i) => `<li class="${c[2] ? 'bn' : ''} ${have ? (have[i][1] ? 'y' : 'n') : ''}"><em>${i + 1}</em><span>${esc(c[0])}</span>${c[2] ? '<small>bonus</small>' : ''}${have ? `<i>${have[i][1] ? '✓' : '✗'}</i>` : ''}</li>`).join('');
-    const rar = t ? (t.match(/^Rarity: (\w+)/m) || [])[1] : '', ic = it ? iconOf(s, it, rar) : '';
-    return `<div class="rcell" style="grid-column:${gc};grid-row:${gr}"${r[2] ? ` title="${esc(r[2])}"` : ''}><header><small>${label}${r[2] ? ' 💡' : ''}</small><button data-fill="${id}" data-eqv-go="mine" title="Chercher sur le trade">🔍</button></header><b>${esc(r[0] || 'Base au choix')}</b><ol>${stats}</ol>${it ? `<footer class="${RAR[rar] || ''}">${ic ? `<img src="${esc(ic)}" alt="">` : ''}<span>${esc(it.name)}</span></footer>` : '<footer class="none"><span>Rien de porté</span></footer>'}</div>`;
-  }).join('');
-  return `<div class="recview"><div class="rhead"><h3>Stuff conseillé · ${esc(STG_N[cur])}</h3><span>${esc(window.CAMPAIGN.REC_G[cur])}</span><small>Source : ${esc(guideSrc())} · change l'étape en haut · ✓ / ✗ = ce que ta pièce portée a déjà</small></div><div class="recdoll">${cells}</div></div>`;
-}
 const canDual = P => !!P.arme && window.MAINS.offs(P.arme, (P.N || {}).gb).some(c => window.MAINS.isW(c));
 document.addEventListener('click', e => { const b = e.target.closest('[data-wset]'); if (b) { e.stopPropagation(); window.ov.weapSet && window.ov.weapSet(+b.dataset.wset); } }, true);
 function appStuffMine(s, lv, rec) {
@@ -1324,22 +1295,6 @@ function craftAdvice(s, sel, text, lv) {
 // pour « Craft en cours » (craft.js) : à quelle pièce portée comparer, et le chemin conseillé
 window.CP_SLOT = (s, li) => { const c = ((/^Item Class: (.+)$/m.exec(li.text || '') || [])[1] || '').trim(), x = li.pob && li.pob.length ? bestSlot(li) : null; return x ? SLOTN2[x.slot] : (SLOTC[c] || [])[0]; };
 window.CP_OPT = (s, slot) => ({ ...cpOpt(s, slot, (s.items || {})[slot]), res: (s.pob || {}).base });
-function buyPanel(s, slot) {
-  const T = s.trade || {}, R = (T.res || {})[slot];
-  const SL = { arme: 'arme', carquois: 'carquois', casque: 'casque', torse: 'torse', gants: 'gants', bottes: 'bottes', amulette: 'amulette', anneau1: 'anneau', anneau2: 'anneau', ceinture: 'ceinture' };
-  let h = `<div class="buy"><label>Budget par objet <input id="budget" type="number" min="1" value="${budget}"> ex</label>
-    <div class="buyb"><button data-buy="${slot}" ${T.busy ? 'disabled' : ''}>Chercher un meilleur ${SL[slot]}</button><button data-buy="*" class="alt" ${T.busy ? 'disabled' : ''}>Tout l'équipement</button></div>`;
-  if (T.busy) h += `<p class="wait">Recherche sur le trade${T.cur ? ' : ' + SL[T.cur] : ''}… (le site impose une pause entre deux recherches)</p>`;
-  if (R && R.err) h += `<p class="wait">Erreur : ${esc(R.err)}</p>`;
-  else if (R && R.list) {
-    if (!R.list.length) h += `<p class="empty-note">Rien de mieux trouvé pour ${R.budget} ex parmi ${R.total} annonces. Monte le budget ou reviens plus tard.</p>`;
-    h += R.list.map((c, i) => `<article class="offer ${RAR[c.rarity] || ''}">${c.icon ? `<img src="${esc(c.icon)}" alt="">` : '<div class="noimg"></div>'}<div class="ob"><b>${esc(c.name)}</b><small>${esc(c.base || '')}</small>
-      <div class="og">${c.dps > 0.1 ? `<em class="d">+${c.dps.toFixed(1)} % dégâts</em>` : c.dps < -0.1 ? `<em class="neg">${c.dps.toFixed(1)} % dégâts</em>` : ''}${c.ehp > 0.1 ? `<em class="e">+${c.ehp.toFixed(1)} % survie</em>` : c.ehp < -0.1 ? `<em class="neg">${c.ehp.toFixed(1)} % survie</em>` : ''}${c.life ? `<em>${c.life > 0 ? '+' : ''}${Math.round(c.life)} vie</em>` : ''}${(c.ech || []).filter(y => window.ECH.isRes(y.k) || y.bad).map(y => `<em class="${y.bad ? 'neg' : ''}">${esc(window.ECH.say(y))}</em>`).join('')}</div></div>
-      <div class="op"><b>${c.price ? esc(c.price.amount + ' ' + c.price.currency) : '?'}</b>${c.ex != null ? `<small>≈ ${nf(c.ex)} ex</small>` : ''}${c.whisper ? `<button data-q="${esc(c.whisper)}" title="Copie la demande d'achat : colle-la dans le chat du jeu">✉ Copier</button>` : ''}</div></article>`).join('');
-    if (R.list.length) h += '<p class="hint2">« Copier le message » copie la demande d\'achat : colle-la dans le chat du jeu (Entrée, Ctrl+V) pour contacter le vendeur.</p>';
-  }
-  return h + '</div>';
-}
 let offOpen = false;
 // support taillé pour CE sort (le même support peut servir à un autre)
 const cutFor = (GL, GD) => (w, n) => GL.some(g => g.n === w && GD[g.k] && targets(g.on).some(t => t === n || !/, dans /.test(t + n) && matchSkill(n, [t])));
@@ -1686,11 +1641,6 @@ document.addEventListener('click', e => { const v = e.target.closest('[data-eqv]
 document.addEventListener('click', e => { const b = e.target.closest('[data-swapok]'); if (!b) return; e.stopPropagation(); window.ov.toggleDone('sw|' + b.dataset.swapok, Date.now()); }, true);
 
 const STG_N = { camp: 'Campagne', maps: 'Mapping', end: 'Endgame' };
-function recCard(s, sel) {
-  const R = window.CAMPAIGN.REC, k = sel === 'anneau2' ? 'anneau1' : sel, cur = s.stage || 'camp';
-  const row = st => { const r = (R[st] || {})[k]; if (!r) return ''; return `<div class="rec ${st === cur ? 'now' : ''}"><small>${STG_N[st]}${st === cur ? ' · ton étape' : ''}</small>${r[0] ? `<b>${esc(r[0])}</b>` : ''}<p>${esc(r[1])}</p>${r[2] ? `<i>${esc(r[2])}</i>` : ''}</div>`; };
-  return `<div class="recs">${row(cur)}${['camp', 'maps', 'end'].filter(x => x !== cur).map(row).join('')}<p class="cnote">${esc(window.CAMPAIGN.REC_G[cur])} · Source : ${esc(guideSrc())}.</p><button class="ghost" data-fill="${esc(sel)}">🔍 Chercher cette pièce sur le trade</button></div>`;
-}
 
 // fiche "conseillé" de la pièce choisie : base + stats à prioriser, ✓ / ✗ selon ta pièce portée
 function recPane(s, sel, lv) {
