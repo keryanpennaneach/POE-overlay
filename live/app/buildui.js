@@ -20,7 +20,7 @@
   }
   function load(list) {
     for (const k in own) { delete BS[k]; delete TIPS[k]; } own = {};
-    for (const E of list || []) { try { for (const s of window.BUILDSHEET.sheets(E)) { if (s.focus) s.fix = roles; roles(s); BS[s.id] = own[s.id] = s; TIPS[s.id] = TIPS.none; } } catch (e) { console.error('build illisible', E && E.id, e); } }
+    for (const E of list || []) { try { for (const s of window.BUILDSHEET.sheets(E)) { const fix = x => { if (!x.cls && E.cls) x.cls = E.cls; roles(x); }; if (s.focus) s.fix = fix; fix(s); BS[s.id] = own[s.id] = s; TIPS[s.id] = TIPS.none; } } catch (e) { console.error('build illisible', E && E.id, e); } }
   }
   // build rangé sous un autre nom après une mise à jour du guide : on prend la première variante du même guide
   const resolve = id => { if (BS[id]) return id; const g = /^(g-[a-z0-9-]+)/.exec(id || ''); return (g && Object.keys(own).find(k => own[k].own === g[1])) || 'none'; };
@@ -38,6 +38,10 @@
     wait: ['go', 'Guide ouvert dans ton navigateur', "Cherche la partie « Build Planner Export » et clique sur <b>Download Build File</b>. L'overlay prend le fichier tout seul dès qu'il arrive."],
     badlink: ['warn', "Ce lien n'est pas un build Mobalytics", 'Il doit ressembler à mobalytics.gg/poe-2/builds/nom-du-build.'],
     bad: ['warn', "Ce fichier n'est pas un build", 'Il faut le fichier .build ou .zip téléchargé sur la page du guide.'],
+    pobwait: ['go', 'Copie le code du build', "Sur poe.ninja : « <b>Copy PoB code</b> ». Dans Path of Building : Import/Export Build, puis copie le code. L'overlay le lit tout seul. Un lien ne suffit pas."],
+    pobsame: ['go', 'Copie le code du build', "Le code que tu as copié en dernier a déjà servi. Copie celui du build, ou reprends le même."],
+    latepob: ['warn', 'Aucun code reçu', "Clique de nouveau sur « Coller un code PoB », puis copie le code."],
+    badpob: ['warn', 'Ce code ne donne pas de build', "Il ne contient ni arbre ni sorts lisibles."],
     late: ['warn', 'Aucun fichier reçu', 'Si tu l\'as téléchargé, prends-le avec « Choisir le fichier ».'],
   };
   const li = (k, t, b) => `<li class="${k}"><i></i><span>${t}</span>${b || ''}</li>`;
@@ -68,9 +72,10 @@
     const G = [...new Set(Object.values(own).map(B => B.own))], base = Object.keys(BS).filter(k => !own[k]);
     const mine = G.map(g => { const K = Object.keys(own).filter(k => own[k].own === g); return K.map(row).join('') + `<div class="bfd">${own[K[0]].link ? `<button data-bflink="${esc(own[K[0]].link)}">Rouvrir le guide</button>` : ''}<button data-bfdel="${esc(g)}">${drop === g ? 'Oui, supprimer ce guide' : 'Supprimer'}</button></div>`; }).join('');
     const m = MSG[st], n = added ? Object.values(own).filter(B => B.own === added).length : 0;
-    const msg = st === 'ok' ? `<div class="bfm go"><b>Build ajouté</b><p>${n > 1 ? `Ce guide a ${n} versions : choisis celle que tu joues dans la liste.` : autoUse ? (own[autoUse] && own[autoUse].stages ? `Ses ${own[autoUse].stages.length} étapes sont réunies : l'overlay passe à la suivante tout seul, avec un seul filtre et un seul fichier Build Planner.` : 'L\'overlay le suit déjà : arme, conseils et marché sont à jour.') : 'Choisis-le dans la liste pour le suivre.'}</p></div>` : m ? `<div class="bfm ${m[0]}"><b>${m[1]}</b><p>${m[2]}</p>${st === 'wait' ? '<button data-bf="stop">Annuler</button>' : ''}</div>` : '';
+    const msg = st === 'ok' ? `<div class="bfm go"><b>Build ajouté</b><p>${n > 1 ? `Ce guide a ${n} versions : choisis celle que tu joues dans la liste.` : autoUse ? (own[autoUse] && own[autoUse].stages ? `Ses ${own[autoUse].stages.length} étapes sont réunies : l'overlay passe à la suivante tout seul, avec un seul filtre et un seul fichier Build Planner.` : 'L\'overlay le suit déjà : arme, conseils et marché sont à jour.') : 'Choisis-le dans la liste pour le suivre.'}</p></div>` : m ? `<div class="bfm ${m[0]}"><b>${m[1]}</b><p>${m[2]}</p>${/^(wait|pob)/.test(st) ? `${st === 'pobsame' ? '<button data-bf="pobagain">Reprendre ce code</button>' : ''}<button data-bf="stop">Annuler</button>` : ''}</div>` : '';
     return `<div class="bfb"><header><h3>${W ? `Build de ${esc(W[0] === '~' ? 'ton nouveau perso' : W)}` : 'Builds'}</h3><button data-bf="close">Fermer</button></header>
       ${W ? '' : '<p class="ms">Aucun perso reconnu pour l\'instant : ajoute ton build, tu le choisiras dès que le jeu sera lancé.</p>'}${msg}<section>${mine}${base.map(row).join('')}</section>
+      <section class="bfa"><h4>Suivre un build poe.ninja ou Path of Building</h4><p>Arbre, gemmes et ascendance viennent du code du build, et servent aussi pour les objectifs de campagne.</p><div class="bfl"><button data-bf="pob">Coller un code PoB</button></div></section>
       <section class="bfa"><h4>Ajouter un build Mobalytics</h4><p>Colle le lien du guide, puis télécharge son fichier de build sur la page.</p>
       <div class="bfl"><input id="bfLink" type="text" spellcheck="false" placeholder="https://mobalytics.gg/poe-2/builds/…" value="${esc(link)}"><button data-bf="open">Ouvrir le guide</button></div>
       <p class="sm">Fichier déjà téléchargé ? <button data-bf="pick">Choisir le fichier</button></p>
@@ -85,14 +90,16 @@
     const box = el.firstElementChild, y = box ? box.scrollTop : 0; el.innerHTML = h; if (el.firstElementChild) el.firstElementChild.scrollTop = y;
     if (foc) { const i = document.getElementById('bfLink'); i.focus(); i.setSelectionRange(at, at); }
   }
+  // fermer (bouton, Échap ou clic à côté) annule aussi l'attente d'un code PoB : le prochain code copié sera celui du perso
+  function shut() { open = false; if (/^pob/.test(st)) { st = ''; window.ov.builds('stop'); } draw(); }
   document.addEventListener('input', e => { if (e.target.id === 'bfLink') { link = e.target.value; prev = html(); } });
-  document.addEventListener('keydown', e => { if (!open || !state || !state.appMode) return; if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); open = false; draw(); } else if (e.target.id === 'bfLink') { e.stopPropagation(); if (e.key === 'Enter') window.ov.builds('open', link); } }, true);
+  document.addEventListener('keydown', e => { if (!open || !state || !state.appMode) return; if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); shut(); } else if (e.target.id === 'bfLink') { e.stopPropagation(); if (e.key === 'Enter') window.ov.builds('open', link); } }, true);
   document.addEventListener('click', e => {
-    if (e.target.id === 'bfx') { open = false; return draw(); }
+    if (e.target.id === 'bfx') return shut();
     const b = e.target.closest && e.target.closest('[data-bf],[data-bfuse],[data-bfdel],[data-bflink],[data-bfrole],[data-bfarme],[data-bfstep]'); if (!b) return; e.stopPropagation(); const D = b.dataset;
     if (D.bf === 'show' && state && !state.appMode) { if (state.moveMode) window.ov.moveOff(); window.ov.appMode(true, '#build'); return; }   // appWin : la fiche s'ouvre dans la fenêtre de l'appli
-    if (D.bf === 'show') { open = true; added = ''; if (st !== 'wait') st = ''; return draw(); }
-    if (D.bf === 'close') { open = false; return draw(); }
+    if (D.bf === 'show') { open = true; added = ''; if (!/^(wait|pob)/.test(st)) st = ''; return draw(); }
+    if (D.bf === 'close') return shut();
     if (D.bfuse) { added = ''; if (st === 'ok') st = ''; window.ov.setBuild(who(), D.bfuse); return; }
     if (D.bfstep) { const B = own[D.id]; return B && window.ov.builds('stage', { id: D.id, i: +D.bfstep, at: autoOf(B, state, state.charLevel || 1) }); }
     if (D.bfarme) return window.ov.setWeap('arme', b.classList.contains('on') ? '' : D.bfarme);
@@ -100,6 +107,7 @@
     if (D.bf === 'redo') return window.ov.builds('redo', { id: D.id }); if (D.bf === 'base') return window.ov.builds('base', { id: D.id, mode: D.n });
     if (D.bflink) return window.ov.builds('open', D.bflink);
     if (D.bfdel) { if (drop === D.bfdel) { drop = ''; added = ''; window.ov.builds('del', D.bfdel); } else { drop = D.bfdel; draw(); } return; }
+    if (D.bf === 'pob') { open = true; added = ''; } if (D.bf === 'pobagain') return window.ov.builds('pob', 'again');
     window.ov.builds(D.bf, D.bf === 'open' ? link : undefined);
   }, true);
   window.ov.onBuilds && window.ov.onBuilds(m => {
