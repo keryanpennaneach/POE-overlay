@@ -1,7 +1,7 @@
 """Vérifie l'overlay et prépare une version à publier.
 
   python outils/publier.py --verifier       contrôle le code et la version publiée
-  python outils/publier.py 1.13             écrit la version, le zip et version.json
+  python outils/publier.py 1.13             écrit la version, les nouveautés, le zip et version.json
   python outils/publier.py --comparer REF   contrôle une pull request par rapport à REF
 """
 import datetime
@@ -18,6 +18,13 @@ RACINE = Path(__file__).resolve().parent.parent
 VERSION = RACINE / 'live/VERSION.txt'
 ZIP = RACINE / 'mise-a-jour/mise-a-jour.zip'
 INFO = RACINE / 'mise-a-jour/version.json'
+NEWS = RACINE / 'live/app/nouveautes.js'
+# Jusqu'à cette version il n'y avait pas de notes dans patchs/ : ces entrées sont écrites à la main dans NEWS.
+SANS_NOTES = '1.12'
+# Notes écrites avant la ligne « Type ». Les autres sans type : correction si elles réparent un patch, sinon ajout.
+TYPES = {'2': 'équipe', '7': 'correction', '9': 'correction', '15': 'correction', '17': 'correction',
+         '19': 'correction', '21': 'correction', '25': 'correction', '29': 'équipe', '30': 'correction',
+         '38': 'équipe', '42': 'équipe'}
 # Les fichiers que outils/lancer.ps1 exige avant d'installer une version.
 EXIGES = ['core.js', 'preload.js', 'VERSION.txt', 'app/index.html', 'app/renderer.js']
 PRIVE = {
@@ -79,6 +86,51 @@ def erreurs_publication():
     return err
 
 
+def lire_news():
+    texte = NEWS.read_text(encoding='utf-8')
+    return json.loads(texte[texte.index('['):texte.rindex(']') + 1])
+
+
+def lignes_notes(avant, commit):
+    """Les notes de patch ajoutées entre deux commits, sans celles qui ne changent rien pour le joueur."""
+    lignes = []
+    for f in git('diff', '--name-only', '--no-renames', '--diff-filter=A', avant, commit, '--', 'patchs').splitlines():
+        n = re.fullmatch(r'patchs/(\d+)-.+\.md', f)
+        if not n:
+            continue
+        note = git('show', f'{commit}:{f}')
+        titre = re.search(r'^# (.+)', note, re.M)
+        auteur = re.search(r'\*\*Auteur :\*\*\s*(.+)', note)
+        ecrit = re.search(r'\*\*Type :\*\*\s*(ajout|correction|équipe)\s*$', note, re.M)
+        genre = ecrit[1] if ecrit else TYPES.get(n[1], 'correction' if '**Répare :**' in note else 'ajout')
+        if genre != 'équipe' and titre:
+            lignes.append({'t': genre, 'x': titre[1].strip(), 'a': auteur[1].strip() if auteur else ''})
+    return lignes
+
+
+def ecrire_news(version):
+    """Refait les nouveautés affichées dans l'overlay, depuis les notes et l'historique Git."""
+    if git('rev-parse', '--is-shallow-repository').strip() == 'true':
+        return ["il manque l'historique pour écrire les nouveautés : lance git fetch --unshallow origin"]
+    commits = {}
+    for c in git('log', '--format=%H', '--', 'mise-a-jour/version.json').split():
+        commits[json.loads(git('show', f'{c}:mise-a-jour/version.json'))['version']] = c
+    # Le script peut être relancé sur une branche qui a déjà enregistré ce numéro.
+    commits = {v: c for v, c in commits.items() if numero(v) < numero(version)}
+    suite = sorted(commits, key=numero) + [version]
+    commits[version] = 'HEAD'
+    news = [e for e in lire_news() if numero(e['v']) <= numero(SANS_NOTES)]
+    for avant, v in zip(suite, suite[1:]):
+        if numero(v) > numero(SANS_NOTES):
+            num, _, date = v.partition(' du ')
+            news.append({'v': num, 'd': date, 'l': lignes_notes(commits[avant], commits[v])})
+    news.sort(key=lambda e: numero(e['v']), reverse=True)
+    NEWS.write_bytes(('// Patch notes affichées dans l\'overlay. Écrit par outils/publier.py : après la '
+                      + SANS_NOTES + ', ne change rien à la main.\nwindow.NOUVEAUTES = [\n'
+                      + ',\n'.join(json.dumps(e, ensure_ascii=False) for e in news) + '\n];\n').encode())
+    return []
+
+
 def verifier():
     err = erreurs_code() + erreurs_publication()
     if not err and contenu() != contenu_zip():
@@ -107,8 +159,10 @@ def comparer(ref):
         if any(re.fullmatch(r'patchs/\d+-.+\.md', f) for f in ajouts):
             return err
         return err + ["il manque la note de patch : patchs/<numéro de l'issue>-<sujet>.md (voir patchs/MODELE.md)"]
-    if len(version) != len(change):
+    if any(f not in version and RACINE / f != NEWS for f in change):
         err.append('la version change avec autre chose : publie dans une pull request à part')
+    if lire_news()[0]['v'] != VERSION.read_text(encoding='utf-8').split()[0]:
+        err.append('les nouveautés ne parlent pas de cette version : relance outils/publier.py')
     if contenu() != contenu_zip():
         err.append('le zip ne contient pas le code actuel : relance outils/publier.py')
     if numero(VERSION.read_text(encoding='utf-8')) <= numero(git('show', f'{ref}:live/VERSION.txt')):
@@ -123,6 +177,9 @@ def publier(num):
     if err:
         return err
     version = f'{num} du {datetime.date.today():%d/%m/%Y}'
+    err = ecrire_news(version)
+    if err:
+        return err
     VERSION.write_bytes(version.encode())
     with zipfile.ZipFile(ZIP, 'w', zipfile.ZIP_DEFLATED) as z:
         for nom, octets in contenu().items():

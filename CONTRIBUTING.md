@@ -70,6 +70,8 @@ Donne-lui un nom court qui dit le sujet. Les branches `claude/...` créées par 
 ### 4. Écrire la note de patch
 Copie `patchs/MODELE.md` vers `patchs/<numéro de l'issue>-<sujet>.md`, par exemple `patchs/12-budget-craft.md`, et remplis-la dans la même pull request. Un fichier par changement : les notes n'entrent donc jamais en conflit. Ne modifie pas la note de quelqu'un d'autre.
 
+Le titre, l'auteur et la ligne « Type » sont affichés aux joueurs dans la page « Nouveautés » de l'overlay : écris un titre qui se comprend sans connaître le code.
+
 ### 5. Ouvrir la pull request
 - Ouvre-la en brouillon dès que le travail prend forme, avec `Closes #12` (le numéro de l'issue) dans la description. L'issue se fermera toute seule à la fusion.
 - Juste avant, regarde si `main` a changé des fichiers que tu changes aussi :
@@ -134,7 +136,7 @@ Fusionner ne suffit pas : ceux qui ont déjà l'overlay ne reçoivent rien tant 
 
 1. Vérifie qu'aucune autre publication n'est ouverte, puis réserve-la avec une issue « Publier la version 1.13 ».
 2. La personne qui demande la publication essaie en jeu un `main` à jour avec la liste ci-dessous. Claude lui donne la liste, puis crée la branche `version-1.13`.
-3. Lance `python outils/publier.py 1.13`. Le script écrit la version, refait le zip et sa somme de contrôle.
+3. Lance `python outils/publier.py 1.13`. Le script écrit la version et la page « Nouveautés » (`live/app/nouveautes.js`, depuis les notes de patch), refait le zip et sa somme de contrôle.
 4. Ouvre une pull request « Version 1.13 : résumé » qui ne contient que ça. Sa description résume les notes de patch ajoutées depuis la version précédente, avec leurs auteurs. Pour les lister (avant d'enregistrer la nouvelle version) :
    ```
    git log -1 --format=%H -- mise-a-jour/version.json
