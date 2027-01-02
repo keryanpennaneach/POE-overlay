@@ -116,7 +116,7 @@
     const same = JSON.stringify([m.list, m.roles]) === X.sig; X = { ...m, sig: JSON.stringify([m.list, m.roles]) }; if (!same) { loads++; load(m.list); } if (m.st !== undefined) { st = m.st; if (m.st === 'ok') { added = m.id; link = ''; open = true; } }
     // une seule version : le build chargé est suivi tout de suite ; plusieurs : la personne choisit la sienne
     if (m.st !== undefined) { const V = m.st === 'ok' ? Object.keys(own).filter(k => own[k].own === m.id) : []; autoUse = (V.length === 1 || V[0] && own[V[0]].stages) && who() ? V[0] : ''; if (autoUse) window.ov.setBuild(who(), autoUse);
-      if (V.length && window.BIBLIO) window.BIBLIO.add(own[V[0]]); }
+      if (V.length && window.BIBLIO) window.BIBLIO.add(own[V.find(k => own[k].cls) || V[0]]); }
     if (!same) onNew(); pose(); draw(true);
   });
   window.BUILDUI = { stageOf, state: s => { state = s; pose(); draw(); }, resolve, onNew: f => { onNew = f; }, btn: t => `<button data-bf="show">Bibliothèque de builds</button><button data-bf="show">${t}</button>` };

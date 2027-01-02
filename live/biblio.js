@@ -1,5 +1,5 @@
 // Bibliothèque commune des builds : liste lue dans le dépôt public poe-builds, et envoi du lien d'un guide importé.
-// Seuls partent le lien Mobalytics, la classe et l'ascendance : ni perso, ni pseudo, ni fichier. Aucune clé ici.
+// Seuls partent le lien Mobalytics, la classe et l'ascendance : ni perso, ni compte du jeu, ni fichier. Aucune clé ici.
 const fs = require('fs');
 const LISTE = 'https://raw.githubusercontent.com/keryanpennaneach/poe-builds/main/builds.json', SERVICE = 'https://poe-builds.overlay-poe2.workers.dev/';
 const LIEN = /^https:\/\/mobalytics\.gg\/poe-2\/(profile\/[\w-]{1,40}\/)?builds\/[\w-]{3,120}$/, MOT = /^[A-Za-z ]{2,30}$/, AGE = 10 * 60000;

@@ -7,12 +7,12 @@
 ## Ce qui change pour le joueur
 - Dans « Changer de build », une « Bibliothèque de builds » liste les guides importés par tous les joueurs, à trier par classe et ascendance. Elle s'ouvre aussi depuis la carte « Nouveau perso ».
 - « Choisir » ouvre la page du guide. Il reste à cliquer sur « Download Build File » : la fiche, le filtre et le Build Planner se font ensuite comme pour un lien collé à la main.
-- Quand on importe un guide Mobalytics, son lien, sa classe et son ascendance rejoignent la bibliothèque tout seuls. C'est écrit dans la fenêtre et une case permet de le couper. Ni perso, ni pseudo, ni fichier ne partent.
+- Quand on importe un guide Mobalytics, son lien, sa classe et son ascendance rejoignent la bibliothèque tout seuls. C'est écrit dans la fenêtre et une case permet de le couper. Ni perso, ni compte du jeu, ni fichier ne partent ; le lien peut contenir le pseudo Mobalytics de l'auteur du guide.
 - Un build sans lien Mobalytics ou sans classe reconnue n'est pas partagé. Les guides importés avant cette version non plus, sauf si on les réimporte.
 - Sans Internet, la dernière liste reste visible et l'envoi attend le prochain lancement.
 
 ## Fichiers touchés
-`live/biblio.js` et `live/app/biblioui.js` (nouveaux), `live/core.js`, `live/preload.js`, `live/app/buildui.js`, `live/app/index.html`, `live/app/theme.css`, `outils/essai.js`.
+`live/biblio.js` et `live/app/biblioui.js` (nouveaux), `live/core.js`, `live/preload.js`, `live/app/buildui.js`, `live/app/index.html`, `live/app/theme.css`, `outils/essai.js`, `LISEZ-MOI.txt`.
 
 Deux adresses nouvelles, avec l'accord de keryanpennaneach : la liste `raw.githubusercontent.com/keryanpennaneach/poe-builds`, et le service `poe-builds.overlay-poe2.workers.dev` (Cloudflare, compte de keryanpennaneach) qui contrôle l'envoi et l'ajoute au dépôt [poe-builds](https://github.com/keryanpennaneach/poe-builds).
 

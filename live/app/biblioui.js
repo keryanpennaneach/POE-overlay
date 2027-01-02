@@ -16,7 +16,7 @@
     return `<section class="bfa" id="bib"><h4>Bibliothèque de builds</h4><p>Les guides importés par tous les joueurs de l'overlay. Choisis-en un : sa page s'ouvre, clique sur <b>Download Build File</b>, le filtre et le Build Planner se font tout seuls.</p>
       <div class="bibf"><select data-bibf="c" aria-label="Classe">${opt('', 'Toutes les classes', !C)}${cl.map(c => opt(c, c, c === C)).join('')}</select><select data-bibf="a" aria-label="Ascendance">${opt('', 'Toutes les ascendances', !a)}${asc.map(n => opt(n, n, n === a)).join('')}</select></div>
       ${S.map(row).join('') || `<p class="sm">${!X.list.length ? (X.ko ? 'Bibliothèque injoignable pour l\'instant.' : 'La bibliothèque est vide.') : `Aucun build ${esc(C)} pour l'instant. Ajoute le tien juste en dessous.`}</p>`}${L.length > S.length ? `<p class="sm"><button data-bib="all">Voir les ${L.length} builds</button></p>` : ''}${X.ko && X.list.length ? '<p class="sm">Pas de connexion : liste de la dernière fois.</p>' : ''}
-      <p class="sm"><label><input type="checkbox" data-bibon="1"${X.on ? ' checked' : ''}> Partager les guides que j'importe</label><br>Seuls partent le lien du guide, sa classe et son ascendance, dans une liste publique. Jamais ton perso ni ton pseudo.</p></section>`;
+      <p class="sm"><label><input type="checkbox" data-bibon="1"${X.on ? ' checked' : ''}> Partager les guides que j'importe</label><br>Seuls partent le lien du guide, sa classe et son ascendance, dans une liste publique. Ni ton perso ni ton compte du jeu. Le lien peut contenir le pseudo de l'auteur du guide.</p></section>`;
   }
   document.addEventListener('change', e => {
     const D = e.target.dataset || {}; if (D.bibon) return window.ov.biblio('set', e.target.checked);
