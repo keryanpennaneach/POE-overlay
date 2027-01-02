@@ -19,6 +19,8 @@
       for (const x0 of b.passives) { const x = obj(x0), r = cut(x, R); if (!r || !x.id) continue; const k = x.id + '|' + (x.weapon_set || ''), o = ps.get(k); if (!o) ps.set(k, { ...x, level_interval: r }); else o.level_interval = [Math.min(o.level_interval[0], r[0]), Math.max(o.level_interval[1], r[1])]; }
       for (const x0 of b.inventory_slots) { const x = obj(x0), r = cut(x, R); if (r) inv.push({ ...x, level_interval: r }); }
     }
+    // une pièce se porte jusqu'à la suivante du guide : pas de trou au début d'un acte
+    for (const k of new Set(inv.map(x => x.inventory_id))) if (!/^(Flask|Charm)/.test(k)) { const L = inv.filter(x => x.inventory_id === k).sort((a, b) => a.level_interval[0] - b.level_interval[0]); L.forEach((x, i) => { const n = L.slice(i + 1).find(y => y.level_interval[0] > x.level_interval[1]); if (n && !L.some(y => y !== x && y.level_interval[0] <= x.level_interval[1] + 1 && y.level_interval[1] > x.level_interval[1])) x.level_interval[1] = n.level_interval[0] - 1; }); }
     for (const o of ps.values()) if (start.has(o.id)) o.level_interval = [1, 100];
     const skills = [...sk.values()].map(o => {
       const lo = o.r[0][0], hi = o.r[o.r.length - 1][1], cuts = new Set([lo]); for (const l of o.s.values()) for (const [a, z] of l) { cuts.add(a); if (z < hi) cuts.add(z + 1); }
@@ -40,7 +42,7 @@
   // niveau par niveau : ce que le guide demande, puis ce qu'il ne dit pas (déduit, noté dans « sup »)
   function filt(B, s0) {
     const s = { charClass: s0.charClass, weap: s0.weap, items: {}, setup: {} };   // ce que la personne porte ne compte pas : le filtre ne doit pas changer à chaque objet
-    const T = new Map(), sup = [], M = s.weap || {}, U = (window.GEMTAGS || {}).u || {}, u = [], keep = new Set(), put = (L, x) => { if (x && !L.includes(x)) L.push(x); }, parts = B.parts || [];
+    const T = new Map(), sup = [], M = s.weap || {}, U = (window.GEMTAGS || {}).u || {}, u = [], fill = [], ok = [], keep = new Set(), put = (L, x) => { if (x && !L.includes(x)) L.push(x); }, parts = B.parts || [];
     const on = (k, a, z) => { let L = T.get(k); if (!L) T.set(k, L = []); for (let i = a; i <= z; i++) L[i] = 1; }, cov = { arme: [], off: [], un: {} }, D = Object.fromEntries(ALL.map(c => [c, []]));
     for (const { b, R } of parts) for (const x0 of b.inventory_slots) {
       const x = obj(x0), q = iv(x) || [1, 100], a = Math.max(q[0], R[0]), z = Math.min(q[1], R[1]), slot = String(x.inventory_id || ''); if (a > z || !/^(Weapon|Offhand|Helm|BodyArmour|Gloves|Boots|Ring|Amulet|Belt)\d$/.test(slot)) continue;
@@ -53,6 +55,10 @@
     }
     // arme choisie par la personne : en plus de celles du guide, à tous les niveaux
     for (const k of ['arme', 'off']) if (M[k] && M[k] !== 'none') wcls(M[k]).forEach(y => on('w|' + y, 1, 100));
+    // trou entre deux pièces du guide : on porte encore la précédente ; tout au début, la première si elle arrive vite
+    for (const k of ['arme', 'off']) { const g = cov[k], W1 = [...T.keys()].filter(x => x[0] === 'w' && (P.ARMS.includes(x.slice(2)) === (k === 'arme'))); if (!parts.length) continue;
+      for (const l of LV) if (!g[l]) { let n = l - 1; while (n > 0 && !g[n]) n--; if (!n) { n = l + 1; while (n <= l + 10 && !g[n]) n++; if (n > l + 10 || n > 100) n = 0; } if (!n) continue; const C = W1.filter(x => T.get(x)[n]); if (C.length || k === 'off') { C.forEach(x => fill.push([x, l])); ok.push([k, l]); } } }
+    fill.forEach(([x, l]) => on(x, l, l)); ok.forEach(([k, l]) => { cov[k][l] = 1; });
     for (const l of LV) { if (cov.arme[l] && cov.off[l]) continue; const p = P.profil({ ...s, stage: l < 65 ? 'camp' : 'end' }, l);
       if (!cov.arme[l] && p.arme) { wcls(p.arme).forEach(y => on('w|' + y, l, l)); if (p.src !== 'choix') put(sup, 'arme'); }
       if (!cov.off[l] && p.off && p.off !== 'none') wcls(p.off).forEach(y => on('w|' + y, l, l)); }

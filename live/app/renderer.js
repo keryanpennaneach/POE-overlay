@@ -168,7 +168,8 @@ document.addEventListener('click', e => {
 const buildData = (B, lv) => { const D = { ...B.data, ...(B.data.at ? B.data.at(lv) : {}) }; return { GEMS: D.gems, REC: D.rec, REC_G: D.recG, SWAPS: D.swaps, SWAPAT: D.swapat || null, GUIDE_TREE: D.tree, GEAR: D.gear }; };
 function applyBuild(id, lv) {
   const BS = window.BUILDS || {}, key = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', B = BS[key]; window.OV_LV = lv || 1;
-  const tag = key + (B.data.at ? '|' + window.OV_LV : ''); if (window.__bId === tag) return; window.__bId = tag;
+  if (B.focus) B.focus(window.BUILDUI ? window.BUILDUI.stageOf(B, window.OV_ST || S0, window.OV_LV) : B.auto(0, window.OV_LV), window.OV_LV); window.OV_STEP = B.stage || 0;
+  const tag = key + (B.data.at ? '|' + window.OV_LV + '|' + window.OV_STEP : ''); if (window.__bId === tag) return; window.__bId = tag;
   Object.assign(window.CAMPAIGN, buildData(B, window.OV_LV));
   window.BUILD_CUR = key; try { pobGuideSent = false; } catch (e) {} try { appCache.main = null; appCache.nav = null; } catch (e) {}
 }
@@ -286,7 +287,7 @@ function render(s) {
 // toutes les gemmes du guide dans l'ordre, chaque entrée a sa clé (les doublons comptent à part)
 function gemList() {
   const out = []; let i = 0;
-  window.CAMPAIGN.GEMS.forEach((st, si) => orderGems(st.g).forEach((g, j) => out.push({ k: `gem|${si}|${g[1]}|${g[3] || ''}`, n: g[1], t: g[2], on: g[3] || '', from: st.from, to: st.to, i: ++i })));
+  window.CAMPAIGN.GEMS.forEach((st, si) => orderGems(st.g).forEach((g, j) => out.push({ k: `gem|${st.sid || si}|${g[1]}|${g[3] || ''}`, n: g[1], t: g[2], on: g[3] || '', from: st.from, to: st.to, i: ++i })));
   return out;
 }
 // une gemme d'un ancien palier remplacée depuis (Lightning Arrow au niveau 29…) n'est plus à tailler
@@ -407,7 +408,7 @@ function renderStats(s) {
 // Elle suit l'acte le plus avancé que le perso a atteint, pas la zone où il marche : revenir en arrière ne change pas ses résistances.
 const actOf = {}; ACTS.forEach(a => { for (const z of [a.town, ...a.zones.map(x => x.z)]) { const k = norm(z); actOf[k] = Math.min(actOf[k] || 99, a.n); } });
 function resPen(s) {
-  if (Math.max(s.top || 0, s.areaLevel || 1) >= 65) return -60;
+  if (Math.max(s.top || 0, /^Hideout/i.test(s.areaId || "") ? 0 : s.areaLevel || 1) >= 65) return -60;
   const act = Math.max(1, ...[...(s.zones || []), s.zone || ''].map(z => actOf[norm(z)] || 0));
   return -10 * (Math.min(6, act) - 1);
 }
@@ -781,7 +782,7 @@ window.FILTUI && !PEEK && window.FILTUI.onChange(() => { if (S0 && S0.keys) rend
 window.BUILDUI && window.BUILDUI.onNew(() => { window.__bId = null; if (!S0 || !S0.keys) return; applyBuild(S0.build, S0.charLevel); if (!PEEK) render(S0); });
 // autre arme (build, palier ou perso changé) : les filtres du marché dans l'appli suivent aussi
 let weapSeen = '';
-window.ov.onState(st => { window.OV_N = ((st.pob || {}).base || {}).N || null; window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st);
+window.ov.onState(st => { window.OV_ST = st; window.OV_N = ((st.pob || {}).base || {}).N || null; window.OV_STAGE = st.stage || 'camp'; applyBuild(st.build, st.charLevel); if (!PEEK && window.BUILDUI) window.BUILDUI.state(st); if (PEEK) return renderPeek(st); render(st);
   const P = window.OV_PROF || {}, k = [st.charName, st.build, P.arme, P.off, P.kind, P.el].join('|'); if (weapSeen && k !== weapSeen && META && TV['type_filters.category']) fillFromSlot(appSel, st); weapSeen = k; });
 setInterval(() => { if (!S0 || !S0.keys || PEEK) return; if (document.hidden) pobSync(S0, S0.charLevel || 1); else render(S0); }, 5000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !PEEK && S0 && S0.keys) render(S0); });
@@ -1446,9 +1447,10 @@ function viewed(s) {
 const viewState = (s, c) => ({ ...s, charName: c.name, charClass: c.cls, charLevel: c.lv, build: c.build || 'none', items: c.items, gems: c.gems, setup: c.setup, weap: c.weap || {}, done: c.done, stage: c.stage, squire: c.squire || {}, passives: c.passives, alloc: c.passives.filter(p => !/^Ascendancy/i.test(p)).length, speakers: c.sp || {}, pts: c.pts, born: c.born, zone: c.zone, pob: c.pob, wref: c.wref || {}, pobNodes: null, pobSup: null, diag: null, lastItem: null, newChar: null, charAsk: null, itemVal: {}, viewing: true });
 function withBuild(id, f, lv, stage) {
   const BS = window.BUILDS || {}, k = window.BUILDUI ? window.BUILDUI.resolve(id) : BS[id] ? id : 'none', C = window.CAMPAIGN, keep = {}, cur = window.BUILD_CUR, lv0 = window.OV_LV, st0 = window.OV_STAGE;
-  const N = buildData(BS[k], lv || 1); window.OV_LV = lv || 1; if (stage) window.OV_STAGE = stage;
+  const B = BS[k], k0 = B.stage, lk = window.OV_LV; if (B.focus && lv && lv !== lk) B.focus(B.auto(0, lv, lv >= 65), lv);   // perso regardé : étape d'après son niveau
+  const N = buildData(B, lv || 1); window.OV_LV = lv || 1; if (stage) window.OV_STAGE = stage;
   for (const x in N) { keep[x] = C[x]; C[x] = N[x]; } window.BUILD_CUR = k;
-  try { return f(); } finally { Object.assign(C, keep); window.BUILD_CUR = cur; window.OV_LV = lv0; window.OV_STAGE = st0; profNow(S0); }
+  try { return f(); } finally { if (B.focus) B.focus(k0, lk || 1); Object.assign(C, keep); window.BUILD_CUR = cur; window.OV_LV = lv0; window.OV_STAGE = st0; profNow(S0); }
 }
 const viewBar = (s, c) => appPage === 'dash' ? '' : `<div class="vbar"><span>Tu regardes <b>${esc(c.name)}</b></span><button data-vback="1">Revenir à ${esc(s.charName || 'mon perso en jeu')}</button></div>`;
 // en lecture seule : seuls la navigation et les onglets répondent

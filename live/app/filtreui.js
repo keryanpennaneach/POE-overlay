@@ -40,7 +40,7 @@
   // ---- paliers du guide, avec les mêmes intervalles que ceux écrits dans le filtre ----
   let memo = ['', null], St = null;
   function cur() {
-    const B = (window.BUILDS || {})[window.BUILD_CUR], s = St; if (!B || !s) return null; const W = s.weap || {}, k = [window.BUILD_CUR, W.arme, W.off, s.charClass, B.parts && B.parts.length].join('|'); if (memo[0] !== k) try { memo = [k, window.POSE.filt(B, s).F]; } catch (e) { memo = [k, null]; } return memo[1];
+    const B = (window.BUILDS || {})[window.BUILD_CUR], s = St; if (!B || !s) return null; const W = s.weap || {}, k = [window.BUILD_CUR, W.arme, W.off, s.charClass, B.parts && B.parts.length, B.e].join('|'); if (memo[0] !== k) try { memo = [k, window.POSE.filt(B, s).F]; } catch (e) { memo = [k, null]; } return memo[1];
   }
   const DF = { Armour: 'armure', Evasion: 'évasion', 'Energy Shield': "bouclier d'énergie" }, SLF = { Helmets: 'casque', 'Body Armours': 'torse', Gloves: 'gants', Boots: 'bottes' }, SHF = { 'Tower Shields': 'Bouclier Tower', 'Crest Shields': 'Bouclier Crest', Targes: 'Bouclier Targe' };
   function tiers(lv) {

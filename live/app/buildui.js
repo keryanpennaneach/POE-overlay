@@ -10,18 +10,27 @@
     for (const b of B.data.gems) { if (R.main && b.w[R.main]) { b.w = { [R.main]: b.w[R.main], ...b.w }; b.main = R.main; b.note = b.note.replace(/ Sort principal supposé : [^.]*\./, ''); } if (R.boss && b.w[R.boss]) b.mb = R.boss; }
   }
   // fichier Build Planner et filtre : posés dès que le build est suivi, refaits seulement si le guide ou l'arme choisie change
+  let moved = '';
   function pose() {
     if (!state || state.newChar || !state.curChar && !state.charName || !X.list) return; const id = resolve(state.build), B = own[id]; if (window.BUILD_CUR !== id) return;
-    const W = state.weap || {}, sid = B ? '' : window.POSE.stdId(state), on = !B && (X.fstd || {})[sid], k = [id, W.arme, W.off, loads, state.charClass, sid, on].join('|'); if (k === sent) return; sent = k;
+    if (B && B.stages && state.build !== id && String(state.build).startsWith(id + '.v-')) { if (moved !== state.build) { moved = state.build; window.ov.builds('move', { from: state.build, to: id }); } return; }
+    const W = state.weap || {}, sid = B ? '' : window.POSE.stdId(state), on = !B && (X.fstd || {})[sid], k = [id, W.arme, W.off, loads, state.charClass, sid, on, B && B.e].join('|'); if (k === sent) return; sent = k;
     if (!B && !on) return window.ov.filtre && window.ov.filtre('cur', sid);   // pas de fichier importé : le filtre n'est créé que sur demande (page Filtre)
     try { window.ov.builds('apply', B ? window.POSE.spec(B, state) : window.POSE.std(BS[id] || BS.none, state)); } catch (e) { console.error('build non posé', e); }
   }
   function load(list) {
     for (const k in own) { delete BS[k]; delete TIPS[k]; } own = {};
-    for (const E of list || []) { try { for (const s of window.BUILDSHEET.sheets(E)) { roles(s); BS[s.id] = own[s.id] = s; TIPS[s.id] = TIPS.none; } } catch (e) { console.error('build illisible', E && E.id, e); } }
+    for (const E of list || []) { try { for (const s of window.BUILDSHEET.sheets(E)) { if (s.focus) s.fix = roles; roles(s); BS[s.id] = own[s.id] = s; TIPS[s.id] = TIPS.none; } } catch (e) { console.error('build illisible', E && E.id, e); } }
   }
   // build rangé sous un autre nom après une mise à jour du guide : on prend la première variante du même guide
   const resolve = id => { if (BS[id]) return id; const g = /^(g-[a-z0-9-]+)/.exec(id || ''); return (g && Object.keys(own).find(k => own[k].own === g[1])) || 'none'; };
+  // étape suivie : la progression (acte le plus avancé, puis maps), sauf choix à la main ; un choix s'efface quand le perso le dépasse
+  let acts = null; const nz = z => String(z || '').toLowerCase().replace(/[^a-z]/g, '');
+  function autoOf(B, s, lv) {
+    if (!acts) { acts = {}; for (const a of (window.CAMPAIGN || {}).ACTS || []) for (const z of [a.town, ...a.zones.map(x => x.z)]) { const k = nz(z); acts[k] = Math.min(acts[k] || 99, a.n); } }
+    const act = Math.max(0, ...[...((s && s.zones) || []), (s && s.zone) || ''].map(z => acts[nz(z)] || 0)); return B.auto(act, lv, lv >= 58 && ((s && s.top) || 0) >= 65 || lv >= 70);
+  }
+  const stageOf = (B, s, lv) => { const a = autoOf(B, s, lv), m = s && !s.newChar && !s.viewing && s.gstep; B.stageAuto = !(m && m.i < B.stages.length && a <= Math.max(m.i, m.at)); return B.stageAuto ? a : m.i; };
   const who = () => state && state.newChar ? state.newChar.name : (state && state.curChar) || '';
   const clsOf = s => s && s.newChar ? s.newChar.cls : (s && s.charClass) || '';
   const sameCls = B => { const c = clsOf(state); return !B.cls || !c || c === B.cls || c === B.ascN || (Object.values(window.ASCDATA || {}).find(t => t.n === c) || {}).c === B.cls; };
@@ -43,7 +52,8 @@
     const guess = !P.arme || /^(porté|classe|choix)$/.test(P.src);
     const ask = (r, t, cur, note) => `<div class="bfq"><b>${t}</b>${note ? `<small>${note}</small>` : ''}<div>${hit.slice(0, 10).map(n => `<button data-bfrole="${r}" data-id="${esc(B.id)}" data-n="${esc(n)}" class="${cur === n ? 'on' : ''}">${esc(n)}</button>`).join('')}</div></div>`;
     const f = D.filt, p = D.plan, alt = f && (X.fact || f.b) ? `<div class="bfq"><b>Le filtre part de</b><div><button data-bf="base" data-id="${esc(B.id)}" data-n="" class="${X.fbase !== 'ns' ? 'on' : ''}">Ton filtre actuel</button><button data-bf="base" data-id="${esc(B.id)}" data-n="ns" class="${X.fbase === 'ns' ? 'on' : ''}">NeverSink</button></div></div>` : '';
-    return `<ul class="bfk">
+    const steps = B.stages ? `<div class="bfq"><b>Étape : ${esc(B.stages[B.stage].label)}</b><small>${B.stageAuto ? (B.stages[B.stage].end && B.stages.filter(x => x.end).length > 1 ? 'suit ta progression ; en endgame, choisis la tienne' : 'suit ta progression') : 'choisie par toi'}</small><div>${B.stages.map(x => `<button data-bfstep="${x.i}" data-id="${esc(B.id)}" class="${x.i === B.stage ? 'on' : ''}">${esc(x.label)}</button>`).join('')}${B.stageAuto ? '' : `<button data-bfstep="-1" data-id="${esc(B.id)}">Revenir en automatique</button>`}</div></div>` : '';
+    return `${steps}<ul class="bfk">
       ${li('ok', `<b>Fiche du build</b> ${ok}`)}
       ${p ? li(p.ok ? 'ok' : 'no', p.ok ? `<b>Build Planner</b> dans le jeu, choisis « ${esc(p.f.replace(/\.build$/i, ''))} »` : '<b>Build Planner</b> le fichier a été effacé', p.ok ? '' : redo) : ''}
       ${f ? li(f.ok ? 'ok' : 'no', f.ok ? `<b>Filtre de loot</b> dans le jeu : Options, filtre d'objets, choisis « ${esc(f.f.replace(/\.filter$/i, ''))} ». Couleurs, prix et légende : page Filtre.${f.lost.length ? ` Absent du filtre : ${f.lost.map(esc).join(', ')}.` : ''}` : '<b>Filtre de loot</b> le fichier a été effacé', f.ok ? '' : redo) : ''}
@@ -58,7 +68,7 @@
     const G = [...new Set(Object.values(own).map(B => B.own))], base = Object.keys(BS).filter(k => !own[k]);
     const mine = G.map(g => { const K = Object.keys(own).filter(k => own[k].own === g); return K.map(row).join('') + `<div class="bfd">${own[K[0]].link ? `<button data-bflink="${esc(own[K[0]].link)}">Rouvrir le guide</button>` : ''}<button data-bfdel="${esc(g)}">${drop === g ? 'Oui, supprimer ce guide' : 'Supprimer'}</button></div>`; }).join('');
     const m = MSG[st], n = added ? Object.values(own).filter(B => B.own === added).length : 0;
-    const msg = st === 'ok' ? `<div class="bfm go"><b>Build ajouté</b><p>${n > 1 ? `Ce guide a ${n} versions : choisis celle que tu joues dans la liste.` : autoUse ? 'L\'overlay le suit déjà : arme, conseils et marché sont à jour.' : 'Choisis-le dans la liste pour le suivre.'}</p></div>` : m ? `<div class="bfm ${m[0]}"><b>${m[1]}</b><p>${m[2]}</p>${st === 'wait' ? '<button data-bf="stop">Annuler</button>' : ''}</div>` : '';
+    const msg = st === 'ok' ? `<div class="bfm go"><b>Build ajouté</b><p>${n > 1 ? `Ce guide a ${n} versions : choisis celle que tu joues dans la liste.` : autoUse ? (own[autoUse] && own[autoUse].stages ? `Ses ${own[autoUse].stages.length} étapes sont réunies : l'overlay passe à la suivante tout seul, avec un seul filtre et un seul fichier Build Planner.` : 'L\'overlay le suit déjà : arme, conseils et marché sont à jour.') : 'Choisis-le dans la liste pour le suivre.'}</p></div>` : m ? `<div class="bfm ${m[0]}"><b>${m[1]}</b><p>${m[2]}</p>${st === 'wait' ? '<button data-bf="stop">Annuler</button>' : ''}</div>` : '';
     return `<div class="bfb"><header><h3>${W ? `Build de ${esc(W[0] === '~' ? 'ton nouveau perso' : W)}` : 'Builds'}</h3><button data-bf="close">Fermer</button></header>
       ${W ? '' : '<p class="ms">Aucun perso reconnu pour l\'instant : ajoute ton build, tu le choisiras dès que le jeu sera lancé.</p>'}${msg}<section>${mine}${base.map(row).join('')}</section>
       <section class="bfa"><h4>Ajouter un build Mobalytics</h4><p>Colle le lien du guide, puis télécharge son fichier de build sur la page.</p>
@@ -79,11 +89,12 @@
   document.addEventListener('keydown', e => { if (!open || !state || !state.appMode) return; if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); open = false; draw(); } else if (e.target.id === 'bfLink') { e.stopPropagation(); if (e.key === 'Enter') window.ov.builds('open', link); } }, true);
   document.addEventListener('click', e => {
     if (e.target.id === 'bfx') { open = false; return draw(); }
-    const b = e.target.closest && e.target.closest('[data-bf],[data-bfuse],[data-bfdel],[data-bflink],[data-bfrole],[data-bfarme]'); if (!b) return; e.stopPropagation(); const D = b.dataset;
+    const b = e.target.closest && e.target.closest('[data-bf],[data-bfuse],[data-bfdel],[data-bflink],[data-bfrole],[data-bfarme],[data-bfstep]'); if (!b) return; e.stopPropagation(); const D = b.dataset;
     if (D.bf === 'show' && state && !state.appMode) { if (state.moveMode) window.ov.moveOff(); window.ov.appMode(true, '#build'); return; }   // appWin : la fiche s'ouvre dans la fenêtre de l'appli
     if (D.bf === 'show') { open = true; added = ''; if (st !== 'wait') st = ''; return draw(); }
     if (D.bf === 'close') { open = false; return draw(); }
     if (D.bfuse) { added = ''; if (st === 'ok') st = ''; window.ov.setBuild(who(), D.bfuse); return; }
+    if (D.bfstep) { const B = own[D.id]; return B && window.ov.builds('stage', { id: D.id, i: +D.bfstep, at: autoOf(B, state, state.charLevel || 1) }); }
     if (D.bfarme) return window.ov.setWeap('arme', b.classList.contains('on') ? '' : D.bfarme);
     if (D.bfrole) return window.ov.builds('role', { id: D.id, role: D.bfrole, n: b.classList.contains('on') && !(D.bfrole === 'main' && !((X.roles || {})[D.id] || {}).main) ? '' : D.n });
     if (D.bf === 'redo') return window.ov.builds('redo', { id: D.id }); if (D.bf === 'base') return window.ov.builds('base', { id: D.id, mode: D.n });
@@ -94,8 +105,8 @@
   window.ov.onBuilds && window.ov.onBuilds(m => {
     const same = JSON.stringify([m.list, m.roles]) === X.sig; X = { ...m, sig: JSON.stringify([m.list, m.roles]) }; if (!same) { loads++; load(m.list); } if (m.st !== undefined) { st = m.st; if (m.st === 'ok') { added = m.id; link = ''; open = true; } }
     // une seule version : le build chargé est suivi tout de suite ; plusieurs : la personne choisit la sienne
-    const V = m.st === 'ok' ? Object.keys(own).filter(k => own[k].own === m.id) : []; autoUse = V.length === 1 && who() ? V[0] : ''; if (autoUse) window.ov.setBuild(who(), autoUse);
+    if (m.st !== undefined) { const V = m.st === 'ok' ? Object.keys(own).filter(k => own[k].own === m.id) : []; autoUse = (V.length === 1 || V[0] && own[V[0]].stages) && who() ? V[0] : ''; if (autoUse) window.ov.setBuild(who(), autoUse); }
     if (!same) onNew(); pose(); draw(true);
   });
-  window.BUILDUI = { state: s => { state = s; pose(); draw(); }, resolve, onNew: f => { onNew = f; }, btn: t => `<button data-bf="show">${t}</button>` };
+  window.BUILDUI = { stageOf, state: s => { state = s; pose(); draw(); }, resolve, onNew: f => { onNew = f; }, btn: t => `<button data-bf="show">${t}</button>` };
 })();
