@@ -87,7 +87,7 @@
 
   const cache = new Map();
   const keyOf = (text, o) => [text, o.worn || '', o.lv, o.slot, window.OV_STAGE, window.BUILD_CUR, (o.pk || ''), o.market || '', o.soon || '', o.want ? JSON.stringify(o.want) : '', o.cap ?? '', o.total ?? '', o.manual ? 1 : 0, o.limit || 0, o.first || ''].join('\u0001');
-  const keep = (key, r) => { if (cache.size > 40) cache.clear(); cache.set(key, r); return r; };
+  const keep = (key, r) => { if (cache.size >= 12) cache.delete(cache.keys().next().value); cache.set(key, r); return r; };
   function plan(text, o) {
     o = o || {}; const key = keyOf(text, o); if (cache.has(key)) return cache.get(key);
     let r = null; try { const G = compute(text, o, o.prices || null); let x = G.next(); while (!x.done) x = G.next(); r = x.value; } catch (e) { if (window.__cpDebug) throw e; }
@@ -284,6 +284,8 @@
     else { title = 'Pari possible'; why = `Chemin conseillé : ${rec.name.toLowerCase()}.${isFinite(cap) ? '' : ` Ne dépasse pas ${nf(Math.max(1, rec.cost * 1.5))} ex.`}`; }
     if (!no && start.some(l => l.frac && !l.good)) why += ' Une ligne inutile y est fixée pour toujours : il ne sera jamais parfait.';
     const sh = shareOf(S0, ['P', 'S'].filter(s => cnt(S0, s) < 3));
+    // un plan gardé pèserait jusqu'à 1 Mo : on lâche les objets simulés des autres chemins, et les fonctions des étapes qui les retiennent
+    for (const p of paths) { if (p !== rec) p.fin = null; for (const t of [...p.steps, ...(p.show || [])]) t.stop = null; }
     return { no, title, why, broke, needEx, key, kn: kt.length, capped: isFinite(cap), omenNeed: isFinite(omenNeed) ? omenNeed : 0, rar, ilvl, lines: start, g0, k0, paths: good1.map(p => ({ ...p, rec: p === rec })), rec, share: sh, goal: goal > 0, man, need, wn, limit, b0, ahead, mine, per, wear: ahead || mine || (man && g0 >= wn) || g0 >= 3, market: mk, sell: atk && rar === 'Magic' && ilvl >= 75 && start.some(l => l.m && l.m.tier === 1 && /increased Physical Damage$/.test(l.txt)), base: b };
   }
 
