@@ -41,9 +41,8 @@ const C = { slot: 'bottes', P: {}, lv: 65, text: 'Energy Shield: 120\n25% increa
 const V = MX.autre(C, { q: q({ max: 10 }), mode: 'poids', keep: [] }, 500); A(V.q.sort.es === 'desc' && V.q.query.filters.equipment_filters.filters.es.min <= 202 && V.q.query.filters.trade_filters);
 A.deepEqual(V.q.query.stats[0].filters.map(f => f.value.min), [25, 20]);
 
-// 11. offres des joueurs ramenées à l'unité, en exalts
-const of = (a, c, n) => ({ listing: { offers: [{ exchange: { amount: a, currency: c }, item: { amount: n, stock: 50 } }] } });
-const X = RE.offres({ total: 3, result: { a: of(400, 'exalted', 1), b: of(44, 'chaos', 2), c: of(2, 'exalted', 1) } }, P); near(X.first, 2); near(X.ex, 400);
-A.deepEqual(RE.verdict(360, 400), { pct: 11, side: 'ce' }); A.equal(RE.verdict(360, 365).side, 'egal'); A.equal(RE.verdict(360, 300).side, 'trade'); A.equal(RE.offres({ result: [] }, P), null);
-A(!RE.demande('divine').query.have.includes('divine'));
+// 11. prix des joueurs à l'unité, en exalts : 299 sur une pile de 23 est un prix à l'unité, 7200 sur une pile de 20 est celui de la pile
+const pi = (amount, currency, n) => ({ item: { stackSize: n }, listing: { price: { amount, currency } } });
+const X = RE.piles([pi(299, 'exalted', 23), pi(7200, 'exalted', 20), pi(17, 'chaos', 1)], P, 360); near(X.first, 299); near(X.ex, 360);
+A.deepEqual(RE.verdict(360, 400), { pct: 11, side: 'ce' }); A.equal(RE.verdict(360, 365).side, 'egal'); A.equal(RE.verdict(360, 300).side, 'trade'); A.equal(RE.piles([], P, 360), null);
 console.log('Marché : tout est bon.');

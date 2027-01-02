@@ -46,21 +46,16 @@ function etapes(q0) {
 }
 
 // ---- Currency Exchange et offres des joueurs ----
-const demande = (id, have) => ({ engine: 'new', query: { status: { option: 'online' }, have: (have || ['exalted', 'chaos', 'divine']).filter(x => x !== id), want: [id] }, sort: { have: 'asc' } });
-// offres lues → prix d'une unité en exalts, de la moins chère à la plus chère. Une première offre isolée est souvent un leurre : on compare avec la 3e.
-function offres(j, P) {
-  const L = []; for (const r of Object.values((j && j.result) || {})) for (const o of ((r && r.listing) || {}).offers || []) { const x = o.exchange, i = o.item; if (!x || !i || !(i.amount > 0) || i.stock === 0) continue; const e = enEx({ amount: x.amount, currency: x.currency }, P); if (e != null && e > 0) L.push({ ex: e / i.amount, p: { amount: x.amount / i.amount, currency: x.currency } }); }
-  return resume(L, (j && j.total) || L.length);
+// currencies vendues en personne. Une offre à moins de 70 % du Currency Exchange est presque toujours un leurre (1 exalted le divine) : on ne la demande pas.
+// Le prix affiché vaut pour une unité, même sur une pile de 23 ; un prix bien trop haut pour une unité est celui de la pile.
+const LEURRE = 0.7;
+function piles(R, P, ce) {
+  const L = []; for (const r of R || []) { const p = r && r.listing && r.listing.price, n = (r && r.item && r.item.stackSize) || 1, e = enEx(p, P); if (e > 0) L.push(n > 1 && e > ce * 2 && e / n >= ce * LEURRE ? e / n : e); }
+  if (!L.length) return null; L.sort((a, b) => a - b); return { n: L.length, first: L[0], ex: L[Math.min(2, L.length - 1)] };
 }
-// annonces d'une pile entière dans un onglet de vente : prix divisé par la taille de la pile
-function piles(R, P) {
-  const L = []; for (const r of R || []) { const p = r && r.listing && r.listing.price, n = (r && r.item && r.item.stackSize) || 1, e = enEx(p, P); if (e != null && e > 0) L.push({ ex: e / n, p: { amount: p.amount / n, currency: p.currency } }); }
-  return resume(L, L.length);
-}
-function resume(L, total) { if (!L.length) return null; L.sort((a, b) => a.ex - b.ex); return { n: L.length, total, first: L[0].ex, ex: L[Math.min(2, L.length - 1)].ex }; }
 // trade : prix entre joueurs, ce : Currency Exchange, en exalts pour une unité
 function verdict(ce, trade) {
   if (!(ce > 0) || !(trade > 0)) return null; const d = (trade / ce - 1) * 100;
   return { pct: Math.round(Math.abs(d)), side: Math.abs(d) < 5 ? 'egal' : d > 0 ? 'ce' : 'trade' };   // side : là où c'est le moins cher
 }
-module.exports = { PAYE, nom, enEx, MARGE, sansTaux, dans, prixOuvert, etapes, demande, offres, piles, verdict };
+module.exports = { PAYE, nom, enEx, MARGE, sansTaux, dans, r2, LEURRE, prixOuvert, etapes, piles, verdict };

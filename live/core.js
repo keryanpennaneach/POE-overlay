@@ -158,25 +158,14 @@ async function priceRare(it) {
 }
 // objet vendu au Currency Exchange : son nom, sinon ''
 const exchOf = text => { if (!prices.ok || /^Rarity: (Rare|Magic|Normal|Unique)/m.test(text)) return ''; const n = (text.split(/\r?\n/).map(l => l.trim()).filter(l => l && !/^(Item Class|Rarity):/.test(l))[0] || '').toLowerCase(); return (prices.exch || {})[n] ? n : ''; };
-// identifiants du site pour l'échange entre joueurs (gardés 3 jours)
-let tradeIds = null;
-async function loadIds() {
-  if (tradeIds) return tradeIds; const f = path.join(app.getPath('userData'), 'trade-ids.json');
-  try { const c = JSON.parse(fs.readFileSync(f, 'utf8')); if (Date.now() - c.at < 3 * 86400000) return (tradeIds = c.ids); } catch (e) {}
-  const j = await tfetch(TRADE + '/data/static'), ids = {}; for (const g of j.result || []) for (const x of g.entries || []) if (x.id && x.text && x.id !== 'sep') ids[x.text.toLowerCase()] = x.id;
-  try { fs.writeFileSync(f, JSON.stringify({ at: Date.now(), ids })); } catch (e) {} return (tradeIds = ids);
-}
-// Currency Exchange (poe.ninja) face aux offres des joueurs sur le site ; null : le site ne connaît pas cet objet, recherche normale
+// Currency Exchange (poe.ninja) face aux piles vendues par les joueurs ; null : le site ne connaît pas cet objet, recherche normale
+// (la page d'échange du site, elle, demande un compte connecté : l'overlay ne s'en sert pas)
 async function priceExch(name) {
-  const ce = prices.byName[name] * prices.exalted, ids = await loadIds(), id = ids[name]; let T = null, how = 'offres', total = 0;
-  if (id) { const j = await tfetch(TRADE + '/exchange/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify(RE.demande(id)) }); T = RE.offres(j, prices); total = T ? T.total : 0; }
-  if (!T) {   // pas d'offre directe : piles vendues dans les onglets de vente
-    await loadMeta(); const t = tradeMeta.items.find(x => !x.n && x.t.toLowerCase() === name); if (!t) return id ? { kind: 'exch', ce, at: Date.now(), ceAt: prices.at } : null;
-    const s = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify({ query: { status: { option: 'securable' }, type: t.t, stats: [{ type: 'and', filters: [] }], filters: { trade_filters: { filters: { price: { option: 'exalted_chaos_divine' } } } } }, sort: { price: 'asc' } }) });
-    const L = (s.result || []).slice(0, 10); if (L.length) { await new Promise(r => setTimeout(r, 1200)); const f = await tfetch(TRADE + '/fetch/' + L.join(',') + '?query=' + s.id); T = RE.piles(f.result, prices); total = s.total || L.length; how = 'piles'; }
-  }
+  const ce = prices.byName[name] * prices.exalted; await loadMeta(); const t = tradeMeta.items.find(x => !x.n && x.t.toLowerCase() === name); if (!t) return null;
+  const s = await tfetch(TRADE + '/search/poe2/' + encodeURIComponent(LEAGUE()), { method: 'POST', body: JSON.stringify({ query: { status: { option: 'online' }, type: t.t, stats: [{ type: 'and', filters: [] }], filters: { trade_filters: { filters: { price: { min: RE.r2(ce * RE.LEURRE) } } } } }, sort: { price: 'asc' } }) });
+  const L = (s.result || []).slice(0, 10); let T = null; if (L.length) { await new Promise(r => setTimeout(r, 1200)); const f = await tfetch(TRADE + '/fetch/' + L.join(',') + '?query=' + s.id); T = RE.piles(f.result, prices, ce);  }
   dbg('Currency Exchange ' + name + ' : ' + ce + ' ex, entre joueurs ' + JSON.stringify(T));
-  return { kind: 'exch', ce, ceAt: prices.at, at: Date.now(), how, total, tr: T, v: T && RE.verdict(ce, T.ex) };
+  return { kind: 'exch', ce, ceAt: prices.at, at: Date.now(), total: s.total || L.length, tr: T, v: T && RE.verdict(ce, T.ex) };
 }
 // lance la recherche pour l'objet affiché, et garde le résultat même si l'objet a été recalculé entre-temps
 function tradeFor(it) {

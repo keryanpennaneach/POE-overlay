@@ -531,7 +531,7 @@ const mktErr = (e, at) => { const m = /wait (\d+) second/i.exec(e || ''); return
 const mktNo = T => T.kind === 'ligne' ? 'le site n\'a pas de filtre pour ' + esc((T.miss || [])[0] || 'cette ligne') + ', prix impossible à comparer' : 'objet absent du site de trade';
 // Currency Exchange (poe.ninja) face aux offres des joueurs, pour une unité
 const xh = at => at ? new Date(at).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) : '', xp = (s, v) => s && s.exPerDiv && v >= 2 * s.exPerDiv ? `${window.BUD.nf(v / s.exPerDiv)} div` : `${window.BUD.nf(v)} ex`;
-const exchTrade = (s, T) => T.tr ? `<b class="mkp">${xp(s, T.tr.ex)}</b> <small>l'unité · ${T.tr.first < T.tr.ex * 0.8 ? `une offre isolée à ${xp(s, T.tr.first)} · ` : ''}${nf(T.total)} ${T.how === 'piles' ? 'pile' : 'offre'}${T.total > 1 ? 's' : ''} · ${xh(T.at)}</small>` : '<small>aucune offre de joueur en ce moment</small>';
+const exchTrade = (s, T) => T.tr ? `<b class="mkp">${xp(s, T.tr.ex)}</b> <small>l'unité · ${T.tr.first < T.tr.ex * 0.8 ? `une offre isolée à ${xp(s, T.tr.first)} · ` : ''}${nf(T.total)} annonce${T.total > 1 ? 's' : ''} en personne · ${xh(T.at)}</small>` : '<small>aucune offre de joueur en ce moment</small>';
 const exchSays = T => !T.v ? '' : T.v.side === 'egal' ? 'Même prix des deux côtés : le Currency Exchange est le plus rapide.' : T.v.side === 'ce' ? `Acheter : Currency Exchange, les joueurs demandent ${T.v.pct} % de plus.` : `Acheter : aux joueurs, ils demandent ${T.v.pct} % de moins. Vendre : Currency Exchange.`;
 function tradeLine(nm, T, fmt) {
   if (!T || T.kind === 'wait') return `🔎 <b>${esc(nm)}</b> <small>recherche d'objets semblables sur le trade…</small>`;
