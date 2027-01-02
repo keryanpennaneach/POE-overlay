@@ -602,6 +602,8 @@ function craftGo() {
     const end = r => { if (!lastItem || lastItem.at !== it.at) return; lastItem = { ...lastItem, trade: r }; send(); };
     priceRare(it).then(end).catch(e => end({ kind: 'err', err: e.message, at: Date.now() })); }
 }
+// le jeu copie souvent en moins de 50 ms : on regarde tôt, sans rien conclure tant que l'ancien texte est encore là
+function clipSoon() { try { const t = clipboard.readText(); if (numMode && numMode.kind === 'peek' && t && t !== clipBefore) pollClip(); } catch (e) {} }
 function pollClip() {
   let t = '';
   try { t = clipboard.readText(); } catch (e) { return; }
@@ -1257,6 +1259,15 @@ async function readAll(size) {
   finally { if (fh) fh.close().catch(() => {}); }
 }
 
+// touche du pavé : demande au jeu de copier l'objet survolé, puis regarde le presse-papiers de près au lieu d'attendre le prochain tour (0,5 s)
+// l'ancien objet est effacé avant : sinon il pouvait être pris pour le nouveau
+function askCopy(mods) {
+  let old = ''; try { old = clipboard.readText(); } catch (e) {} const item = /^Item Class: /m.test(old);
+  lastClip = item ? '' : old; if (item) try { clipboard.clear(); } catch (e) {}
+  const { uIOhook, UiohookKey } = (global.OV_REQUIRE || require)('uiohook-napi');
+  setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, mods); } catch (e) {} for (const ms of [30, 50, 70, 100, 150, 250]) setTimeout(pollClip, ms); }, 30);
+  if (item) setTimeout(() => { try { if (!clipboard.readText()) { clipboard.writeText(old); lastClip = old; } } catch (e) {} }, 800);   // rien copié : on remet l'ancien
+}
 let altDown = false, ctrlDown = false, priceOnly = 0, numMode = null;
 function interactive() { return moveMode || altDown || appMode; }
 function applyMouse() { if (!gameWin || appMode) return; gameWin.setIgnoreMouseEvents(!interactive(), { forward: true }); }
@@ -1267,7 +1278,7 @@ function setupAlt() {
     const isCtrl = e => e.keycode === UiohookKey.Ctrl || e.keycode === UiohookKey.CtrlRight;
     uIOhook.on('keydown', e => {
       if (isAlt(e) && !altDown) { altDown = true; applyMouse(); send(); altOther = false; clearTimeout(peekTimer);
-        peekTimer = setTimeout(() => { if (!altDown || altOther || !poeFront() || fgName == null && appMode && win && win.isFocused()) return; try { clipBefore = clipboard.readText(); } catch (err) { clipBefore = null; } numMode = { kind: 'peek', at: Date.now() }; lastClip = ''; if (/^Item Class: /m.test(clipBefore || '')) try { clipboard.clear(); } catch (err) {} try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} setTimeout(pollClip, 90); setTimeout(pollClip, 220); setTimeout(() => { if (numMode && numMode.kind === 'peek') { numMode = null; try { if (clipBefore && !clipboard.readText()) { clipboard.writeText(clipBefore); lastClip = clipBefore; } } catch (err) {} clipBefore = null; } }, 700); }, 160); }
+        peekTimer = setTimeout(() => { if (!altDown || altOther || !poeFront() || fgName == null && appMode && win && win.isFocused()) return; try { clipBefore = clipboard.readText(); } catch (err) { clipBefore = null; } numMode = { kind: 'peek', at: Date.now() }; lastClip = ''; if (/^Item Class: /m.test(clipBefore || '')) try { clipboard.clear(); } catch (err) {} try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} for (const ms of [30, 50, 70]) setTimeout(clipSoon, ms); setTimeout(pollClip, 90); setTimeout(pollClip, 220); setTimeout(() => { if (numMode && numMode.kind === 'peek') { numMode = null; try { if (clipBefore && !clipboard.readText()) { clipboard.writeText(clipBefore); lastClip = clipBefore; } } catch (err) {} clipBefore = null; } }, 700); }, 160); }
       else if (altDown && !isAlt(e)) altOther = true;
       if (isCtrl(e)) ctrlDown = true;
       // Pavé numérique (Verr. Num activé) : 1 équiper · 2 comparer · 3 prix · 4 équiper anneau 2 · 5 onglet · 6 masquer · 7 récompense de la zone faite · 8 onglet Stuff · 9 réglages
@@ -1281,9 +1292,9 @@ function setupAlt() {
         else if (!openOnUp) { dbg('touche bulle : marché'); openOnUp = true; lastItem = { ...lastItem, mkt: true }; send(); }
         return;
       }
-      if (NUM[e.keycode]) { dbg('touche ' + NUM[e.keycode]); numMode = { kind: NUM[e.keycode], at: Date.now() }; lastClip = ''; setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} }, 30); }
+      if (NUM[e.keycode]) { dbg('touche ' + NUM[e.keycode]); numMode = { kind: NUM[e.keycode], at: Date.now() }; askCopy([UiohookKey.Ctrl]); }
       else if (e.keycode === UiohookKey.NumpadMultiply && altDown && peekMode === 'peek' && peek && peek.isVisible() && lastItem && lastItem.peek) { dbg('touche bulle : craft'); craftGo(); }
-      else if (e.keycode === UiohookKey.NumpadMultiply) { dbg('touche craft'); const held = altDown; numMode = { kind: 'craft', at: Date.now() }; lastClip = ''; setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, held ? [UiohookKey.Ctrl] : [UiohookKey.Ctrl, UiohookKey.Alt]); } catch (err) {} }, 30); }
+      else if (e.keycode === UiohookKey.NumpadMultiply) { dbg('touche craft'); const held = altDown; numMode = { kind: 'craft', at: Date.now() }; askCopy(held ? [UiohookKey.Ctrl] : [UiohookKey.Ctrl, UiohookKey.Alt]); }
       else if (e.keycode === UiohookKey.Numpad5) { if (win) win.webContents.send('tab'); }
       else if (e.keycode === UiohookKey.Numpad6) toggleWin();
       else if (e.keycode === UiohookKey.Numpad7) { if (win) win.webContents.send('show-tab', '#markzone'); }
@@ -1292,8 +1303,7 @@ function setupAlt() {
       else if (e.keycode === UiohookKey.Numpad0) setAppMode(!appMode);
       if (e.keycode === UiohookKey.D && (ctrlDown || e.ctrlKey)) {
         // Ctrl+D : on demande au jeu de copier l'objet survolé (Ctrl+C), puis on affiche son prix
-        priceOnly = Date.now(); lastClip = '';
-        setTimeout(() => { try { uIOhook.keyTap(UiohookKey.C, [UiohookKey.Ctrl]); } catch (err) {} }, 30);
+        priceOnly = Date.now(); askCopy([UiohookKey.Ctrl]);
       }
     });
     uIOhook.on('keyup', e => {
