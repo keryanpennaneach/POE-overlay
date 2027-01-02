@@ -10,6 +10,11 @@ const IN_DPS = /^(adds # to # (physical|fire|cold|lightning|chaos) damage|#% inc
 const IN_DEF = /^(#% increased (armour|evasion rating|energy shield)( and (armour|evasion rating|energy shield)|, evasion and energy shield)*|# to (armour|evasion rating|maximum energy shield))$/;
 // lignes qui pèsent peu sur un prix : présentes dans la recherche, mais pas cochées
 const MINOR = /accuracy|attribute|to (strength|dexterity|intelligence)|requirements|light radius|thorns|stun|regenerat|flask|mana per|life per|gain # (life|mana)|recover|freeze|ignite|shock|bleed|poison|charm/;
+// lignes qui font le prix : obligatoires dans la recherche, quel que soit le reste. Les paliers fixes (niveaux, vitesse des bottes) ne sont pas baissés.
+const KEY = [/^# to level of all .+/, (t, c) => c === 'Boots' && t === '#% increased movement speed', /^(# to|#% increased) spirit$/, /^#% increased rarity of items found$/, (t, c) => (CASTER.test(c) || c === 'Foci') && /^(#% increased (spell|spell physical|elemental|fire|cold|lightning|chaos) damage|gain #% of (elemental )?damage as extra .+)$/.test(t)];
+// sans aucune de celles-là : les deux meilleures lignes de dégâts d'un bijou, de gants ou d'un carquois
+const KEY2 = [/^adds # to # (physical|fire|cold|lightning|chaos) damage to attacks$/, /^#% increased (attack|cast) speed$/, /^#% increased critical damage bonus$/];
+const hit = (x, t, c) => typeof x === 'function' ? x(t, c) : x.test(t), rank = (L, t, c) => L.findIndex(x => hit(x, t, c));
 const ELEM = /^#% to (fire|cold|lightning) resistance$/, ALLR = /^#% to all elemental resistances$/;
 const num = (t, re) => { const m = re.exec(t); return m ? +m[1].replace(/,/g, '') : 0; };
 const lo = v => Math.max(1, Math.floor(v * 0.85));
@@ -62,7 +67,7 @@ function build(text0, map, cats) {
   if (dps && dps.all) { const k = dps.phys >= dps.all * 0.75 ? 'pdps' : dps.elem >= dps.all * 0.75 ? 'edps' : 'dps', v = { pdps: dps.phys, edps: dps.elem, dps: dps.all }[k]; eq[k] = { min: Math.floor(v * 0.9) }; show.push(`${Math.round(v)} dégâts/s`); }
   if (ARMOUR.test(CAT[cls])) for (const [k, re] of [['ar', /^Armour: ([\d,]+)/m], ['ev', /^Evasion Rating: ([\d,]+)/m], ['es', /^Energy Shield: ([\d,]+)/m]]) { const v = EX.noRune.def[k]; if (v) eq[k] = { min: lo(v) }; }
   if (Object.keys(eq).length) q.filters.equipment_filters = { filters: eq };
-  const on = [], off = [], must = []; let frac = false, kind = null, res = 0, nres = 0; const rl = [];
+  const on = [], off = [], must = [], keys = [], keys2 = [], forge = {}; let frac = false, kind = null, res = 0, nres = 0; const rl = [];
   const local = wp || ARMOUR.test(CAT[cls]);
   for (const raw of L) {
     if (/^\{/.test(raw)) { frac = /Fractured/.test(raw); kind = /Implicit/.test(raw) ? 'implicit' : /Modifier/.test(raw) ? 'explicit' : null; continue; }
@@ -71,29 +76,37 @@ function build(text0, map, cats) {
     if (!kind || !raw) continue;
     const line = raw.replace(/\((-?[\d.]+)-(-?[\d.]+)\)/g, '').replace(/\s*\((implicit|rune|crafted|desecrated|fractured|augmented)\)\s*$/i, ''), ns = (line.match(/-?\d+(?:\.\d+)?/g) || []).map(Number), tpl = line.replace(/\+?-?\d+(?:\.\d+)?/g, '#').toLowerCase();
     const id = (local && map[kind + '|' + tpl + ' (local)']) || map[kind + '|' + tpl] || map['desecrated|' + tpl]; if (!id) continue;
-    const v = ns.length > 1 && /# to #/.test(tpl) ? (ns[0] + ns[1]) / 2 : ns[0], f = { id, value: v > 0 ? { min: /^# to level/.test(tpl) ? v : lo(v) } : {} };
+    const v = ns.length > 1 && /# to #/.test(tpl) ? (ns[0] + ns[1]) / 2 : ns[0], f = { id, value: v > 0 ? { min: /^# to level|^#% increased movement speed$/.test(tpl) ? v : lo(v) } : {} }, K = kind === 'explicit' && cls !== 'Jewels' ? rank(KEY, tpl, cls) : -1, K2 = kind === 'explicit' && /^(Rings|Amulets|Gloves|Quivers)$/.test(cls) ? rank(KEY2, tpl, cls) : -1;
     // ligne de forge : le site la range à part (« fractured »), on cherche la même
-    const fid = (frac || /\(fractured\)$/i.test(raw)) && ((local && map['fractured|' + tpl + ' (local)']) || map['fractured|' + tpl]); if (fid) { must.push({ ...f, id: fid }); continue; }
+    const fid = (frac || /\(fractured\)$/i.test(raw)) && ((local && map['fractured|' + tpl + ' (local)']) || map['fractured|' + tpl]); if (fid) { must.push({ ...f, id: fid }); forge[fid] = K >= 0 ? id : ''; if (K >= 0) keys.push({ r: K, line, forge: 1 }); continue; }
     if (kind === 'implicit') { off.push(f); continue; }
+    if (K >= 0) { keys.push({ r: K, line, f, v }); continue; }
     if (ELEM.test(tpl) || ALLR.test(tpl)) { res += v * (ALLR.test(tpl) ? 3 : 1); nres++; rl.push(f); continue; }
     const same = (dps && dps.all && (IN_DPS.test(tpl) || /critical hit chance$/.test(tpl))) || (ARMOUR.test(CAT[cls]) && IN_DEF.test(tpl));
-    (same || MINOR.test(tpl) ? off : on).push(f);
+    if (!same && K2 >= 0) keys2.push({ r: K2, line, f, v }); (same || MINOR.test(tpl) ? off : on).push(f);
   }
   const PR = map['pseudo|#% total elemental resistance'] || map['pseudo|#% total to elemental resistance'];
   if (nres > 1 && PR) { on.push({ id: PR, value: { min: lo(res) } }); off.push(...rl); } else on.push(...rl);
   // rien d'important : on garde les petites lignes, sinon la recherche ne voudrait rien dire
   if (!on.length && !(dps && dps.all)) on.push(...off.splice(0));
-  q.stats = []; if (on.length) q.stats.push({ type: 'count', filters: on, value: { min: on.length > 2 ? on.length - 1 : on.length } });
-  q.stats.push({ type: 'and', filters: must });
-  return { q: out, used: on.length + must.length + Object.keys(eq).length, off, forge: must.length > 0, rune: text !== text0 };
+  // lignes principales obligatoires (3 au plus), les autres en « au moins N »
+  keys.sort((a, b) => a.r - b.r || b.v - a.v); const M = keys.slice(0, 3); on.push(...keys.slice(3).filter(k => k.f).map(k => k.f));
+  if (!M.length && on.length > 2) { M.push(...keys2.sort((a, b) => a.r - b.r || b.v - a.v).slice(0, 2)); for (const k of M) on.splice(on.indexOf(k.f), 1); }
+  const main = M.filter(k => k.f).map(k => k.f);
+  q.stats = []; if (on.length) q.stats.push({ type: 'count', filters: on, value: { min: on.length > 2 && cls !== 'Jewels' ? on.length - 1 : on.length } });
+  q.stats.push({ type: 'and', filters: [...must, ...main] });
+  return { q: out, used: on.length + must.length + main.length + Object.keys(eq).length, off, fr: forge, main: M.map(k => k.line), forge: must.length > 0, rune: text !== text0 };
 }
 // même recherche, un peu plus large, quand rien ne ressemble assez
-function loosen(o) {
-  const q = JSON.parse(JSON.stringify(o)), A = q.query.stats.find(x => x.type === 'and');
+// fr : lignes de forge (build().fr) ; les lignes principales restent obligatoires à chaque étape. none : aucune annonce trouvée jusqu'ici
+function loosen(o, fr, none) {
+  const q = JSON.parse(JSON.stringify(o)), A = q.query.stats.find(x => x.type === 'and'), F = (A ? A.filters : []).filter(f => !f.disabled && fr && fr[f.id] != null);
   // d'abord sans la ligne de forge, rare sur le marché
-  if (A && A.filters.some(f => !f.disabled)) { A.filters.forEach(f => { f.disabled = true; }); return q; }
-  const g = q.query.stats.find(x => x.type === 'count'), e = ((q.query.filters || {}).equipment_filters || {}).filters || {}; let ok = false;
-  if (g && g.value.min > 1) { g.value.min = Math.max(1, Math.floor(g.filters.length * 0.6)); ok = true; }
+  if (F.length) { F.forEach(f => { if (fr[f.id]) f.id = fr[f.id]; else f.disabled = true; }); return q; }
+  const g = q.query.stats.find(x => x.type === 'count'), key = A && A.filters.some(f => !f.disabled), e = ((q.query.filters || {}).equipment_filters || {}).filters || {}; let ok = false;
+  // puis la moitié des lignes secondaires, puis, si rien n'est en vente, les lignes principales seules
+  const n = g ? g.filters.length : 0, half = g && g.value.min === n && n > 2 ? n - 1 : Math.max(1, Math.floor(n * 0.6));
+  if (g && g.value.min > half) { g.value.min = half; ok = true; } else if (g && (key || Object.keys(e).length)) { if (!none) return null; q.query.stats = q.query.stats.filter(x => x !== g); ok = true; } else if (g && g.value.min > 1) { g.value.min = 1; ok = true; }
   for (const k in e) { e[k].min = Math.floor(e[k].min * 0.85); ok = true; }
   const f = q.query.filters.type_filters && q.query.filters.type_filters.filters; if (f && f.ilvl) { delete f.ilvl; ok = true; }
   return ok ? q : null;
