@@ -37,7 +37,7 @@ Chaque chose a une seule place. On peut discuter ailleurs (Discord, en vocal), m
 | --- | --- |
 | Nouveau sujet | Les nouveautés de `main`, puis les titres des issues et pull requests ouvertes |
 | Suite du même sujet | Rien : même issue, même branche |
-| Avant d'ouvrir la pull request, puis avant de fusionner | Les nouveautés de `main` seulement |
+| Avant d'ouvrir la pull request, puis avant de fusionner | Si `main` a changé un fichier que tu changes aussi |
 
 ### 1. Vérifier et réserver
 - Regarde si `main` a bougé depuis le dernier commit que tu as lu :
@@ -62,7 +62,7 @@ git switch -c craft-budget-max origin/main
 Donne-lui un nom court qui dit le sujet. Les branches `claude/...` créées par Claude conviennent aussi.
 
 ### 3. Commits et push
-- Vise petit : une branche qui dure plus de deux ou trois jours finit en conflit. Découpe, et termine une tâche avant d'en réserver une autre.
+- Vise petit, si possible moins de 120 lignes : sur les premières pull requests, c'était environ 7 minutes jusqu'à la fusion, contre 17 au-dessus. Découpe un gros sujet en étapes qui marchent chacune seule, et termine une tâche avant d'en réserver une autre.
 - Un commit = un changement qui se comprend seul. Message en français : `Zone : ce qui change`, par exemple `Craft : budget max dans la currency choisie`.
 - Pousse souvent, pour que les autres voient où tu en es : `git push -u origin craft-budget-max`.
 - Jamais de `push --force` sur la branche de quelqu'un d'autre.
@@ -72,23 +72,29 @@ Copie `patchs/MODELE.md` vers `patchs/<numéro de l'issue>-<sujet>.md`, par exem
 
 ### 5. Ouvrir la pull request
 - Ouvre-la en brouillon dès que le travail prend forme, avec `Closes #12` (le numéro de l'issue) dans la description. L'issue se fermera toute seule à la fusion.
-- Juste avant, récupère `main`. S'il a bougé, lis les nouvelles notes, fusionne-le dans ta branche et reteste ce qui est concerné :
+- Juste avant, regarde si `main` a changé des fichiers que tu changes aussi :
 ```
 git fetch origin main
-git merge origin/main
-python outils/publier.py --verifier
+comm -12 <(git diff --name-only HEAD...origin/main | sort) <(git diff --name-only origin/main...HEAD | sort)
 ```
+- **Rien ne s'affiche** : ne fusionne pas `main` dans ta branche. À chaque push, GitHub teste ta pull request avec le `main` du moment. S'il avance ensuite, les essais refaits sur `main` après la fusion prennent le relais.
+- **Un fichier s'affiche, ou GitHub signale un conflit** : lis les notes concernées, fusionne `main` dans ta branche et reteste.
+- **Une publication** reprend toujours le dernier `main`, sinon son zip serait incomplet.
 - En cas de conflit, garde le travail des deux. Si tu hésites, demande à l'auteur de l'autre partie.
 - Écris dans la description comment l'essayer en deux ou trois étapes, avec une capture si l'écran change.
 
 ### 6. Vérifier et fusionner
 Personne n'a besoin d'approuver. Claude fusionne lui-même quand ces trois points sont remplis :
 
-1. **Les vérifications automatiques passent** sur le dernier commit, avec le dernier `main` dans la branche.
+1. **Les vérifications automatiques passent** sur le dernier commit.
 2. **Un Claude qui n'a pas écrit le changement l'a relu** en suivant [`REVIEW.md`](REVIEW.md), sans point bloquant restant. Le résultat est en commentaire de la pull request.
 3. **Ce qui n'est pas testé en jeu est écrit** dans la note de patch.
 
-Si `main` a bougé, refais comme avant l'ouverture de la pull request. Un ajout de `main` sans conflit ne demande pas de nouvelle relecture, sauf s'il touche les mêmes fichiers.
+Lance la relecture dès l'ouverture, en même temps que les vérifications, sans attendre leur résultat. Elle est courte ou complète selon le risque : `REVIEW.md` dit laquelle.
+
+Juste avant de fusionner, refais le contrôle des fichiers en commun. S'il n'y en a pas, fusionne directement, sauf pour une publication, qui reprend toujours `main`. S'il y en a, fusionne `main` dans ta branche et fais relire seulement cette reprise.
+
+**Les vérifications repassent sur `main` après chaque fusion.** Si elles échouent, celui qui vient de fusionner les relance une fois. Si elles passent, l'essai est instable : il ouvre une issue « Problème » et le travail continue. Si elles échouent encore, on ne fusionne plus que la réparation, et on ne publie pas avant.
 
 Fusionne avec **Squash and merge**, puis supprime la branche.
 

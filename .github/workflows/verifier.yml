@@ -10,12 +10,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - run: python3 outils/publier.py --verifier
       - name: Note de patch présente, version publiée à part
         if: github.event_name == 'pull_request'
-        run: |
-          git fetch --depth=1 origin "$GITHUB_BASE_REF"
-          python3 outils/publier.py --comparer FETCH_HEAD
+        # HEAD est la fusion d'essai faite par GitHub, HEAD^1 le main qu'elle contient.
+        run: python3 outils/publier.py --comparer HEAD^1
   essai:
     strategy:
       fail-fast: false
@@ -29,7 +30,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       # Même version que le programme livré dans installation/.
-      - run: npm install --no-save --prefix "$RUNNER_TEMP/electron" electron@38.2.0
+      - name: Reprendre Electron déjà téléchargé
+        id: electron
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/electron
+          key: electron-38.2.0-${{ runner.os }}
+      - name: Télécharger Electron
+        if: steps.electron.outputs.cache-hit != 'true'
+        run: npm install --no-save --prefix "$RUNNER_TEMP/electron" electron@38.2.0
       # Le moteur livré est un programme Windows : il n'est essayé que là.
       - name: Préparer Path of Building
         if: runner.os == 'Windows'
