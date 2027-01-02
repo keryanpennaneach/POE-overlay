@@ -982,7 +982,7 @@ ipcMain.on('builds', async (e, a, v) => {
   if (a === 'role') { const id = String(v && v.id || ''), n = String(v && v.n || '').slice(0, 60), r = v && v.role === 'boss' ? 'boss' : 'main'; if (!/^g-[a-z0-9.-]+$/.test(id)) return; const R = cfg.gRole = cfg.gRole || {}; R[id] = { ...(R[id] || {}) }; if (n) R[id][r] = n; else delete R[id][r]; for (const k in cfg.setup || {}) delete cfg.setup[k][r]; buildReset(); save(); bsend({}); return send(); }
   if (a === 'pob') {      // le code déjà copié, sauf si c'est celui du perso ; sinon on attend le prochain
     let t = ''; try { t = clipboard.readText(); } catch (x) {} const x = PC.decode(t); if (x && (v === 'again' || codeId(x) !== cfg.lastCode)) return goalFrom(x);
-    bStop(); goalWait = Date.now() + 10 * 60000; return bsend({ st: x ? 'pobsame' : 'pobwait' });
+    bStop(); const W = goalWait = Date.now() + 10 * 60000; setTimeout(() => { if (goalWait === W) { goalWait = 0; bsend({ st: 'latepob' }); } }, W - Date.now()); return bsend({ st: x ? 'pobsame' : 'pobwait' });
   }
   if (a === 'stop') { goalWait = 0; bStop(); return bsend({ st: '' }); }
   if (a === 'del') { const id = String(v || ''); BST.del(id); for (const o of [cfg.charBuild || {}]) for (const n in o) if (o[n] === id || String(o[n]).startsWith(id + '.')) { o[n] = 'none'; if (n === cfg.curChar) buildReset(); } save(); bsend({ st: '' }); send(); }

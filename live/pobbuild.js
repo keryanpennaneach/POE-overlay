@@ -72,6 +72,6 @@ function read(text, live) {
   if (!files.length) return null;
   const mg = kids(actS, 'Skill')[(+B.a.mainSocketGroup || 1) - 1], m = mg && files.flatMap(f => f.main).find(x => x.n === mg), id = 'g-pob-' + crypto.createHash('sha1').update(JSON.stringify(files.map(f => f.b))).digest('hex').slice(0, 10);
   files.forEach(f => { delete f.main; });
-  return { E: { id, title: name + ' (code PoB)', link: '', author: 'code Path of Building', pob: 1, files }, main: m ? D.gems[m.id.split('/').pop()][0] : '', cls: asc || cls, lv, steps: many ? files.length : 1 };
+  return { E: { id, title: name + ' (code PoB)', link: '', author: 'code Path of Building', cls, files }, main: m ? D.gems[m.id.split('/').pop()][0] : '', cls: asc || cls, lv, steps: many ? files.length : 1 };
 }
 module.exports = { read, xml };

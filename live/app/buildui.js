@@ -18,7 +18,7 @@
   }
   function load(list) {
     for (const k in own) { delete BS[k]; delete TIPS[k]; } own = {};
-    for (const E of list || []) { try { for (const s of window.BUILDSHEET.sheets(E)) { roles(s); BS[s.id] = own[s.id] = s; TIPS[s.id] = TIPS.none; } } catch (e) { console.error('build illisible', E && E.id, e); } }
+    for (const E of list || []) { try { for (const s of window.BUILDSHEET.sheets(E)) { if (!s.cls && E.cls) s.cls = E.cls; roles(s); BS[s.id] = own[s.id] = s; TIPS[s.id] = TIPS.none; } } catch (e) { console.error('build illisible', E && E.id, e); } }
   }
   // build rangé sous un autre nom après une mise à jour du guide : on prend la première variante du même guide
   const resolve = id => { if (BS[id]) return id; const g = /^(g-[a-z0-9-]+)/.exec(id || ''); return (g && Object.keys(own).find(k => own[k].own === g[1])) || 'none'; };
@@ -31,6 +31,7 @@
     bad: ['warn', "Ce fichier n'est pas un build", 'Il faut le fichier .build ou .zip téléchargé sur la page du guide.'],
     pobwait: ['go', 'Copie le code du build', "Sur poe.ninja : « <b>Copy PoB code</b> ». Dans Path of Building : Import/Export Build, puis copie le code. L'overlay le lit tout seul. Un lien ne suffit pas."],
     pobsame: ['go', 'Copie le code du build', "Le code que tu as copié en dernier a déjà servi. Copie celui du build, ou reprends le même."],
+    latepob: ['warn', 'Aucun code reçu', "Clique de nouveau sur « Coller un code PoB », puis copie le code."],
     badpob: ['warn', 'Ce code ne donne pas de build', "Il ne contient ni arbre ni sorts lisibles."],
     late: ['warn', 'Aucun fichier reçu', 'Si tu l\'as téléchargé, prends-le avec « Choisir le fichier ».'],
   };
@@ -79,14 +80,16 @@
     const box = el.firstElementChild, y = box ? box.scrollTop : 0; el.innerHTML = h; if (el.firstElementChild) el.firstElementChild.scrollTop = y;
     if (foc) { const i = document.getElementById('bfLink'); i.focus(); i.setSelectionRange(at, at); }
   }
+  // fermer (bouton, Échap ou clic à côté) annule aussi l'attente d'un code PoB : le prochain code copié sera celui du perso
+  function shut() { open = false; if (/^pob/.test(st)) { st = ''; window.ov.builds('stop'); } draw(); }
   document.addEventListener('input', e => { if (e.target.id === 'bfLink') { link = e.target.value; prev = html(); } });
-  document.addEventListener('keydown', e => { if (!open || !state || !state.appMode) return; if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); open = false; draw(); } else if (e.target.id === 'bfLink') { e.stopPropagation(); if (e.key === 'Enter') window.ov.builds('open', link); } }, true);
+  document.addEventListener('keydown', e => { if (!open || !state || !state.appMode) return; if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); shut(); } else if (e.target.id === 'bfLink') { e.stopPropagation(); if (e.key === 'Enter') window.ov.builds('open', link); } }, true);
   document.addEventListener('click', e => {
-    if (e.target.id === 'bfx') { open = false; return draw(); }
+    if (e.target.id === 'bfx') return shut();
     const b = e.target.closest && e.target.closest('[data-bf],[data-bfuse],[data-bfdel],[data-bflink],[data-bfrole],[data-bfarme]'); if (!b) return; e.stopPropagation(); const D = b.dataset;
     if (D.bf === 'show' && state && !state.appMode) { if (state.moveMode) window.ov.moveOff(); window.ov.appMode(true, '#build'); return; }   // appWin : la fiche s'ouvre dans la fenêtre de l'appli
     if (D.bf === 'show') { open = true; added = ''; if (!/^(wait|pob)/.test(st)) st = ''; return draw(); }
-    if (D.bf === 'close') { open = false; if (/^pob/.test(st)) { st = ''; window.ov.builds('stop'); } return draw(); }
+    if (D.bf === 'close') return shut();
     if (D.bfuse) { added = ''; if (st === 'ok') st = ''; window.ov.setBuild(who(), D.bfuse); return; }
     if (D.bfarme) return window.ov.setWeap('arme', b.classList.contains('on') ? '' : D.bfarme);
     if (D.bfrole) return window.ov.builds('role', { id: D.id, role: D.bfrole, n: b.classList.contains('on') && !(D.bfrole === 'main' && !((X.roles || {})[D.id] || {}).main) ? '' : D.n });
