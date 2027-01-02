@@ -200,7 +200,7 @@
     const pushK = (id, steps, risk) => push(id, `${KN} d'abord${id === 'omen' ? ', avec omens' : ''}`, steps, risk, stopTxt), sideOnly = 'L\'omen choisit le côté, pas la ligne : elle peut être inutile.';
     if (rar === 'Magic' || rar === 'Normal') {
       if (key) {
-        const KE = start.some(l => l.ess) ? null : essFor(b, ilvl, I, isW).filter(e => kt.includes(e.o) && topOf(e.n) <= cap && price(e.n).v <= bud).sort((a, c) => c.o.w - a.o.w || a.m.tier - c.m.tier)[0];
+        const KE = start.some(l => l.ess) ? null : essFor(b, ilvl, I, isW).filter(e => kt.includes(e.o) && !has(S0, e.o) && topOf(e.n) <= cap && price(e.n).v <= bud).sort((a, c) => c.o.w - a.o.w || a.m.tier - c.m.tier)[0];
         const sec = () => KE ? st('ess', KE.n, `passe en rare avec « ${KE.o.fr.toLowerCase()} » à coup sûr, un des ${KN.toLowerCase()} visés`, { e: KE }) : st('regal', gR.c, 'passe en rare, +1 ligne', { floor: gR.floor });
         if (KE) pushK('prio', [...opening(), sec(), ...EX(3)], loseNone);
         pushK('omen', [...opening(), sec(), exK(), exK(), ...EX(2)], `${loseNone} ${sideOnly}`);
@@ -260,7 +260,8 @@
     // mêmes étapes sous deux noms : une seule fois ; les deux chemins « côté important d'abord » restent toujours dans la liste
     const seen = new Set(), own = p => p.id === 'prio' || p.id === 'omen', uniq = paths.filter(p => byId[p.id] === p).sort((a, c) => own(c) - own(a)).filter(p => { const k = p.show.map(t => t.c + t.max + (t.omen || '')).join(); if (seen.has(k)) return false; seen.add(k); return true; });
     const rest = uniq.filter(p => !own(p)).sort((a, c) => c.util - a.util).slice(0, 5 - uniq.filter(own).length), good1 = paths.filter(p => uniq.includes(p) && (own(p) || rest.includes(p)));
-    const omK = paths.filter(p => p.id === 'omen'), omenNeed = omK.length && !good1.some(p => p.show.some(t => t.omen)) ? Math.min(...omK.map(p => (p.steps.find(t => t.omen) || { top: Infinity }).top)) : 0;
+    // prix du premier omen, seulement si c'est bien le prix qui empêche ce chemin
+    const omK = paths.filter(p => p.id === 'omen'), om1 = Math.min(Infinity, ...omK.map(p => (p.steps.find(t => t.omen) || { top: Infinity }).top)), dear = isFinite(cap) ? om1 > cap : omK.some(p => p.show.some(t => t.omen) && p.cost > bud * 3), omenNeed = dear && !good1.some(p => p.show.some(t => t.omen)) ? om1 : 0;
     const rec = good1.slice().sort((a, c) => c.util - a.util)[0];
     // ---- verdict ----
     const bw = worn && atk ? U.baseDps(worn) : 0, bn0 = atk ? U.baseDps(text) : 0, weak = bw && bn0 && bn0 < bw * 0.9 ? Math.round((1 - bn0 / bw) * 100) : 0;
